@@ -41,7 +41,7 @@ enum : std::uint32_t {
     kTexAddr0 = 0xA0, kTexBufWidth0 = 0xA8, kClutAddr = 0xB0, kClutAddrUpper = 0xB1,
     kTransferSrc = 0xB2, kTransferSrcW = 0xB3, kTransferDst = 0xB4, kTransferDstW = 0xB5,
     kTexSize0 = 0xB8, kTexMapMode = 0xC0, kTexMode = 0xC2, kTexFormat = 0xC3, kLoadClut = 0xC4,
-    kClutFormat = 0xC5, kTexWrap = 0xC7, kTexFunc = 0xC9, kTexEnvColor = 0xCA,
+    kClutFormat = 0xC5, kTexWrap = 0xC7, kTexFunc = 0xC9, kTexEnvColor = 0xCA, kTexFlush = 0xCB,
     kFrameBufPixFormat = 0xD2, kClearMode = 0xD3, kScissor1 = 0xD4, kScissor2 = 0xD5,
     kAlphaTest = 0xDB, kZTest = 0xDE, kBlendMode = 0xDF, kBlendFixA = 0xE0, kBlendFixB = 0xE1,
     kZWriteDisable = 0xE7, kMaskRgb = 0xE8, kMaskAlpha = 0xE9, kTransferStart = 0xEA,
@@ -309,6 +309,7 @@ void Ge::execute(std::uint32_t op) {
         break;
     }
     if (cmd == kLoadClut) load_clut();
+    else if (cmd == kTexFlush) { ++texture_epoch_; state_dirty_ = true; }
     else if (cmd == kTransferStart) block_transfer();
 }
 
@@ -934,7 +935,29 @@ void Ge::draw_primitive(std::uint32_t type, std::uint32_t count) {
             emit_sprite(v, w);
         }
         break;
-    default: // lines: not rasterized yet
+    case 1: // lines
+    case 2: { // line strip
+        auto emit_line = [&](const Vertex &p0, const Vertex &p1) {
+            const float dx = p1.x - p0.x, dy = p1.y - p0.y;
+            const float len = std::hypot(dx, dy);
+            const float nx = len > 1e-4f ? (-dy / len) * 0.5f : 0.0f;
+            const float ny = len > 1e-4f ? (dx / len) * 0.5f : 0.5f;
+            Vertex a = p0, b = p0, c = p1, d = p1;
+            a.x -= nx; a.y -= ny;
+            b.x += nx; b.y += ny;
+            c.x += nx; c.y += ny;
+            d.x -= nx; d.y -= ny;
+            emit_triangle(a, b, c);
+            emit_triangle(a, c, d);
+        };
+        if (type == 1) {
+            for (std::uint32_t i = 0; i + 1u < count; i += 2u) emit_line(to_screen(vert(i)), to_screen(vert(i + 1u)));
+        } else {
+            for (std::uint32_t i = 1; i < count; ++i) emit_line(to_screen(vert(i - 1u)), to_screen(vert(i)));
+        }
+        break;
+    }
+    default:
         break;
     }
 }

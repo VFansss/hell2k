@@ -11,6 +11,7 @@
 <title>hell2k — WTF: Work Time Fun</title>
 <script src="./coi-serviceworker.js"></script>
 <script src="./iso_bridge.js"></script>
+<script src="./webcodecs_video.js"></script>
 <style>
   :root {
     --bg: #f4f4f2; --panel: #ffffff; --text: #1b1b1f; --muted: #66666f;
@@ -185,6 +186,7 @@
       <button id="import-saves" type="button" title="Add saves from a ZIP file">Import saves</button>
       <input id="import-file" type="file" accept=".zip,application/zip" hidden>
       <button id="sound" type="button">Mute</button>
+      <button id="copy-diag" type="button" title="Copy FPS, profile metrics, browser info, and recent log to clipboard">Copy diag</button>
       <button id="controls-toggle" type="button" hidden>Hide controls</button>
       <button id="fullscreen" type="button">Fullscreen</button>
     </span>
@@ -795,6 +797,31 @@
       note('Import failed: ' + e.message);
     }
   });
+  var copyDiagBtn = document.getElementById('copy-diag');
+  if (copyDiagBtn) {
+    copyDiagBtn.addEventListener('click', function () {
+      var lines = (logEl.textContent || '').trim().split('\n').slice(-80);
+      var report = [
+        '=== hell2k Diagnostics ===',
+        'URL: ' + location.href,
+        'UA: ' + navigator.userAgent,
+        'COI: ' + window.crossOriginIsolated,
+        'Status: ' + (statusEl.textContent || ''),
+        'FPS: ' + (fpsEl.textContent || ''),
+        'Profile: ' + (document.getElementById('profile').textContent || ''),
+        '--- Recent Log ---',
+      ].concat(lines).join('\n');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(report).then(function () {
+          note('Diagnostics copied to clipboard!');
+        }, function () {
+          window.prompt('Copy diagnostics:', report);
+        });
+      } else {
+        window.prompt('Copy diagnostics:', report);
+      }
+    });
+  }
   if (window.hell2kAttachIsoBridge) window.hell2kAttachIsoBridge(Module);
 </script>
 {{{ SCRIPT }}}

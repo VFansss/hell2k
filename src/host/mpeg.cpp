@@ -4,10 +4,17 @@
 // data", so a movie runs to its end without producing frames or sound.
 
 #include "kernel.hpp"
+#include "psmf_demuxer.hpp"
 
 #include <algorithm>
 #include <cstdio>
+#include <deque>
 #include <iostream>
+#include <vector>
+
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+#endif
 
 namespace pspweb {
 namespace {
@@ -128,26 +135,118 @@ void Kernel::install_mpeg() {
         if (out != 0u) m.store32(out, big_endian32(m, buffer + 12u));
         return 0u;
     });
-    // Access units: consume whatever was fed and report that nothing decodes.
-    auto drain = [&m](std::uint32_t mpeg) {
+    // Demux MPEG-2 PS packs from the guest ringbuffer via hell2k::demux_psmf_packs.
+    // On browsers with WebCodecs VideoDecoder, H.264 frames are decoded and blitted
+    // to the guest framebuffer; otherwise packs are drained cleanly without stalling.
+    struct MpegDemuxState {
+        std::deque<hell2k::PsmfPacket> video_q;
+        std::deque<hell2k::PsmfPacket> audio_q;
+        bool decoder_open{};
+    };
+    auto demux_state = std::make_shared<MpegDemuxState>();
+
+    auto pull_packs = [&m, demux_state](std::uint32_t mpeg) {
         if (mpeg == 0u) return;
         const std::uint32_t handle = m.load32(mpeg);
         const std::uint32_t rb = handle != 0u ? m.load32(handle + 16u) : 0u;
         if (rb == 0u) return;
         const std::uint32_t avail = m.load32(rb + kRbPacketsAvail);
-        m.store32(rb + kRbPacketsRead, m.load32(rb + kRbPacketsRead) + avail);
+        if (avail == 0u) return;
+        const std::uint32_t total = std::max(m.load32(rb + kRbPackets), 1u);
+        const std::uint32_t read_idx = m.load32(rb + kRbPacketsRead);
+        const std::uint32_t data_base = m.load32(rb + kRbData);
+        std::vector<std::uint8_t> raw;
+        raw.reserve(static_cast<std::size_t>(avail) * kPacketSize);
+        for (std::uint32_t i = 0u; i < avail; ++i) {
+            const std::uint32_t slot = (read_idx + i) % total;
+            const std::uint32_t addr = data_base + slot * kPacketSize;
+            if (const auto *ptr = m.raw_pointer(addr, kPacketSize)) {
+                raw.insert(raw.end(), ptr, ptr + kPacketSize);
+            }
+        }
+        m.store32(rb + kRbPacketsRead, read_idx + avail);
         m.store32(rb + kRbPacketsAvail, 0u);
+        std::vector<hell2k::PsmfPacket> pkts;
+        hell2k::demux_psmf_packs(raw, pkts);
+        for (auto &pkt : pkts) {
+            if (pkt.kind == hell2k::PsmfPacket::Kind::VideoAvc) demux_state->video_q.push_back(std::move(pkt));
+            else demux_state->audio_q.push_back(std::move(pkt));
+        }
     };
-    simple(0xFE246728u, "sceMpegGetAvcAu", [drain](Ctx &ctx) {
-        drain(ctx.gpr[4]);
+
+    simple(0xFE246728u, "sceMpegGetAvcAu", [&m, pull_packs, demux_state](Ctx &ctx) {
+        pull_packs(ctx.gpr[4]);
+#if defined(__EMSCRIPTEN__)
+        const bool webcodecs_ok = EM_ASM_INT({
+            return (window.hell2kVideo && window.hell2kVideo.supported()) ? 1 : 0;
+        }) != 0;
+        if (webcodecs_ok && !demux_state->video_q.empty()) {
+            if (!demux_state->decoder_open) {
+                EM_ASM({ window.hell2kVideo.open(480, 272); });
+                demux_state->decoder_open = true;
+            }
+            auto pkt = std::move(demux_state->video_q.front());
+            demux_state->video_q.pop_front();
+            const std::uint64_t pts_us = pkt.has_pts ? (pkt.pts * 1000000ull) / 90000ull : 0ull;
+            // Detect IDR/SPS keyframe NAL (00 00 00 01 67 or 65)
+            bool is_key = false;
+            for (std::size_t i = 0; i + 4u < pkt.payload.size(); ++i) {
+                if (pkt.payload[i] == 0u && pkt.payload[i + 1u] == 0u && pkt.payload[i + 2u] == 1u) {
+                    const std::uint8_t nal = pkt.payload[i + 3u] & 0x1Fu;
+                    if (nal == 5u || nal == 7u) { is_key = true; break; }
+                }
+            }
+            EM_ASM({
+                const bytes = HEAPU8.slice($0, $0 + $1);
+                window.hell2kVideo.feed(bytes, $2, $3 !== 0);
+            }, pkt.payload.data(), static_cast<int>(pkt.payload.size()), static_cast<double>(pts_us), is_key ? 1 : 0);
+            const std::uint32_t au = ctx.gpr[6];
+            if (au != 0u && m.contains(au, 24u)) {
+                m.store32(au + 0u, static_cast<std::uint32_t>(pkt.pts >> 32u));
+                m.store32(au + 4u, static_cast<std::uint32_t>(pkt.pts & 0xFFFFFFFFu));
+                m.store32(au + 20u, static_cast<std::uint32_t>(pkt.payload.size()));
+            }
+            return 0u;
+        }
+#endif
+        demux_state->video_q.clear();
         return kErrorMpegNoData;
     });
-    simple(0xE1CE83A7u, "sceMpegGetAtracAu", [drain](Ctx &ctx) {
-        drain(ctx.gpr[4]);
+    simple(0xE1CE83A7u, "sceMpegGetAtracAu", [pull_packs, demux_state](Ctx &ctx) {
+        pull_packs(ctx.gpr[4]);
+        demux_state->audio_q.clear();
         return kErrorMpegNoData;
     });
-    simple(0x0E3C2E9Du, "sceMpegAvcDecode", [&m](Ctx &ctx) {
-        if (ctx.gpr[8] != 0u) m.store32(ctx.gpr[8], 0u); // no picture produced
+    simple(0x0E3C2E9Du, "sceMpegAvcDecode", [this, &m](Ctx &ctx) {
+        std::uint32_t produced = 0u;
+#if defined(__EMSCRIPTEN__)
+        const std::uint32_t frame_width = ctx.gpr[6] != 0u ? ctx.gpr[6] : 512u;
+        const std::uint32_t buf_ptr_addr = ctx.gpr[7];
+        const std::uint32_t dst_addr = (buf_ptr_addr != 0u && m.contains(buf_ptr_addr, 4u)) ? m.load32(buf_ptr_addr) : 0u;
+        if (dst_addr != 0u && m.contains(dst_addr, frame_width * 272u * 4u)) {
+            if (auto *dst = m.raw_pointer(dst_addr, frame_width * 272u * 4u)) {
+                produced = static_cast<std::uint32_t>(EM_ASM_INT({
+                    const rgba = window.hell2kVideo && window.hell2kVideo.lastRgba;
+                    if (!rgba) return 0;
+                    const w = 480;
+                    const h = 272;
+                    const stride = $1;
+                    for (let y = 0; y < h; y++) {
+                        const srcOff = y * w * 4;
+                        const dstOff = $0 + y * stride * 4;
+                        HEAPU8.set(rgba.subarray(srcOff, srcOff + w * 4), dstOff);
+                    }
+                    return 1;
+                }, dst, static_cast<int>(frame_width)));
+                if (produced != 0u) {
+                    ge_worker_->post([ge = ge_.get(), dst_addr, bytes = frame_width * 272u * 4u] {
+                        ge->cpu_wrote(dst_addr, bytes);
+                    });
+                }
+            }
+        }
+#endif
+        if (ctx.gpr[8] != 0u) m.store32(ctx.gpr[8], produced);
         return 0u;
     });
     simple(0x740FCCD1u, "sceMpegAvcDecodeStop", [&m](Ctx &ctx) {

@@ -252,6 +252,68 @@ void test_wtf_hooks() {
     CHECK(hooks.read_u32(m, hell2k::kOverlayBaseAddress) == 0x27BDFFE0u, "read_u32 round-trip");
 }
 
+void test_ge_texflush_invalidates_ram_texture() {
+    // Regression test: GE_CMD_TEXFLUSH (0xCB) must invalidate cached main-RAM textures
+    // when a minigame overwrites a reused RAM buffer with a new background.
+    psprecomp::Runtime rt;
+    auto &m = rt.memory();
+    pspweb::Ge ge(m);
+
+    const std::uint32_t fb_addr = 0x04000000u;
+    const std::uint32_t tex_addr = 0x08A00000u;
+    const std::uint32_t vtx_addr = 0x08A10000u;
+    const std::uint32_t list_addr = 0x08A20000u;
+
+    // 4x4 RGBA8888 texture in main RAM: first red (0xFF0000FF), then green (0xFF00FF00).
+    auto fill_tex = [&](std::uint32_t abgr) {
+        for (std::uint32_t i = 0; i < 16u; ++i) m.store32(tex_addr + i * 4u, abgr);
+    };
+    fill_tex(0xFF0000FFu);
+
+    // 2 through-mode sprite vertices: (u,v, x,y,z) as 16-bit ints (vtype: tex16=2, pos16=2, through=1<<23)
+    auto store_vtx = [&](std::uint32_t addr, std::uint16_t u, std::uint16_t v, std::uint16_t x, std::uint16_t y) {
+        m.store16(addr + 0u, u); m.store16(addr + 2u, v);
+        m.store16(addr + 4u, x); m.store16(addr + 6u, y); m.store16(addr + 8u, 0u);
+    };
+    store_vtx(vtx_addr + 0u, 0u, 0u, 0u, 0u);
+    store_vtx(vtx_addr + 10u, 4u, 4u, 4u, 4u);
+
+    auto run_draw = [&](bool flush_tex) {
+        std::uint32_t p = list_addr;
+        auto emit = [&](std::uint32_t cmd, std::uint32_t data) {
+            m.store32(p, (cmd << 24u) | (data & 0xFFFFFFu));
+            p += 4u;
+        };
+        emit(0x9Cu, fb_addr & 0xFFFFFFu);         // kFrameBufPtr
+        emit(0x9Du, ((fb_addr >> 8u) & 0xFF0000u) | 64u); // kFrameBufWidth
+        emit(0xD2u, 3u);                          // RGBA8888
+        emit(0xD4u, 0u);                          // scissor1 (0,0)
+        emit(0xD5u, (63u << 10u) | 63u);          // scissor2 (63,63)
+        emit(0x1Eu, 1u);                          // texture enable
+        emit(0xC3u, 3u);                          // RGBA8888 texture
+        emit(0xC9u, 0x103u);                      // replace + use texture alpha
+        emit(0xA0u, tex_addr & 0xFFFFFFu);        // texaddr0
+        emit(0xA8u, ((tex_addr >> 8u) & 0x0F0000u) | 4u); // texbufwidth0
+        emit(0xB8u, (2u << 8u) | 2u);             // 4x4 (2^2 x 2^2)
+        if (flush_tex) emit(0xCBu, 0u);           // kTexFlush!
+        emit(0x12u, (1u << 23u) | (2u << 7u) | 2u); // through + pos16 + tex16
+        emit(0x10u, (vtx_addr >> 8u) & 0x0F0000u); // base
+        emit(0x01u, vtx_addr & 0xFFFFFFu);        // vaddr
+        emit(0x04u, (6u << 16u) | 2u);            // sprite, 2 verts
+        emit(0x0Fu, 0u);                          // finish
+        emit(0x0Cu, 0u);                          // end
+        ge.run_list(list_addr, 0u);
+    };
+
+    run_draw(true);
+    CHECK(m.load32(fb_addr) == 0xFF0000FFu, "first draw renders red texture");
+
+    // Overwrite same RAM address with green and issue GE_CMD_TEXFLUSH (0xCB).
+    fill_tex(0xFF00FF00u);
+    run_draw(true);
+    CHECK(m.load32(fb_addr) == 0xFF00FF00u, "second draw after kTexFlush renders updated green texture");
+}
+
 } // namespace
 
 int main() {
@@ -262,6 +324,7 @@ int main() {
     test_vfpu_vcrs_interpreter();
     test_psmf_demuxer();
     test_wtf_hooks();
+    test_ge_texflush_invalidates_ram_texture();
 
     std::cout << "hell2k_tests: " << g_passed << " passed, " << g_failed << " failed\n";
     return g_failed == 0 ? 0 : 1;

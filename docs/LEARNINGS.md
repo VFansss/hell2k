@@ -121,6 +121,17 @@ Measured natively on Windows with **Emscripten 7.0.1 + Ninja** and **Microsoft E
 - All **50 minigame overlays** (`hlmodule/rel/b*_ol_rel.bin.p`) are standard GZIP streams decompressing to **Metrowerks CodeWarrior `MWo3`** binaries, **50/50 confirmed at fixed load address `0x09F19200`**.
 - Verified extractor & unit tests: `tools/rpk_extract.py`, `tests/test_rpk_extract.py`.
 
+---
+
+## 8. Core GE, Video & Diagnostics Fixes (2026-12-20)
+
+- **`GE_CMD_TEXFLUSH` (`0xCB`) missing in `src/host/ge.cpp`:** Upstream `ge.cpp` never handled `0xCB` (`kTexFlush`), so when *Work Time Fun* overwrote a reused main-RAM or VRAM texture buffer (e.g. switching from the menu into a minigame background like Counting People), `prepare_texture()` kept serving the stale/black cached texture. Fixed by bumping `++texture_epoch_; state_dirty_ = true;` on `0xCB` (unchanged textures still short-circuit on `source_hash` with zero WebGL re-upload). Regression test: `test_ge_texflush_invalidates_ram_texture`.
+- **GE Lines & Line Strips (`type == 1, 2`):** Implemented screen-space quad line rasterization in `src/host/ge.cpp` (previously unimplemented no-op).
+- **VFPU Completeness Audit:** Scanned all `BOOT.BIN` `.text` instructions (`0x08900000`–`0x089F0448`) — **0 remaining unhandled VFPU0/1/4/7 opcodes** after patch `0011` (`vcrs.t` + `vdet.p`).
+- **Real `.pmf` MPEG-PS Demuxing + WebCodecs H.264:** Wired `hell2k::demux_psmf_packs()` + `web/webcodecs_video.js` into `src/host/mpeg.cpp` (`sceMpegGetAvcAu` / `sceMpegAvcDecode`) with clean drain fallback when WebCodecs is unavailable.
+- **Copyable Diagnostics (`Copy diag` button in `web/shell.html`):** One-click clipboard export of URL, browser UA, `crossOriginIsolated`, FPS, `?profile` metrics (`game | GE | GL | draws | readbacks`), and last 80 log lines.
+
+
 
 
 
