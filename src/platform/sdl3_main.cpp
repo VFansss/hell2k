@@ -11,6 +11,7 @@
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -19,6 +20,10 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+#ifdef __ANDROID__
+#include <jni.h>
+#endif
 
 namespace psprecomp {
 void register_dynamic_code();
@@ -31,6 +36,10 @@ constexpr int kPspHeight = 272;
 
 std::unordered_map<std::uint32_t, std::pair<std::string, std::uint32_t>> g_interp_imports;
 SDL_AudioStream *g_audio_stream = nullptr;
+std::atomic<std::uint32_t> g_touch_buttons{0u};
+std::atomic<int> g_touch_lx{128};
+std::atomic<int> g_touch_ly{128};
+std::atomic<bool> g_request_exit{false};
 
 void dispatch_interp_import(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
     const auto it = g_interp_imports.find(ctx.pc);
@@ -90,20 +99,46 @@ void poll_input(pspweb::Kernel &kernel, SDL_Gamepad *pad) {
         if (gy < -4096 || gy > 4096) ly = std::clamp((gy + 32768) >> 8, 0, 255);
     }
 
+    buttons |= g_touch_buttons.load(std::memory_order_relaxed);
+    const int tlx = g_touch_lx.load(std::memory_order_relaxed);
+    const int tly = g_touch_ly.load(std::memory_order_relaxed);
+    if (tlx != 128) lx = tlx;
+    if (tly != 128) ly = tly;
+
     kernel.set_pad(buttons, static_cast<std::uint8_t>(lx), static_cast<std::uint8_t>(ly));
 }
 
 } // namespace
 
+#ifdef __ANDROID__
+extern "C" {
+JNIEXPORT void JNICALL Java_org_hell2k_app_GameActivity_nativeSetTouchInput(
+    JNIEnv *, jclass, jint buttons, jint lx, jint ly) {
+    g_touch_buttons.store(static_cast<std::uint32_t>(buttons), std::memory_order_relaxed);
+    g_touch_lx.store(std::clamp(static_cast<int>(lx), 0, 255), std::memory_order_relaxed);
+    g_touch_ly.store(std::clamp(static_cast<int>(ly), 0, 255), std::memory_order_relaxed);
+}
+
+JNIEXPORT void JNICALL Java_org_hell2k_app_GameActivity_nativeRequestExit(JNIEnv *, jclass) {
+    g_request_exit.store(true, std::memory_order_relaxed);
+}
+}
+#endif
+
 int main(int argc, char **argv) {
+    g_touch_buttons.store(0u, std::memory_order_relaxed);
+    g_touch_lx.store(128, std::memory_order_relaxed);
+    g_touch_ly.store(128, std::memory_order_relaxed);
+    g_request_exit.store(false, std::memory_order_relaxed);
+
 #ifdef __ANDROID__
     const char *ext = SDL_GetAndroidExternalStoragePath();
     const std::string base = ext ? std::string(ext) : std::string("/sdcard/hell2k");
     std::string disc_root = base + "/disc";
     std::string memstick_root = base + "/ms0";
-    std::string module_path = disc_root + "/PSP_GAME/SYSDIR/BOOT.BIN";
+    std::string module_path;
 #else
-    std::string module_path = "work/disc/PSP_GAME/SYSDIR/BOOT.BIN";
+    std::string module_path;
     std::string disc_root = "work/disc";
     std::string memstick_root = "work/ms0";
 #endif
@@ -115,6 +150,9 @@ int main(int argc, char **argv) {
         else if (arg == "--ms" && i + 1 < argc) memstick_root = argv[++i];
         else if (arg == "--max-frames" && i + 1 < argc) max_frames = std::stoi(argv[++i]);
         else if (arg[0] != '-') module_path = arg;
+    }
+    if (module_path.empty()) {
+        module_path = disc_root + "/PSP_GAME/SYSDIR/BOOT.BIN";
     }
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
@@ -187,12 +225,13 @@ int main(int argc, char **argv) {
         int frames_done = 0;
         auto next_frame = std::chrono::steady_clock::now();
 
-        while (running) {
+        while (running && !g_request_exit.load(std::memory_order_relaxed)) {
             SDL_Event ev;
             while (SDL_PollEvent(&ev)) {
                 if (ev.type == SDL_EVENT_QUIT) running = false;
                 if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_ESCAPE) running = false;
             }
+            if (!running || g_request_exit.load(std::memory_order_relaxed)) break;
             poll_input(kernel, pad);
             if (!kernel.frame(16.0)) {
                 std::cerr << "[hell2k-sdl3] guest halted: " << kernel.halt_reason() << "\n";

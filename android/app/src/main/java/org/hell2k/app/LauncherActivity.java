@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package org.hell2k.app;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.OpenableColumns;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * BYO-ISO Android launcher for hell2k (modeled after smashset-forever).
+ * Asks the user to pick their legal Work Time Fun (ULUS-10172) .iso via the system document picker
+ * (no storage permission required), extracts it into app-private storage, and launches GameActivity.
+ */
+public class LauncherActivity extends Activity {
+    public static final String ACTION_GAME_EXITED = "org.hell2k.app.action.GAME_EXITED";
+    private static final int REQUEST_PICK_ISO = 1001;
+
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    private TextView statusView;
+    private TextView readyFileView;
+    private ProgressBar progressBar;
+    private Button playButton;
+    private Button pickButton;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        boolean backFromGame = ACTION_GAME_EXITED.equals(getIntent() != null ? getIntent().getAction() : null);
+        if (savedInstanceState == null && !backFromGame && GameFiles.isReady(this)) {
+            startGame();
+            return;
+        }
+
+        buildUi();
+        refreshState(backFromGame);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        boolean backFromGame = ACTION_GAME_EXITED.equals(intent != null ? intent.getAction() : null);
+        refreshState(backFromGame);
+    }
+
+    @Override
+    protected void onDestroy() {
+        io.shutdownNow();
+        super.onDestroy();
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private void buildUi() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Color.rgb(15, 17, 24));
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        int screenWidthDp = getResources().getConfiguration().screenWidthDp;
+        int extraPad = Math.max(0, (screenWidthDp - 560) / 2);
+        root.setPadding(dp(20 + extraPad), dp(32), dp(20 + extraPad), dp(32));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(22), dp(24), dp(22), dp(24));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(Color.rgb(24, 28, 40));
+        cardBg.setCornerRadius(dp(16));
+        cardBg.setStroke(dp(1), Color.rgb(52, 60, 84));
+        card.setBackground(cardBg);
+
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        cardLp.gravity = Gravity.CENTER_HORIZONTAL;
+
+        TextView title = new TextView(this);
+        title.setText("hell2k \u2014 Work Time Fun");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Select your legal PSP UMD .iso (USA ULUS-10172) to import and play.");
+        subtitle.setTextColor(Color.rgb(180, 188, 210));
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        subtitle.setPadding(0, dp(6), 0, dp(18));
+        card.addView(subtitle);
+
+        readyFileView = new TextView(this);
+        readyFileView.setTextColor(Color.rgb(130, 230, 165));
+        readyFileView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        readyFileView.setPadding(0, 0, 0, dp(12));
+        card.addView(readyFileView);
+
+        playButton = makeButton("PLAY", Color.rgb(46, 160, 90), Color.WHITE);
+        playButton.setOnClickListener(v -> startGame());
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        playLp.bottomMargin = dp(12);
+        card.addView(playButton, playLp);
+
+        pickButton = makeButton("Select PSP .ISO", Color.rgb(55, 98, 215), Color.WHITE);
+        pickButton.setOnClickListener(v -> openIsoPicker());
+        LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        pickLp.bottomMargin = dp(14);
+        card.addView(pickButton, pickLp);
+
+        progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(100);
+        progressBar.setVisibility(View.GONE);
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+        pbLp.bottomMargin = dp(10);
+        card.addView(progressBar, pbLp);
+
+        statusView = new TextView(this);
+        statusView.setTextColor(Color.rgb(190, 200, 220));
+        statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        card.addView(statusView);
+
+        TextView footer = new TextView(this);
+        footer.setText("hell2k v" + BuildConfig.VERSION_NAME + "  \u2022  In-game: tap MENU (top-right) to return here, PAD (top-left) to toggle touch controls.");
+        footer.setTextColor(Color.rgb(125, 134, 160));
+        footer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        footer.setPadding(0, dp(18), 0, 0);
+        card.addView(footer);
+
+        root.addView(card, cardLp);
+        scroll.addView(root);
+        setContentView(scroll);
+    }
+
+    private Button makeButton(String text, int bgColor, int fgColor) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextColor(fgColor);
+        b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(bgColor);
+        bg.setCornerRadius(dp(10));
+        b.setBackground(bg);
+        return b;
+    }
+
+    private void refreshState(boolean backFromGame) {
+        boolean ready = GameFiles.isReady(this);
+        playButton.setVisibility(ready ? View.VISIBLE : View.GONE);
+        readyFileView.setVisibility(ready ? View.VISIBLE : View.GONE);
+        if (ready) {
+            String name = GameFiles.sourceName(this);
+            readyFileView.setText("Ready: " + (name != null ? name : "Work Time Fun (imported)"));
+            pickButton.setText("Change .ISO");
+            statusView.setText(backFromGame ? "Game closed. Tap PLAY to resume or select another ISO." : "");
+            statusView.setTextColor(Color.rgb(180, 192, 215));
+        } else {
+            pickButton.setText("Select PSP .ISO");
+            statusView.setText("No ISO imported yet. Tap 'Select PSP .ISO' to choose your disc image.");
+            statusView.setTextColor(Color.rgb(190, 200, 220));
+        }
+    }
+
+    private void openIsoPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQUEST_PICK_ISO);
+        } catch (ActivityNotFoundException e) {
+            setError("No system file picker available on this device.");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_PICK_ISO || resultCode != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        importIso(data.getData());
+    }
+
+    private void importIso(Uri uri) {
+        setBusy(true);
+        progressBar.setProgress(0);
+        statusView.setTextColor(Color.rgb(170, 210, 255));
+        statusView.setText("Opening ISO...");
+
+        final String name = queryDisplayName(uri);
+        io.execute(() -> {
+            try {
+                GameFiles.importIso(getApplicationContext(), uri, name, (done, total, bytesDone, totalBytes, current) -> {
+                    int pct = totalBytes > 0 ? (int) ((bytesDone * 100L) / totalBytes) : 0;
+                    String msg = String.format(Locale.US, "Extracting %d/%d (%d%%) \u2014 %s", done, total, pct, current);
+                    main.post(() -> {
+                        progressBar.setProgress(pct);
+                        statusView.setText(msg);
+                    });
+                });
+                main.post(() -> {
+                    setBusy(false);
+                    refreshState(false);
+                    startGame();
+                });
+            } catch (Exception e) {
+                final String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                main.post(() -> {
+                    setBusy(false);
+                    setError("Import failed: " + err);
+                });
+            }
+        });
+    }
+
+    private void setBusy(boolean busy) {
+        playButton.setEnabled(!busy);
+        pickButton.setEnabled(!busy);
+        progressBar.setVisibility(busy ? View.VISIBLE : View.GONE);
+    }
+
+    private void setError(String msg) {
+        statusView.setTextColor(Color.rgb(255, 130, 130));
+        statusView.setText(msg);
+    }
+
+    private String queryDisplayName(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                return c.getString(0);
+            }
+        } catch (Exception ignored) {
+        }
+        return uri.getLastPathSegment();
+    }
+
+    private void startGame() {
+        Intent intent = new Intent(this, GameActivity.class);
+        startActivity(intent);
+        finish();
+    }
+}
