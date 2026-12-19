@@ -21,10 +21,18 @@ if(NOT EXISTS "${HELL2K_FRAMEWORK_DIR}/CMakeLists.txt")
     message(FATAL_ERROR "Missing PSPRecomp framework at ${HELL2K_FRAMEWORK_DIR}. Run 'py build.py setup' first.")
 endif()
 
+if(EMSCRIPTEN)
+    add_compile_options(-pthread -fwasm-exceptions -msimd128)
+endif()
+
 # Include PSPRecomp core without building its own tests/profile.
 set(PSPRECOMP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(PSPRECOMP_PROFILE "" CACHE STRING "" FORCE)
 add_subdirectory("${HELL2K_FRAMEWORK_DIR}" "${CMAKE_BINARY_DIR}/psprecomp_framework" EXCLUDE_FROM_ALL)
+if(EMSCRIPTEN)
+    # Emscripten 7.x libc++ no longer transitively pulls <algorithm> into allegrex_context.hpp.
+    target_compile_options(psprecomp_core PUBLIC -include algorithm)
+endif()
 
 # ATRAC3 / ATRAC3+ standalone decoder (FFmpeg via PPSSPP & psp-web-recomp, LGPL-2.1+).
 set(HELL2K_AT3_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/third_party/at3_standalone")

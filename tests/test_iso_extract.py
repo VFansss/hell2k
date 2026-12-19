@@ -83,6 +83,12 @@ class IsoExtractTests(unittest.TestCase):
             self.assertEqual((out_dir / "HELLO.TXT").read_bytes(), payload)
             self.assertIn("HELLO.TXT", manifest.read_text(encoding="utf-8"))
 
+            webfs_manifest = tmp_path / "disc.manifest"
+            iso_extract.write_webfs_manifest(out_dir, webfs_manifest)
+            raw = webfs_manifest.read_bytes()
+            self.assertNotIn(b"\r", raw, "WebFs manifest must use LF line endings on Windows")
+            self.assertIn(f"F {len(payload)} HELLO.TXT\n".encode(), raw)
+
 
 if __name__ == "__main__":
     unittest.main()

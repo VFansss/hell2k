@@ -268,6 +268,8 @@ def cmd_build(args: argparse.Namespace) -> int:
                     "cmake",
                     "--preset",
                     preset,
+                    "-G",
+                    "Ninja",
                     f"-DHELL2K_PRELOAD_DIR={preload.as_posix()}",
                 ],
                 env=env,

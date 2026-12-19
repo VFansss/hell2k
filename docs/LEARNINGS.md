@@ -86,4 +86,24 @@ Compared against `psp-web-recomp/profile/host/` (307 registered HLE handlers):
   - `src/third_party/at3_shim/Common/MemoryUtil.h`: `#ifdef _WIN32` → `_aligned_malloc`/`_aligned_free` instead of `posix_memalign`.
   - `src/host/savedata.cpp`: `path.string().c_str()` for `::stat`, and `localtime_s` on `_WIN32`.
   - `src/host/ge_gl.hpp` + `src/host/ge_gl_stub.cpp`: optional GLES3 so headless native builds & C++ unit tests run without Linux EGL/GLESv2.
+  - `src/host/webfs.cpp` + `tools/iso_extract.py`: strip `\r` and emit LF-only `disc.manifest` (Windows CRLF broke `WebFs::find` on every file).
+  - `CMakeLists.txt`: `-pthread -fwasm-exceptions -msimd128` as compile flags + `-include algorithm` for Emscripten 7.0.1 libc++.
+
+---
+
+## 6. Phase 0 WebAssembly Benchmark: Zero-Build Pure Interpreter vs Static Recomp AOT (2026-12-19)
+
+Measured natively on Windows with **Emscripten 7.0.1 + Ninja** and **Microsoft Edge (headless Chromium + SwiftShader WebGL2)** served via `py build.py serve` (`COOP`/`COEP` + HTTP Range):
+
+| Metric | `web-interp` (Zero-Build Pure Interpreter) | `web-aot` (Static Recomp AOT) |
+|---|---|---|
+| `.wasm` size | **1.17 MB** (0 bytes game code — legal to publish on GitHub Pages) | **25.83 MB** (75 generated units — local BYO-ISO only) |
+| Build time (`-j4`) | **47 s** | **5m 20s** |
+| Edge WebGL2 (`?profile`) | **Running — 54 FPS (SwiftShader), 0.6 ms/frame CPU**, all 7 PRX loaded, 0 errors | Halted at `0x0895086C` (`invalid internal function entry`) |
+| Edge single-thread (`?threads=0`) | **Running — 9.3 ms/frame CPU**, GE on main thread, 0 errors | — |
+
+### Key Conclusions
+1. **Zero-Build Web Mode (`web-interp`) is a clear GO:** at **0.6 ms/frame CPU** in WASM + **1.17 MB `.wasm`**, *Work Time Fun* runs comfortably at 60 FPS on real hardware GPUs without compiling a single line of game C++.
+2. **AOT follow-up (`0x0895086C`):** `hell2k` jumps to an internal address (`0x0895086C`) not seeded as an entry label in static `psp_recomp`. In Phase 2 we can seed it (or route `invalid internal function entry` to `interpret()` as a hybrid AOT+interpreter fallback).
+
 

@@ -77,6 +77,7 @@ bool WebFs::load_manifest(const std::string &manifest_path, std::string url_pref
     url_prefix_ = std::move(url_prefix);
     std::string line;
     while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.size() < 3u) continue;
         WebFile file;
         if (line[0] == 'D') {

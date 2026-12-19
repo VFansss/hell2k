@@ -143,5 +143,5 @@ def write_webfs_manifest(disc_dir: Path, out_manifest: Path) -> int:
         elif item.is_file():
             lines.append(f"F {item.stat().st_size} {rel}")
     out_manifest.parent.mkdir(parents=True, exist_ok=True)
-    out_manifest.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out_manifest.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     return len(lines)
