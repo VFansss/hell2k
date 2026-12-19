@@ -110,6 +110,17 @@ Measured natively on Windows with **Emscripten 7.0.1 + Ninja** and **Microsoft E
    - **AOT `0x0895086C` (`invalid internal function entry`)** fixed in `patches/0011` by routing `invalid internal function entry` in `Runtime::unsupported()` to `g_missing_code_handler` (hybrid AOT + interpreter fallback) — **`web-aot` now boots and runs cleanly (54,800 registered AOT entries, 0 errors)!**
    - **WASM `-pthread` speed:** removed `-sALLOW_MEMORY_GROWTH=1` (fixed 256 MB `-sINITIAL_MEMORY=268435456`) and added a self-invalidating 64K-slot direct-mapped decode cache in `interpreter.cpp`.
    - **Remote LAN/Tailscale testing:** browsers require HTTPS for `SharedArrayBuffer` on non-`localhost` IPs; `build.py dev --lan` auto-enables HTTPS via `@vitejs/plugin-basic-ssl`.
+   - **Firefox (Gecko) vs Edge (Chromium):** On identical Intel HD hardware, Edge runs smoothly with clean audio while Firefox `OffscreenCanvas` worker compositing throttles to ~24 FPS regardless of resolution; `main.cpp` now auto-defaults Firefox to single-thread WebGL2 (override with `?threads=1`).
+
+---
+
+## 7. Clean-Room `RPK\x1a` & 50 `MWo3` Overlays Confirmed (2026-12-19)
+
+- Full format specification documented in [docs/RPK_FORMAT.md](RPK_FORMAT.md) (MIT clean-room, shareable upstream with `sp00nznet/wtf-psp-recomp`).
+- `data_en.pkh` (`RPK\x1a`): 16-byte header + 2,954 × 12-byte entries `(name_off, sector_lba, byte_size)` where `.pkb` byte offset = `sector_lba * 2048`.
+- All **50 minigame overlays** (`hlmodule/rel/b*_ol_rel.bin.p`) are standard GZIP streams decompressing to **Metrowerks CodeWarrior `MWo3`** binaries, **50/50 confirmed at fixed load address `0x09F19200`**.
+- Verified extractor & unit tests: `tools/rpk_extract.py`, `tests/test_rpk_extract.py`.
+
 
 
 

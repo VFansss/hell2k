@@ -341,15 +341,19 @@ void init_web_gl(bool threaded) {
 }
 } // namespace
 
-int main() {
+extern "C" EMSCRIPTEN_KEEPALIVE int hell2k_start_web() {
+    if (g_session.running) return 1;
     const bool streamed = std::ifstream("/game/disc.manifest").good();
     if (!start_session("/game/EBOOT.BIN", "/game/disc", "/game/ms0", PSPWEB_GUEST_PATH,
                        streamed ? "/game/disc.manifest" : "", "disc"))
-        return 1;
-    // The GE gets a thread of its own (with the canvas) unless ?threads=0 or the
-    // browser cannot draw WebGL2 on an OffscreenCanvas.
+        return 0;
+    // The GE gets a thread of its own (with the canvas) unless ?threads=0, Firefox
+    // (where OffscreenCanvas worker compositing throttles to ~24 FPS; override with ?threads=1),
+    // or the browser cannot draw WebGL2 on an OffscreenCanvas.
     const bool threaded = EM_ASM_INT({
+        if (/[?&]threads=1(&|$)/.test(location.search)) return 1;
         if (/[?&]threads=0(&|$)/.test(location.search)) return 0;
+        if (navigator.userAgent.indexOf('Firefox/') !== -1) return 0;
         try {
             return typeof OffscreenCanvas != 'undefined' && !!new OffscreenCanvas(1, 1).getContext('webgl2') ? 1 : 0;
         } catch (e) {
@@ -366,6 +370,17 @@ int main() {
     g_session.kernel->set_audio_sink(&web_audio_sink);
     EM_ASM({ if (Module.pspStatus) Module.pspStatus("running"); });
     emscripten_set_main_loop(web_frame, 0, false);
+    return 1;
+}
+
+int main() {
+    if (std::ifstream("/game/EBOOT.BIN").good()) {
+        return hell2k_start_web() ? 0 : 1;
+    }
+    EM_ASM({
+        if (Module.pspStatus) Module.pspStatus("Drop your WTF: Work Time Fun (USA) .iso to play");
+        if (Module.pspNeedIso) Module.pspNeedIso();
+    });
     return 0;
 }
 

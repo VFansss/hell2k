@@ -382,7 +382,8 @@ class _CoiRangeHandler(http.server.SimpleHTTPRequestHandler):
 def resolve_web_dir(mode: str, explicit_dir: str | None = None) -> Path:
     if explicit_dir:
         return Path(explicit_dir).resolve()
-    return (BUILD_DIR / ("web-aot" if mode == "aot" else "web-interp")).resolve()
+    mapping = {"aot": "web-aot", "zero": "web-zero", "interp": "web-interp"}
+    return (BUILD_DIR / mapping.get(mode, "web-interp")).resolve()
 
 
 def prepare_web_preload() -> Path:
@@ -551,32 +552,25 @@ def cmd_build(args: argparse.Namespace) -> int:
             build_args.extend(["-j", str(args.jobs)])
         run(build_args)
 
-    if target in ("web-interp", "web-aot", "all"):
+    if target in ("web-zero", "web-interp", "web-aot", "all"):
         env = emsdk_env()
-        preload = prepare_web_preload()
         emcmake = shutil.which("emcmake", path=env["PATH"])
         if not emcmake:
             raise ToolError("emcmake not found in Emscripten PATH.")
-        presets = ["web-interp", "web-aot"] if target == "all" else [target]
+        presets = ["web-zero", "web-interp", "web-aot"] if target == "all" else [target]
         for preset in presets:
             out_dir = BUILD_DIR / preset
-            run(
-                [
-                    emcmake,
-                    "cmake",
-                    "--preset",
-                    preset,
-                    "-G",
-                    "Ninja",
-                    f"-DHELL2K_PRELOAD_DIR={preload.as_posix()}",
-                ],
-                env=env,
-            )
+            cfg_cmd = [emcmake, "cmake", "--preset", preset, "-G", "Ninja"]
+            if preset != "web-zero":
+                preload = prepare_web_preload()
+                cfg_cmd.append(f"-DHELL2K_PRELOAD_DIR={preload.as_posix()}")
+            run(cfg_cmd, env=env)
             build_args = [tool("cmake"), "--build", str(out_dir)]
             if args.jobs:
                 build_args.extend(["-j", str(args.jobs)])
             run(build_args, env=env)
-            _link_disc_into_web_out(out_dir)
+            if preset != "web-zero":
+                _link_disc_into_web_out(out_dir)
     return 0
 
 
@@ -710,7 +704,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command")
 
     p_dev = sub.add_parser("dev", help="Host via Vite dev server (COOP/COEP; auto-HTTPS on --lan)")
-    p_dev.add_argument("--mode", choices=("interp", "aot"), default="interp")
+    p_dev.add_argument("--mode", choices=("zero", "interp", "aot"), default="interp")
     p_dev.add_argument("--dir", help="Override directory served by Vite")
     p_dev.add_argument("--port", type=int, default=DEV_PORT)
     p_dev.add_argument("--lan", action="store_true", help="Bind 0.0.0.0 + HTTPS and print LAN/Tailscale URLs")
@@ -718,14 +712,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_dev.set_defaults(func=cmd_dev)
 
     p_srv = sub.add_parser("serve", help="Serve via Python HTTP server (COOP/COEP + HTTP Range)")
-    p_srv.add_argument("--mode", choices=("interp", "aot"), default="interp")
+    p_srv.add_argument("--mode", choices=("zero", "interp", "aot"), default="interp")
     p_srv.add_argument("--dir", help="Override directory to serve")
     p_srv.add_argument("--port", type=int, default=SERVE_PORT)
     p_srv.add_argument("--lan", action="store_true", help="Bind 0.0.0.0 and print LAN/Tailscale URLs")
     p_srv.set_defaults(func=cmd_serve)
 
     p_bld = sub.add_parser("build", help="Build native headless/tests and/or Emscripten WASM targets")
-    p_bld.add_argument("target", choices=("native", "web-interp", "web-aot", "all"), default="native", nargs="?")
+    p_bld.add_argument("target", choices=("native", "web-zero", "web-interp", "web-aot", "all"), default="native", nargs="?")
     p_bld.add_argument("-j", "--jobs", type=int, default=0, help="Parallel compile jobs (0 = ninja default)")
     p_bld.set_defaults(func=cmd_build)
 

@@ -15,6 +15,7 @@ set(HELL2K_GUEST_PATH "disc0:/PSP_GAME/SYSDIR/BOOT.BIN" CACHE STRING
     "Module path passed to module_start as argp")
 set(HELL2K_LINK_OPT "1" CACHE STRING "Emscripten link optimization level")
 option(HELL2K_PURE_INTERPRETER "Build Zero-Build Pure Interpreter mode (zero game code linked)" ON)
+option(HELL2K_ZERO_PRELOAD "Emscripten only: omit --preload-file for 0-byte game-data GitHub Pages bundle" OFF)
 option(HELL2K_BUILD_TESTS "Build native C++ regression test suite" ON)
 
 if(NOT EXISTS "${HELL2K_FRAMEWORK_DIR}/CMakeLists.txt")
@@ -110,27 +111,36 @@ function(hell2k_add_runner target_name is_interp)
     endif()
 
     if(EMSCRIPTEN)
-        if(HELL2K_PRELOAD_DIR STREQUAL "")
-            message(FATAL_ERROR "HELL2K_PRELOAD_DIR is required for Emscripten builds")
+        if(NOT HELL2K_ZERO_PRELOAD AND HELL2K_PRELOAD_DIR STREQUAL "")
+            message(FATAL_ERROR "HELL2K_PRELOAD_DIR is required unless HELL2K_ZERO_PRELOAD=ON")
         endif()
         set_target_properties(${target_name} PROPERTIES OUTPUT_NAME "index" SUFFIX ".html")
         target_link_options(${target_name} PRIVATE
             -O${HELL2K_LINK_OPT}
             -sINITIAL_MEMORY=268435456
             -sSTACK_SIZE=8388608
+            -sEXIT_RUNTIME=0
             -fwasm-exceptions
             -pthread
             -sPTHREAD_POOL_SIZE=2
             -sDEFAULT_PTHREAD_STACK_SIZE=2097152
             -sOFFSCREENCANVAS_SUPPORT=1
             -lidbfs.js
-            "-sEXPORTED_FUNCTIONS=_main,_malloc,_free"
+            "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_hell2k_start_web"
             -sMIN_WEBGL_VERSION=2
             -sMAX_WEBGL_VERSION=2
-            "--preload-file=${HELL2K_PRELOAD_DIR}@/game"
             "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html"
         )
+        if(NOT HELL2K_ZERO_PRELOAD)
+            target_link_options(${target_name} PRIVATE "--preload-file=${HELL2K_PRELOAD_DIR}@/game")
+        endif()
         set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
+        add_custom_command(TARGET ${target_name} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/coi-serviceworker.js"
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/iso_bridge.js"
+                "$<TARGET_FILE_DIR:${target_name}>"
+        )
     endif()
 endfunction()
 

@@ -12,6 +12,18 @@
       }
     },
     {
+      "name": "web-zero",
+      "displayName": "WebAssembly Zero-Preload GitHub Pages (0 bytes game data, Drag & Drop ISO)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/web-zero",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "HELL2K_PURE_INTERPRETER": "ON",
+        "HELL2K_ZERO_PRELOAD": "ON",
+        "HELL2K_BUILD_TESTS": "OFF"
+      }
+    },
+    {
       "name": "web-interp",
       "displayName": "WebAssembly Zero-Build Pure Interpreter (WebGL2)",
       "generator": "Ninja",

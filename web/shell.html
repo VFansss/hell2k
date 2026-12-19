@@ -8,7 +8,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="data:,">
-<title>PSP Web Recomp</title>
+<title>hell2k — WTF: Work Time Fun</title>
+<script src="./coi-serviceworker.js"></script>
+<script src="./iso_bridge.js"></script>
 <style>
   :root {
     --bg: #f4f4f2; --panel: #ffffff; --text: #1b1b1f; --muted: #66666f;
@@ -164,8 +166,8 @@
 </head>
 <body>
 <main>
-  <h1>PSP Web Recomp</h1>
-  <p class="sub">The PSP code was translated to C++ and compiled to WebAssembly. No emulator involved.</p>
+  <h1>hell2k — WTF: Work Time Fun</h1>
+  <p class="sub">Cross-platform PSP runtime &amp; static recompiler (WebAssembly + WebGL2). Bring your own legal ISO.</p>
   <div class="screen"><canvas id="canvas" width="480" height="272" oncontextmenu="event.preventDefault()"></canvas></div>
   <div class="bar">
     <span id="status" class="status">Loading…</span>
@@ -793,6 +795,7 @@
       note('Import failed: ' + e.message);
     }
   });
+  if (window.hell2kAttachIsoBridge) window.hell2kAttachIsoBridge(Module);
 </script>
 {{{ SCRIPT }}}
 </body>
