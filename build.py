@@ -171,7 +171,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
                 str(TOOLS_BUILD_DIR),
                 "--target",
                 "psp_analyze",
-                "psp_codegen",
+                "psp_recomp",
             ]
         )
     print("Setup complete.")
@@ -193,14 +193,16 @@ def cmd_extract(args: argparse.Namespace) -> int:
 
 def cmd_recomp(args: argparse.Namespace) -> int:
     exe_suffix = ".exe" if os.name == "nt" else ""
-    codegen = TOOLS_BUILD_DIR / f"psp_codegen{exe_suffix}"
+    codegen = TOOLS_BUILD_DIR / f"psp_recomp{exe_suffix}"
     if not codegen.is_file():
         raise FileNotFoundError(f"Missing {codegen}; run 'py build.py setup' first.")
     boot = Path(args.elf) if args.elf else DISC_DIR / "PSP_GAME" / "SYSDIR" / "BOOT.BIN"
     if not boot.is_file():
         raise FileNotFoundError(f"Missing {boot}; run 'py build.py extract' first.")
+    if args.clean and GENERATED_DIR.exists():
+        shutil.rmtree(GENERATED_DIR)
     GENERATED_DIR.mkdir(parents=True, exist_ok=True)
-    # hell2k BOOT.BIN is ET_EXEC at 0x08900000; pass load base 0x08900000 and unit span 64.
+    # hell2k BOOT.BIN is ET_EXEC at 0x08900000; 0x4000 byte span produces ~64 units.
     run(
         [
             str(codegen),
@@ -208,9 +210,73 @@ def cmd_recomp(args: argparse.Namespace) -> int:
             "--auto",
             str(GENERATED_DIR),
             "0x08900000",
-            str(args.unit_span),
+            args.unit_span,
         ]
     )
+    return 0
+
+
+def prepare_web_preload() -> Path:
+    """Prepare lightweight /game preload dir (BOOT.BIN + disc.manifest, streaming 439 MB disc via Range)."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import iso_extract  # type: ignore[import-not-found]
+
+    boot = DISC_DIR / "PSP_GAME" / "SYSDIR" / "BOOT.BIN"
+    if not boot.is_file():
+        raise FileNotFoundError(f"Missing {boot}; run 'py build.py extract' first.")
+    preload = WORK_DIR / "preload"
+    (preload / "ms0").mkdir(parents=True, exist_ok=True)
+    dst_eboot = preload / "EBOOT.BIN"
+    if not dst_eboot.exists() or dst_eboot.stat().st_size != boot.stat().st_size:
+        shutil.copy2(boot, dst_eboot)
+    iso_extract.write_webfs_manifest(DISC_DIR, preload / "disc.manifest")
+    return preload
+
+
+def _link_disc_into_web_out(out_dir: Path) -> None:
+    """Expose work/disc at <out_dir>/disc via directory junction/symlink for local HTTP Range streaming."""
+    link = out_dir / "disc"
+    if link.exists():
+        return
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(DISC_DIR)], check=True)
+    else:
+        os.symlink(DISC_DIR, link)
+
+
+def cmd_build(args: argparse.Namespace) -> int:
+    target = args.target
+    if target in ("native", "all"):
+        run(["cmake", "--preset", "native"])
+        build_args = ["cmake", "--build", str(BUILD_DIR / "native")]
+        if args.jobs:
+            build_args.extend(["-j", str(args.jobs)])
+        run(build_args)
+
+    if target in ("web-interp", "web-aot", "all"):
+        env = emsdk_env()
+        preload = prepare_web_preload()
+        emcmake = shutil.which("emcmake", path=env["PATH"])
+        if not emcmake:
+            raise RuntimeError("emcmake not found in Emscripten PATH.")
+        presets = ["web-interp", "web-aot"] if target == "all" else [target]
+        for preset in presets:
+            out_dir = BUILD_DIR / preset
+            run(
+                [
+                    emcmake,
+                    "cmake",
+                    "--preset",
+                    preset,
+                    f"-DHELL2K_PRELOAD_DIR={preload.as_posix()}",
+                ],
+                env=env,
+            )
+            build_args = ["cmake", "--build", str(out_dir)]
+            if args.jobs:
+                build_args.extend(["-j", str(args.jobs)])
+            run(build_args, env=env)
+            _link_disc_into_web_out(out_dir)
     return 0
 
 
@@ -317,9 +383,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_ext = sub.add_parser("extract", help="Extract WTF ISO into local gitignored work/disc/")
     p_ext.add_argument("--iso", help="Path to WTF: Work Time Fun (USA) ISO")
 
-    p_rec = sub.add_parser("recomp", help="Run psp_codegen on work/disc BOOT.BIN")
+    p_rec = sub.add_parser("recomp", help="Run psp_recomp on work/disc BOOT.BIN")
     p_rec.add_argument("--elf", help="Override ELF path")
-    p_rec.add_argument("--unit-span", type=int, default=64, help="Functions per generated C++ unit")
+    p_rec.add_argument("--unit-span", default="0x4000", help="Address span in bytes per generated C++ unit")
+    p_rec.add_argument("--clean", action="store_true", help="Clean generated dir before codegen")
+
+    p_bld = sub.add_parser("build", help="Build native headless/tests and/or Emscripten WebAssembly targets")
+    p_bld.add_argument("target", choices=("native", "web-interp", "web-aot", "all"), default="native", nargs="?")
+    p_bld.add_argument("-j", "--jobs", type=int, default=0, help="Parallel compile jobs (0 = ninja default)")
 
     sub.add_parser("test", help="Run publish-check and all unit/regression test suites")
 
@@ -339,6 +410,7 @@ def main(argv: list[str] | None = None) -> int:
         "setup": cmd_setup,
         "extract": cmd_extract,
         "recomp": cmd_recomp,
+        "build": cmd_build,
         "test": cmd_test,
         "serve": cmd_serve,
     }

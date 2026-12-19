@@ -1,0 +1,151 @@
+cmake_minimum_required(VERSION 3.24)
+project(hell2k LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+set(HELL2K_FRAMEWORK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/work/framework" CACHE PATH
+    "Path to patched PSPRecomp checkout (created by 'py build.py setup')")
+set(HELL2K_GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/work/generated/hell2k" CACHE PATH
+    "Path to AOT-recompiled C++ units (created by 'py build.py recomp')")
+set(HELL2K_PRELOAD_DIR "" CACHE PATH
+    "Emscripten only: host directory preloaded as /game (EBOOT.BIN, disc.manifest, ms0/)")
+set(HELL2K_GUEST_PATH "disc0:/PSP_GAME/SYSDIR/BOOT.BIN" CACHE STRING
+    "Module path passed to module_start as argp")
+set(HELL2K_LINK_OPT "1" CACHE STRING "Emscripten link optimization level")
+option(HELL2K_PURE_INTERPRETER "Build Zero-Build Pure Interpreter mode (zero game code linked)" ON)
+option(HELL2K_BUILD_TESTS "Build native C++ regression test suite" ON)
+
+if(NOT EXISTS "${HELL2K_FRAMEWORK_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "Missing PSPRecomp framework at ${HELL2K_FRAMEWORK_DIR}. Run 'py build.py setup' first.")
+endif()
+
+# Include PSPRecomp core without building its own tests/profile.
+set(PSPRECOMP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(PSPRECOMP_PROFILE "" CACHE STRING "" FORCE)
+add_subdirectory("${HELL2K_FRAMEWORK_DIR}" "${CMAKE_BINARY_DIR}/psprecomp_framework" EXCLUDE_FROM_ALL)
+
+# ATRAC3 / ATRAC3+ standalone decoder (FFmpeg via PPSSPP & psp-web-recomp, LGPL-2.1+).
+set(HELL2K_AT3_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/third_party/at3_standalone")
+add_library(hell2k_at3 STATIC
+    "${HELL2K_AT3_DIR}/atrac.cpp"
+    "${HELL2K_AT3_DIR}/atrac3.cpp"
+    "${HELL2K_AT3_DIR}/atrac3plus.cpp"
+    "${HELL2K_AT3_DIR}/atrac3plusdec.cpp"
+    "${HELL2K_AT3_DIR}/atrac3plusdsp.cpp"
+    "${HELL2K_AT3_DIR}/get_bits.cpp"
+    "${HELL2K_AT3_DIR}/compat.cpp"
+    "${HELL2K_AT3_DIR}/fft.cpp"
+    "${HELL2K_AT3_DIR}/mem.cpp"
+)
+target_include_directories(hell2k_at3 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/third_party/at3_shim")
+target_include_directories(hell2k_at3 PUBLIC "${HELL2K_AT3_DIR}")
+target_compile_options(hell2k_at3 PRIVATE -O2 -w)
+
+# Shared PSP HLE host library (cross-platform: Windows / macOS / Linux / Emscripten).
+set(HELL2K_HOST_SOURCES
+    src/host/kernel.cpp
+    src/host/devices.cpp
+    src/host/io.cpp
+    src/host/modules.cpp
+    src/host/pgd.cpp
+    src/host/mpeg.cpp
+    src/host/sas.cpp
+    src/host/atrac.cpp
+    src/host/font.cpp
+    src/host/savedata.cpp
+    src/host/hell2k_hle.cpp
+    src/host/ge.cpp
+    src/host/ge_worker.cpp
+    src/host/webfs.cpp
+    src/host/no_modules.cpp
+    src/host/no_dynamic_code.cpp
+)
+if(EMSCRIPTEN)
+    list(APPEND HELL2K_HOST_SOURCES src/host/ge_gl.cpp)
+else()
+    list(APPEND HELL2K_HOST_SOURCES src/host/ge_gl_stub.cpp)
+endif()
+
+add_library(hell2k_host STATIC ${HELL2K_HOST_SOURCES})
+target_include_directories(hell2k_host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/host")
+target_link_libraries(hell2k_host PUBLIC psprecomp_core hell2k_at3)
+target_compile_options(hell2k_host PRIVATE -Wall -Wextra -Wno-unused-parameter)
+
+if(EMSCRIPTEN)
+    target_compile_options(hell2k_host PRIVATE -msimd128)
+    target_compile_options(hell2k_at3 PRIVATE -msimd128)
+    target_compile_definitions(hell2k_host PUBLIC HELL2K_HAS_GLES=1)
+else()
+    find_package(Threads REQUIRED)
+    target_link_libraries(hell2k_host PUBLIC Threads::Threads)
+endif()
+
+# Helper to define either a Zero-Build Pure Interpreter or AOT Static Recomp executable.
+function(hell2k_add_runner target_name is_interp)
+    add_executable(${target_name} src/host/main.cpp)
+    target_compile_definitions(${target_name} PRIVATE PSPWEB_GUEST_PATH="${HELL2K_GUEST_PATH}")
+    if(is_interp)
+        target_sources(${target_name} PRIVATE src/host/no_generated.cpp)
+        target_compile_definitions(${target_name} PRIVATE HELL2K_PURE_INTERPRETER=1)
+        target_link_libraries(${target_name} PRIVATE hell2k_host)
+    else()
+        file(GLOB_RECURSE HELL2K_GEN_CPP CONFIGURE_DEPENDS "${HELL2K_GENERATED_DIR}/*.cpp")
+        if(NOT HELL2K_GEN_CPP)
+            message(FATAL_ERROR "No AOT C++ found in ${HELL2K_GENERATED_DIR}. Run 'py build.py recomp' first.")
+        endif()
+        add_library(${target_name}_gen STATIC ${HELL2K_GEN_CPP})
+        target_link_libraries(${target_name}_gen PUBLIC psprecomp_core)
+        target_compile_options(${target_name}_gen PRIVATE -O2 -w)
+        target_link_libraries(${target_name} PRIVATE ${target_name}_gen hell2k_host)
+    endif()
+
+    if(EMSCRIPTEN)
+        if(HELL2K_PRELOAD_DIR STREQUAL "")
+            message(FATAL_ERROR "HELL2K_PRELOAD_DIR is required for Emscripten builds")
+        endif()
+        set_target_properties(${target_name} PROPERTIES OUTPUT_NAME "index" SUFFIX ".html")
+        target_link_options(${target_name} PRIVATE
+            -O${HELL2K_LINK_OPT}
+            -sALLOW_MEMORY_GROWTH=1
+            -sINITIAL_MEMORY=134217728
+            -sSTACK_SIZE=8388608
+            -fwasm-exceptions
+            -pthread
+            -sPTHREAD_POOL_SIZE=2
+            -sDEFAULT_PTHREAD_STACK_SIZE=2097152
+            -sOFFSCREENCANVAS_SUPPORT=1
+            -lidbfs.js
+            "-sEXPORTED_FUNCTIONS=_main,_malloc,_free"
+            -sMIN_WEBGL_VERSION=2
+            -sMAX_WEBGL_VERSION=2
+            "--preload-file=${HELL2K_PRELOAD_DIR}@/game"
+            "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html"
+        )
+        set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
+    endif()
+endfunction()
+
+if(EMSCRIPTEN)
+    if(HELL2K_PURE_INTERPRETER)
+        hell2k_add_runner(hell2k_web ON)
+    else()
+        hell2k_add_runner(hell2k_web OFF)
+    endif()
+else()
+    hell2k_add_runner(hell2k_headless_interp ON)
+    if(EXISTS "${HELL2K_GENERATED_DIR}/register_functions.cpp" OR NOT HELL2K_PURE_INTERPRETER)
+        file(GLOB_RECURSE _hell2k_check_gen "${HELL2K_GENERATED_DIR}/*.cpp")
+        if(_hell2k_check_gen)
+            hell2k_add_runner(hell2k_headless_aot OFF)
+        endif()
+    endif()
+
+    if(HELL2K_BUILD_TESTS)
+        enable_testing()
+        add_executable(hell2k_tests tests/test_host.cpp)
+        target_link_libraries(hell2k_tests PRIVATE hell2k_host)
+        add_test(NAME hell2k_tests COMMAND hell2k_tests)
+    endif()
+endif()

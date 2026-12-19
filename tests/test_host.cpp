@@ -1,0 +1,186 @@
+// Native C++ regression test suite for hell2k HLE & memory layout.
+// Runs on Windows / macOS / Linux without game assets.
+
+#include "kernel.hpp"
+#include "psprecomp/runtime.hpp"
+
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <iostream>
+#include <string>
+
+namespace {
+
+int g_passed = 0;
+int g_failed = 0;
+
+#define CHECK(cond, msg)                                                                           \
+    do {                                                                                           \
+        if (cond) {                                                                                \
+            ++g_passed;                                                                            \
+        } else {                                                                                   \
+            ++g_failed;                                                                            \
+            std::cerr << "[FAIL] " << __FUNCTION__ << ":" << __LINE__ << " — " << (msg) << "\n";  \
+        }                                                                                          \
+    } while (0)
+
+std::uint32_t call_hle(psprecomp::Runtime &rt, const char *lib, std::uint32_t nid,
+                       std::uint32_t a0 = 0u, std::uint32_t a1 = 0u,
+                       std::uint32_t a2 = 0u, std::uint32_t a3 = 0u) {
+    auto &ctx = rt.cpu();
+    ctx.set_gpr(4u, a0);
+    ctx.set_gpr(5u, a1);
+    ctx.set_gpr(6u, a2);
+    ctx.set_gpr(7u, a3);
+    ctx.set_gpr(31u, 0x08900000u);
+    rt.invoke_import(lib, nid, ctx);
+    return ctx.gpr[2u];
+}
+
+void test_rtc_roundtrip_and_calendar() {
+    psprecomp::Runtime rt;
+    pspweb::Kernel kernel(rt);
+    kernel.install({});
+    auto &m = rt.memory();
+
+    const std::uint32_t dt_addr = 0x08810000u;
+    const std::uint32_t tick_addr = 0x08810020u;
+    const std::uint32_t tick2_addr = 0x08810030u;
+    const std::uint32_t dt2_addr = 0x08810040u;
+    const std::uint32_t rfc_addr = 0x08810080u;
+
+    // 2024-02-29 12:34:56.789000 (leap day, Thursday = 4)
+    m.store16(dt_addr + 0u, 2024u);
+    m.store16(dt_addr + 2u, 2u);
+    m.store16(dt_addr + 4u, 29u);
+    m.store16(dt_addr + 6u, 12u);
+    m.store16(dt_addr + 8u, 34u);
+    m.store16(dt_addr + 10u, 56u);
+    m.store32(dt_addr + 12u, 789000u);
+
+    CHECK(call_hle(rt, "sceRtc", 0x6FF40ACCu, dt_addr, tick_addr) == 0u, "sceRtcGetTick succeeds");
+    CHECK(call_hle(rt, "sceRtc", 0x7ED29E40u, dt2_addr, tick_addr) == 0u, "sceRtcSetTick succeeds");
+
+    CHECK(m.load16(dt2_addr + 0u) == 2024u, "year round-trip");
+    CHECK(m.load16(dt2_addr + 2u) == 2u, "month round-trip");
+    CHECK(m.load16(dt2_addr + 4u) == 29u, "leap day round-trip");
+    CHECK(m.load16(dt2_addr + 6u) == 12u, "hour round-trip");
+    CHECK(m.load16(dt2_addr + 8u) == 34u, "minute round-trip");
+    CHECK(m.load16(dt2_addr + 10u) == 56u, "second round-trip");
+    CHECK(m.load32(dt2_addr + 12u) == 789000u, "microsecond round-trip");
+
+    // Day of week: 2024-02-29 is Thursday (4); 1970-01-01 is Thursday (4); 2005-12-22 (Baito Hell 2000 JP) is Thursday (4).
+    CHECK(call_hle(rt, "sceRtc", 0x57726BC1u, 2024u, 2u, 29u) == 4u, "2024-02-29 is Thursday");
+    CHECK(call_hle(rt, "sceRtc", 0x57726BC1u, 1970u, 1u, 1u) == 4u, "1970-01-01 is Thursday");
+    CHECK(call_hle(rt, "sceRtc", 0x57726BC1u, 2026u, 12u, 20u) == 0u, "2026-12-20 is Sunday");
+
+    // Add 1 day -> 2024-03-01
+    CHECK(call_hle(rt, "sceRtc", 0xE51B4B7Au, tick2_addr, tick_addr, 1u) == 0u, "sceRtcTickAddDays succeeds");
+    CHECK(call_hle(rt, "sceRtc", 0x7ED29E40u, dt2_addr, tick2_addr) == 0u, "sceRtcSetTick after +1 day");
+    CHECK(m.load16(dt2_addr + 2u) == 3u && m.load16(dt2_addr + 4u) == 1u, "2024-02-29 + 1 day == 2024-03-01");
+
+    // Add 90 minutes -> 14:04:56
+    CHECK(call_hle(rt, "sceRtc", 0xE6605BCAu, tick2_addr, tick_addr, 90u, 0u) == 0u, "sceRtcTickAddMinutes succeeds");
+    CHECK(call_hle(rt, "sceRtc", 0x7ED29E40u, dt2_addr, tick2_addr) == 0u, "sceRtcSetTick after +90 min");
+    CHECK(m.load16(dt2_addr + 6u) == 14u && m.load16(dt2_addr + 8u) == 4u, "12:34 + 90m == 14:04");
+
+    // RFC2822 formatting
+    CHECK(call_hle(rt, "sceRtc", 0xC663B3B9u, rfc_addr, tick_addr, 0u) == 0u, "sceRtcFormatRFC2822 succeeds");
+    std::string rfc;
+    for (std::uint32_t i = 0u; i < 64u; ++i) {
+        const char ch = static_cast<char>(m.load8(rfc_addr + i));
+        if (ch == '\0') break;
+        rfc.push_back(ch);
+    }
+    CHECK(rfc == "Thu, 29 Feb 2024 12:34:56 +0000", "RFC2822 string matches expected: " + rfc);
+
+    // Current clock returns valid year >= 2024
+    CHECK(call_hle(rt, "sceRtc", 0x4CFA57B0u, dt2_addr, 0u) == 0u, "sceRtcGetCurrentClock succeeds");
+    CHECK(m.load16(dt2_addr + 0u) >= 2024u, "sceRtcGetCurrentClock year >= 2024");
+}
+
+void test_et_exec_memory_reservation() {
+    // Regression test for hell2k ET_EXEC layout:
+    // ph[0] occupies [0x08900000, 0x09F2CC80). Free space below 0x08900000 (~1 MiB)
+    // and above 0x09F2CC80 (~844 KiB) must remain allocatable by SysMemUserForUser.
+    psprecomp::Runtime rt;
+    pspweb::Kernel kernel(rt);
+    kernel.reserve(0x08900000u, 0x162CC80u, "module:hell2k");
+    kernel.install({});
+
+    const std::uint32_t max_free = call_hle(rt, "SysMemUserForUser", 0xA291F107u);
+    CHECK(max_free >= 0x000F0000u, "SysMemUserForUser retains >= 960 KiB free below 0x08900000");
+
+    const std::uint32_t name_addr = 0x08802000u;
+    rt.memory().copy_in(name_addr, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>("test"), 5u));
+    const auto uid = static_cast<std::int32_t>(
+        call_hle(rt, "SysMemUserForUser", 0x237DBD4Fu, 2u, name_addr, 0u, 0x00040000u));
+    CHECK(uid > 0, "sceKernelAllocPartitionMemory succeeds for 256 KiB alongside hell2k image");
+}
+
+void test_psmf_header_parsing() {
+    psprecomp::Runtime rt;
+    pspweb::Kernel kernel(rt);
+    kernel.install({});
+    auto &m = rt.memory();
+
+    const std::uint32_t handle = 0x08820000u;
+    const std::uint32_t hdr = 0x08821000u;
+    const std::uint32_t out_pts = 0x08822000u;
+
+    // Invalid header rejected
+    m.store32(hdr, 0x12345678u);
+    CHECK(call_hle(rt, "scePsmf", 0x2673646Bu, hdr) != 0u, "scePsmfVerifyPsmf rejects non-PSMF");
+
+    // Synthetic PSMF0014 header
+    m.store8(hdr + 0u, 'P'); m.store8(hdr + 1u, 'S'); m.store8(hdr + 2u, 'M'); m.store8(hdr + 3u, 'F');
+    m.store8(hdr + 4u, '0'); m.store8(hdr + 5u, '0'); m.store8(hdr + 6u, '1'); m.store8(hdr + 7u, '4');
+    // stream_offset = 0x00000800 (BE)
+    m.store8(hdr + 0x0Au, 0x08u);
+    // start_pts (48-bit BE at 0x56) = 90000 (0x015F90)
+    m.store8(hdr + 0x59u, 0x01u); m.store8(hdr + 0x5Au, 0x5Fu); m.store8(hdr + 0x5Bu, 0x90u);
+    // end_pts (48-bit BE at 0x5C) = 270000 (0x041EB0)
+    m.store8(hdr + 0x5Fu, 0x04u); m.store8(hdr + 0x60u, 0x1Eu); m.store8(hdr + 0x61u, 0xB0u);
+
+    CHECK(call_hle(rt, "scePsmf", 0x2673646Bu, hdr) == 0u, "scePsmfVerifyPsmf accepts PSMF");
+    CHECK(call_hle(rt, "scePsmf", 0xC22C8327u, handle, hdr) == 0u, "scePsmfSetPsmf succeeds");
+    CHECK(call_hle(rt, "scePsmf", 0x76D3AEBAu, handle, out_pts) == 0u, "scePsmfGetPresentationStartTime succeeds");
+    CHECK(m.load32(out_pts) == 90000u, "start PTS == 90000");
+    CHECK(call_hle(rt, "scePsmf", 0xBD8AE0D8u, handle, out_pts) == 0u, "scePsmfGetPresentationEndTime succeeds");
+    CHECK(m.load32(out_pts) == 270000u, "end PTS == 270000");
+}
+
+void test_gamesharing_and_wlan_stubs() {
+    psprecomp::Runtime rt;
+    pspweb::Kernel kernel(rt);
+    kernel.install({});
+    auto &m = rt.memory();
+
+    // GameSharing dialog state machine must terminate cleanly without hanging.
+    CHECK(call_hle(rt, "sceUtility", 0xC492F751u, 0x08820000u) == 0u, "GameSharingInitStart");
+    CHECK(call_hle(rt, "sceUtility", 0x946963F3u) == 1u, "GameSharing status INIT");
+    CHECK(call_hle(rt, "sceUtility", 0x7853182Du, 1u) == 0u, "GameSharingUpdate -> QUIT");
+    CHECK(call_hle(rt, "sceUtility", 0x946963F3u) == 3u, "GameSharing status QUIT");
+    CHECK(call_hle(rt, "sceUtility", 0xEFC6F80Fu) == 0u, "GameSharingShutdownStart");
+    CHECK(call_hle(rt, "sceUtility", 0x946963F3u) == 4u, "GameSharing status FINISHED");
+    CHECK(call_hle(rt, "sceUtility", 0x946963F3u) == 0u, "GameSharing status NONE");
+
+    // Local MAC address is locally-administered unicast (bit 1 set, bit 0 clear).
+    const std::uint32_t mac = 0x08823000u;
+    CHECK(call_hle(rt, "sceWlanDrv", 0x0C622081u, mac) == 0u, "sceWlanGetEtherAddr");
+    CHECK((m.load8(mac) & 0x03u) == 0x02u, "Locally-administered unicast MAC");
+}
+
+} // namespace
+
+int main() {
+    test_rtc_roundtrip_and_calendar();
+    test_et_exec_memory_reservation();
+    test_psmf_header_parsing();
+    test_gamesharing_and_wlan_stubs();
+
+    std::cout << "hell2k_tests: " << g_passed << " passed, " << g_failed << " failed\n";
+    return g_failed == 0 ? 0 : 1;
+}

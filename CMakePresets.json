@@ -1,0 +1,37 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "native",
+      "displayName": "Native Release (Headless + C++ Tests)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/native",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "HELL2K_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "web-interp",
+      "displayName": "WebAssembly Zero-Build Pure Interpreter (WebGL2)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/web-interp",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "HELL2K_PURE_INTERPRETER": "ON",
+        "HELL2K_BUILD_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "web-aot",
+      "displayName": "WebAssembly Static Recomp AOT (WebGL2)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/web-aot",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "HELL2K_PURE_INTERPRETER": "OFF",
+        "HELL2K_BUILD_TESTS": "OFF"
+      }
+    }
+  ]
+}

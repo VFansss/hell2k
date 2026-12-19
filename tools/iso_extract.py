@@ -131,3 +131,17 @@ def extract_iso(
         )
 
     return entries
+
+
+def write_webfs_manifest(disc_dir: Path, out_manifest: Path) -> int:
+    """Write line-based WebFs manifest ('D <path>' / 'F <size> <path>')."""
+    lines: list[str] = []
+    for item in sorted(disc_dir.rglob("*")):
+        rel = item.relative_to(disc_dir).as_posix()
+        if item.is_dir():
+            lines.append(f"D {rel}")
+        elif item.is_file():
+            lines.append(f"F {item.stat().st_size} {rel}")
+    out_manifest.parent.mkdir(parents=True, exist_ok=True)
+    out_manifest.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return len(lines)

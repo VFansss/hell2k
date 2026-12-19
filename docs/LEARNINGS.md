@@ -61,6 +61,8 @@ Compared against `psp-web-recomp/profile/host/` (307 registered HLE handlers):
   - **Fix:** Make GL/EGL optional on native headless builds (software GE renderer works everywhere for automated C++ tests; SDL3+GL handles desktop/Android GUI in Phase 1+).
 - **Trap 3 — Emscripten 7.0.1 executable name on Windows:**
   - Modern `emsdk` (7.0.1) ships `emcc.exe` / `emcmake.exe` (not `.bat`) under `upstream/emscripten/`. Tool discovery in `build.py` checks `emcc.exe`, `emcc.bat`, and `emcc`.
+- **Trap 4 — `psp_recomp --auto` unit span argument is bytes, not function count:**
+  - Passing `64` produces 15,810 tiny `.cpp` units; passing `0x4000` (16 KiB address span, matching `psp-web-recomp/scripts/generate.sh`) produces ~64 manageable units.
 
 ---
 
@@ -69,3 +71,19 @@ Compared against `psp-web-recomp/profile/host/` (307 registered HLE handlers):
 - **2026-12-19 — License:** Repository uses **AGPL-3.0-only** (`LICENSE`), while original *Work Time Fun* tools/docs (`tools/iso_extract.py`, clean-room `RPK\x1a` parser, format notes) are kept clean-room MIT so they can be shared upstream with `sp00nznet/wtf-psp-recomp`.
 - **2026-12-19 — Zero WSL2:** All orchestration runs in stdlib-only Python 3 (`build.py`) + CMake + Ninja + native GCC/Clang/MSVC / native Emscripten.
 - **2026-12-19 — Regression-first PoC on `feature/poc`:** PoC code is developed incrementally on `feature/poc` with unit/regression tests (`tests/`) and `publish_check` enforced at every milestone; only ISO-derived files and build outputs stay in gitignored `work/` and `build/`.
+
+---
+
+## 5. Phase 0 First Boot Verification (2026-12-19)
+
+- **Native Windows (`w64devkit` GCC 16.2 + Ninja, ZERO WSL2):**
+  - `hell2k_headless_interp.exe` (Zero-Build Pure Interpreter mode — zero generated game code, 235 dynamic import trampolines + `psprecomp::interpret`) booted `BOOT.BIN` (`hell2k`) on the first try.
+  - All 7 PRX modules (`sc_sascore`, `audiocodec`, `libatrac3plus`, `videocodec`, `mpegbase`, `mpeg`, `psmf`) loaded cleanly via HLE; **zero unimplemented HLE warnings**.
+  - Ran 300 frames at **60 flips / 60 frames** (locked 60 FPS): total `10.5 ms/frame` including `8.6 ms/frame` software GE → **~1.9 ms/frame pure MIPS interpreter CPU time** on native x86-64.
+  - Frame 300 renders real graphics (`5,421` non-black pixels, `17` unique colors, `1,020` sprites/60 frames).
+  - Active guest threads confirmed: `user_main`, `sgx-psp-freq-thr`, 4× `sgx-psp-at3-th`, `sgx-psp-pcm-th`.
+- **Portability fixes applied to upstream `psp-web-recomp` host for native Windows:**
+  - `src/third_party/at3_shim/Common/MemoryUtil.h`: `#ifdef _WIN32` → `_aligned_malloc`/`_aligned_free` instead of `posix_memalign`.
+  - `src/host/savedata.cpp`: `path.string().c_str()` for `::stat`, and `localtime_s` on `_WIN32`.
+  - `src/host/ge_gl.hpp` + `src/host/ge_gl_stub.cpp`: optional GLES3 so headless native builds & C++ unit tests run without Linux EGL/GLESv2.
+
