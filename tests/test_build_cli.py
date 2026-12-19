@@ -20,7 +20,7 @@ class BuildCliTests(unittest.TestCase):
             self.assertTrue(hasattr(args, "func"), f"Menu item '{label}' failed to resolve func")
 
     def test_interactive_menu_dispatches_and_quits(self) -> None:
-        inputs = iter(["invalid", "13", "q"])
+        inputs = iter(["invalid", str(len(build.MENU)), "q"])
         dispatched: list[list[str]] = []
 
         def fake_dispatch(argv: list[str]) -> int:

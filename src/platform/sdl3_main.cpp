@@ -96,14 +96,24 @@ void poll_input(pspweb::Kernel &kernel, SDL_Gamepad *pad) {
 } // namespace
 
 int main(int argc, char **argv) {
+#ifdef __ANDROID__
+    const char *ext = SDL_GetAndroidExternalStoragePath();
+    const std::string base = ext ? std::string(ext) : std::string("/sdcard/hell2k");
+    std::string disc_root = base + "/disc";
+    std::string memstick_root = base + "/ms0";
+    std::string module_path = disc_root + "/PSP_GAME/SYSDIR/BOOT.BIN";
+#else
     std::string module_path = "work/disc/PSP_GAME/SYSDIR/BOOT.BIN";
     std::string disc_root = "work/disc";
     std::string memstick_root = "work/ms0";
+#endif
+    int max_frames = 0;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--disc" && i + 1 < argc) disc_root = argv[++i];
         else if (arg == "--ms" && i + 1 < argc) memstick_root = argv[++i];
+        else if (arg == "--max-frames" && i + 1 < argc) max_frames = std::stoi(argv[++i]);
         else if (arg[0] != '-') module_path = arg;
     }
 
@@ -140,7 +150,7 @@ int main(int argc, char **argv) {
         psprecomp::Runtime rt;
         const auto elf = psprecomp::Elf32Image::from_file(module_path);
         const std::uint32_t load_base = psprecomp::kDefaultPspUserLoadBase;
-        elf.load_and_relocate(rt.memory(), load_base);
+        (void)elf.load_and_relocate(rt.memory(), load_base);
         const auto mod = elf.find_module_info(rt.memory(), load_base);
         if (!mod) throw std::runtime_error("No PSP module info in " + module_path);
         const auto imports = elf.scan_imports(rt.memory(), *mod);
@@ -174,6 +184,7 @@ int main(int argc, char **argv) {
 
         std::vector<std::uint8_t> rgba(static_cast<std::size_t>(kPspWidth * kPspHeight * 4));
         bool running = true;
+        int frames_done = 0;
         auto next_frame = std::chrono::steady_clock::now();
 
         while (running) {
@@ -192,6 +203,12 @@ int main(int argc, char **argv) {
             SDL_RenderClear(renderer);
             SDL_RenderTexture(renderer, texture, nullptr, nullptr);
             SDL_RenderPresent(renderer);
+
+            ++frames_done;
+            if (max_frames > 0 && frames_done >= max_frames) {
+                running = false;
+                continue;
+            }
 
             next_frame += std::chrono::microseconds(16683);
             const auto now = std::chrono::steady_clock::now();

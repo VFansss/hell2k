@@ -2,39 +2,89 @@ plugins {
     id("com.android.application")
 }
 
+val repoRoot: File = rootDir.parentFile
+val hell2kAbis: List<String> =
+    (findProperty("hell2k.abis") as String? ?: "arm64-v8a,x86_64")
+        .split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+fun signingValue(name: String): String? =
+    (findProperty(name) as String?) ?: System.getenv(name.uppercase().replace('.', '_'))
+
+val releaseKeystore = signingValue("hell2k.android.keystore.path")
+
 android {
     namespace = "org.hell2k.app"
-    compileSdk = 36
+    compileSdk = 37
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "org.hell2k.app"
-        minSdk = 26
-        targetSdk = 36
-        versionCode = 1
+        minSdk = 29
+        targetSdk = 37
+        versionCode = 100
         versionName = "0.1.0"
 
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += hell2kAbis
         }
         externalNativeBuild {
             cmake {
-                arguments += listOf(
+                val cmakeArgs = mutableListOf(
                     "-DHELL2K_ENABLE_SDL3=ON",
-                    "-DHELL2K_BUILD_TESTS=OFF"
+                    "-DHELL2K_BUILD_TESTS=OFF",
+                    "-DANDROID_STL=c++_static",
                 )
+                val localSdl3 = repoRoot.resolve("build/native-sdl3/_deps/sdl3-src")
+                if (localSdl3.resolve("CMakeLists.txt").isFile) {
+                    cmakeArgs += "-DFETCHCONTENT_SOURCE_DIR_SDL3=${localSdl3.invariantSeparatorsPath}"
+                }
+                arguments += cmakeArgs
+                targets += "hell2k_sdl3"
             }
+        }
+    }
+
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = signingValue("hell2k.android.keystore.password")
+                keyAlias = signingValue("hell2k.android.key.alias")
+                keyPassword = signingValue("hell2k.android.key.password")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
     externalNativeBuild {
         cmake {
-            path = file("../../CMakeLists.txt")
-            version = "3.24.0+"
+            path = repoRoot.resolve("CMakeLists.txt")
+            version = "4.1.2"
         }
     }
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    lint {
+        abortOnError = false
+        disable += listOf("GradleDependency", "OldTargetApi", "NewerVersionAvailable")
     }
 }

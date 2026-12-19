@@ -131,6 +131,21 @@ Measured natively on Windows with **Emscripten 7.0.1 + Ninja** and **Microsoft E
 - **Real `.pmf` MPEG-PS Demuxing + WebCodecs H.264:** Wired `hell2k::demux_psmf_packs()` + `web/webcodecs_video.js` into `src/host/mpeg.cpp` (`sceMpegGetAvcAu` / `sceMpegAvcDecode`) with clean drain fallback when WebCodecs is unavailable.
 - **Copyable Diagnostics (`Copy diag` button in `web/shell.html`):** One-click clipboard export of URL, browser UA, `crossOriginIsolated`, FPS, `?profile` metrics (`game | GE | GL | draws | readbacks`), and last 80 log lines.
 
+---
+
+## 9. Native Windows SDL3 & Android APK Builds (2026-12-20)
+
+- **Windows Native Desktop (`py build.py build native-sdl3 -j4`):**
+  - Builds `build/native-sdl3/hell2k_sdl3.exe` + `SDL3.dll` (SDL3 `3.2.8` via CMake `FetchContent`, MinGW GCC `16.2.0` + Ninja).
+  - Verified headless smoke test (`SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy hell2k_sdl3.exe --max-frames 10`): boots `BOOT.BIN`, loads all 7 PRX modules (`sc_sascore`, `audiocodec`, `libatrac3plus`, `videocodec`, `mpegbase`, `mpeg`, `psmf`), renders 10 frames, exits 0.
+- **Android APK (`py build.py build android --abis arm64-v8a`):**
+  - Follows `smashset-forever`'s Gradle 9.8.2 + AGP 9.5.3 + NDK `29.0.14206865` + CMake `4.1.2` + `c++_static` + SDL3 3.2.8 official Java glue (`org.libsdl.app.*`).
+  - `CMakeLists.txt` sets `OUTPUT_NAME "main"` on `ANDROID` so `org.libsdl.app.SDLActivity` loads `libSDL3.so` + `libmain.so` automatically.
+  - `android/app/build.gradle.kts` reuses `build/native-sdl3/_deps/sdl3-src` when present (`-DFETCHCONTENT_SOURCE_DIR_SDL3=...`) to avoid re-cloning SDL3 locally.
+  - Default Android data paths use `SDL_GetAndroidExternalStoragePath()` (`<ext>/disc` and `<ext>/ms0`).
+  - Verified clean build of `android/app/build/outputs/apk/debug/app-debug.apk` (**13.35 MB**, zero game data, contains `lib/arm64-v8a/libSDL3.so` + `lib/arm64-v8a/libmain.so`).
+
+
 
 
 

@@ -108,6 +108,27 @@ def find_emsdk_dir() -> Path | None:
     return None
 
 
+def find_android_sdk() -> Path | None:
+    """Locate Android SDK from ANDROID_HOME / ANDROID_SDK_ROOT or standard paths."""
+    for var in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        val = os.environ.get(var)
+        if val and Path(val).is_dir():
+            return Path(val)
+    home = Path.home()
+    candidates = [
+        home / "tools" / "android-sdk",
+        home / "Android" / "Sdk",
+        home / "Library" / "Android" / "sdk",
+    ]
+    local_app = os.environ.get("LOCALAPPDATA")
+    if local_app:
+        candidates.append(Path(local_app) / "Android" / "Sdk")
+    for cand in candidates:
+        if cand.is_dir():
+            return cand
+    return None
+
+
 def emsdk_env() -> dict[str, str]:
     env = os.environ.copy()
     if shutil.which("emcc"):
@@ -423,6 +444,8 @@ def cmd_info(_args: argparse.Namespace) -> int:
         print(f"    {name:<10} {version_of(name)}")
     emsdk = find_emsdk_dir()
     print(f"    {'emcc':<10} {shutil.which('emcc') or (f'emsdk -> {emsdk}' if emsdk else 'missing')}")
+    android_sdk = find_android_sdk()
+    print(f"    {'android':<10} {android_sdk if android_sdk else 'missing'}")
     print("[build.py] Networks:")
     print(f"    LAN        {', '.join(lan_addresses()) or '-'}")
     print(f"    Tailscale  {', '.join(tailscale_names()) or '-'}")
@@ -552,6 +575,30 @@ def cmd_build(args: argparse.Namespace) -> int:
             build_args.extend(["-j", str(args.jobs)])
         run(build_args)
 
+    if target in ("native-sdl3", "desktop"):
+        run([tool("cmake"), "--preset", "native-sdl3"])
+        build_args = [tool("cmake"), "--build", str(BUILD_DIR / "native-sdl3")]
+        if args.jobs:
+            build_args.extend(["-j", str(args.jobs)])
+        run(build_args)
+
+    if target == "android":
+        sdk = find_android_sdk()
+        if sdk is None:
+            raise ToolError("Android SDK not found. Install Android SDK or set ANDROID_HOME.")
+        gradlew = ROOT / "android" / ("gradlew.bat" if os.name == "nt" else "gradlew")
+        if not gradlew.is_file():
+            raise ToolError(f"Missing Gradle wrapper at {gradlew}")
+        env = os.environ.copy()
+        env["ANDROID_HOME"] = str(sdk)
+        env["ANDROID_SDK_ROOT"] = str(sdk)
+        gradle_task = "assembleRelease" if args.release else "assembleDebug"
+        cmd = [str(gradlew), gradle_task]
+        if args.abis:
+            cmd.append(f"-Phell2k.abis={args.abis}")
+        run(cmd, cwd=ROOT / "android", env=env)
+        return 0
+
     if target in ("web-zero", "web-interp", "web-aot", "all"):
         env = emsdk_env()
         emcmake = shutil.which("emcmake", path=env["PATH"])
@@ -666,6 +713,8 @@ MENU: list[tuple[str, list[str]]] = [
     ("Dev via Vite on network (AOT Static Recomp)", ["dev", "--mode", "aot", "--lan"]),
     ("Build WebAssembly: Zero-Build Pure Interpreter (fast, ~45s)", ["build", "web-interp", "-j4"]),
     ("Build WebAssembly: Static Recomp AOT", ["build", "web-aot", "-j4"]),
+    ("Build Native Desktop GUI (SDL3, Win/Mac/Linux)", ["build", "native-sdl3", "-j4"]),
+    ("Build Android Debug APK (Gradle + NDK)", ["build", "android", "--abis", "arm64-v8a"]),
     ("Build Native (headless + C++ regression tests)", ["build", "native", "-j4"]),
     ("Run all tests (publish-check + Python + C++)", ["test"]),
     ("Extract WTF ISO into work/disc/", ["extract"]),
@@ -720,9 +769,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--lan", action="store_true", help="Bind 0.0.0.0 and print LAN/Tailscale URLs")
     p_srv.set_defaults(func=cmd_serve)
 
-    p_bld = sub.add_parser("build", help="Build native headless/tests and/or Emscripten WASM targets")
-    p_bld.add_argument("target", choices=("native", "web-zero", "web-interp", "web-aot", "all"), default="native", nargs="?")
+    p_bld = sub.add_parser("build", help="Build native, desktop SDL3, Android APK, and/or Emscripten WASM targets")
+    p_bld.add_argument(
+        "target",
+        choices=("native", "native-sdl3", "desktop", "android", "web-zero", "web-interp", "web-aot", "all"),
+        default="native",
+        nargs="?",
+    )
     p_bld.add_argument("-j", "--jobs", type=int, default=0, help="Parallel compile jobs (0 = ninja default)")
+    p_bld.add_argument("--release", action="store_true", help="Android: build release APK instead of debug")
+    p_bld.add_argument("--abis", help="Android: comma-separated ABI list (e.g. arm64-v8a)")
     p_bld.set_defaults(func=cmd_build)
 
     sub.add_parser("test", help="Run publish-check and all unit/regression test suites").set_defaults(func=cmd_test)

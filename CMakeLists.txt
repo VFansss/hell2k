@@ -183,8 +183,17 @@ else()
         endif()
         if(ANDROID)
             add_library(hell2k_sdl3 SHARED src/platform/sdl3_main.cpp src/host/no_generated.cpp)
+            # org.libsdl.app.SDLActivity loads "SDL3" and "main" by default.
+            set_target_properties(hell2k_sdl3 PROPERTIES OUTPUT_NAME "main")
         else()
             add_executable(hell2k_sdl3 src/platform/sdl3_main.cpp src/host/no_generated.cpp)
+            if(WIN32)
+                add_custom_command(TARGET hell2k_sdl3 POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "$<TARGET_FILE:SDL3::SDL3>"
+                        "$<TARGET_FILE_DIR:hell2k_sdl3>"
+                )
+            endif()
         endif()
         target_link_libraries(hell2k_sdl3 PRIVATE hell2k_host SDL3::SDL3)
     endif()

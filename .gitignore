@@ -7,6 +7,13 @@ work/
 build/
 dist/
 out/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+*.apk
+*.aab
 
 # Copyrighted PSP game data (never commit anywhere in the repo)
 *.iso
