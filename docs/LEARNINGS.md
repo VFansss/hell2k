@@ -1,0 +1,71 @@
+# `hell2k` — Engineering Learnings, Verified Facts & Decisions
+
+> Living journal of verified facts, confirmed addresses, HLE coverage, architectural decisions, and dead ends already investigated.
+> **Read this first** before starting any new worktree or session so discoveries are never repeated.
+> All factual *Work Time Fun* (`ULUS-10172`) findings here are kept clean-room so they can also be shared upstream with `sp00nznet/wtf-psp-recomp`.
+
+---
+
+## 1. Confirmed Disc & Binary Facts (`ULUS-10172` v1.01)
+
+- **Title:** *WTF: Work Time Fun* (`ULUS10172`, `DISC_VERSION=1.01`, `PSP_SYSTEM_VER=2.71`, internal codename `hell2k` / *Baito Hell 2000*).
+- **Main executable (`PSP_GAME/SYSDIR/BOOT.BIN`):**
+  - Size: `1,224,764` bytes (`ET_EXEC`, `e_type=2`, unencrypted ELF in UMD/decrypted dump; zeroed in some PSN dumps where `EBOOT.BIN` must be decrypted with `~PSP` mode 9, key tag `0x88CF097F`).
+  - Module name: `hell2k`, entry `0x089A3270`, `$gp = 0x08A30DC0`, stub table `0x089F0BBC..0x089F0DC4`.
+  - `.text`: `0x08900000`–`0x089F0448` (~984 KB), **0.11% VFPU** (VFPU is negligible).
+  - **Program Headers (`phnum = 51`):**
+    - `ph[0]`: `PT_LOAD` (`type=1`), `vaddr = 0x08900000`, `filesz = 0x128DD0` (1.21 MB), `memsz = 0x162CC80` (23.25 MB → ends at `0x09F2CC80`).
+    - `ph[1..50]`: `PT_NULL` (`type=0`), all mapped to `vaddr = 0x09F19200`, `filesz = 0`, `memsz = 0x3800..0x14000` (50 minigame code overlays, `b00_ol_rel.bin` .. `b*_ol_rel.bin`).
+- **Assets:**
+  - `PSP_GAME/USRDIR/data_en.pkh` (156 KB, magic `RPK\x1a`) + `data_en.pkb` (57.66 MB): main archive containing packed assets and the 50 overlay binaries.
+  - `PSP_GAME/USRDIR/stream/*.pmf`: 37 movies (`PSMF0014`, 293.79 MB).
+  - `PSP_GAME/USRDIR/stream/*.sgb`: 2 RIFF audio streams (3.05 MB).
+  - `PSP_GAME/USRDIR/gamesharing_en/b*_bootbin.dat`: 5 standalone Job Share PBPs (`b00`, `b02`, `b04`, `b80`, `b81`, `~PSP` mode 10, key tag `0x09000000`).
+
+---
+
+## 2. Confirmed `BOOT.BIN` (`hell2k`) Import Audit (235 / 235 Resolved)
+
+Compared against `psp-web-recomp/profile/host/` (307 registered HLE handlers):
+
+- **Already present in `psp-web-recomp`:** **170 / 235 (72.3%)** — 130 implemented + 40 intentional stubs (30 valid host no-ops + 10 `sceMpeg` packet-drain stubs).
+  - Fully covered: `sceAtrac3plus` (9/9), `ModuleMgrForUser` (7/7), `sceDisplay` (5/5), `sceGe_user` (11/11), `sceAudio` (9/9), `SysMemUserForUser` (6/6), `StdioForUser` (3/3), `Kernel_Library` (2/2), `LoadExecForUser` (2/2), `scePower` (2/2), `sceSuspendForUser` (3/3), `sceMpeg` (25/25 drain-mode).
+- **Missing from `psp-web-recomp` (65 / 235):**
+  1. **Core / IO / Audio / Input / UMD (8):**
+     - `ThreadManForUser`: `sceKernelSuspendThread` (`0x9944F31F`), `sceKernelResumeThread` (`0x75156E8F`), `sceKernelGetThreadStackFreeSize` (`0x52089CA1`)
+     - `IoFileMgrForUser`: `sceIoRename` (`0x779103A0`)
+     - `UtilsForUser`: `sceKernelGetGPI` (`0x37FB5C42`)
+     - `sceCtrl`: `sceCtrlGetSamplingCycle` (`0x02BAAD91`)
+     - `sceSasCore`: `__sasSetNoise` (`0xB7660A23`)
+     - `sceUmdUser`: `sceUmdDeactivate` (`0xE83742BA`)
+  2. **`sceRtc` (7 — needed for clock/timer minigames & saves):**
+     - `sceRtcGetCurrentClock` (`0x4CFA57B0`), `sceRtcGetTick` (`0x6FF40ACC`), `sceRtcSetTick` (`0x7ED29E40`), `sceRtcGetDayOfWeek` (`0x57726BC1`), `sceRtcTickAddDays` (`0xE51B4B7A`), `sceRtcTickAddMinutes` (`0xE6605BCA`), `sceRtcFormatRFC2822` (`0xC663B3B9`).
+  3. **`sceUtility` (7):**
+     - Game Sharing dialog (4): `sceUtilityGameSharing{InitStart,Update,GetStatus,ShutdownStart}` (`0xC492F751`, `0x7853182D`, `0x946963F3`, `0xEFC6F80F`).
+     - Module load/unload no-ops (3): `sceUtilityLoadNetModule` (`0x1579A159`), `sceUtilityUnloadNetModule` (`0x64D50C56`), `sceUtilityUnloadAvModule` (`0xF7D8D092`).
+  4. **`scePsmf` (7 — movie metadata/EP map for 37 `.pmf` files):**
+     - `scePsmfSetPsmf` (`0xC22C8327`), `scePsmfVerifyPsmf` (`0x2673646B`), `scePsmfSpecifyStreamWithStreamTypeNumber` (`0x0C120E1D`), `scePsmfGetPresentationStartTime` (`0x76D3AEBA`), `scePsmfGetPresentationEndTime` (`0xBD8AE0D8`), `scePsmfGetEPWithTimestamp` (`0x7C0E7AC3`), `scePsmfCheckEPmap` (`0x971A3A90`).
+  5. **Ad-Hoc / WLAN (36 — Game Sharing & wireless only):**
+     - `sceNet` (3), `sceNetAdhoc` (13), `sceNetAdhocctl` (11), `sceNetAdhocMatching` (8), `sceWlanDrv` (1).
+
+---
+
+## 3. Known Traps & Dead Ends Already Caught
+
+- **Trap 1 — `ET_EXEC` memory reservation in `psp-web-recomp/profile/host/main.cpp`:**
+  - `main.cpp` assumes a relocatable PRX starting at `kDefaultPspUserLoadBase` (`0x08804000`) and calls `kernel->reserve(load_base, image_end - load_base, ...)`.
+  - For `hell2k` (`ET_EXEC` at `0x08900000..0x09F2CC80`), reserving from `0x08804000` wastes ~1 MB of free user RAM below `0x08900000` (leaving only ~844 KB above `0x09F2CC80`).
+  - **Fix:** Compute `image_start = min(segment_runtime_address)` across `PT_LOAD` segments (`0x08900000` for `hell2k`) and reserve `[image_start, image_end)`.
+- **Trap 2 — Native Linux EGL/GLESv2 in `psp-web-recomp/profile/CMakeLists.txt`:**
+  - Upstream `profile/CMakeLists.txt` links `EGL` and `GLESv2` unconditionally when `NOT EMSCRIPTEN`, which breaks native Windows builds (`w64devkit`).
+  - **Fix:** Make GL/EGL optional on native headless builds (software GE renderer works everywhere for automated C++ tests; SDL3+GL handles desktop/Android GUI in Phase 1+).
+- **Trap 3 — Emscripten 7.0.1 executable name on Windows:**
+  - Modern `emsdk` (7.0.1) ships `emcc.exe` / `emcmake.exe` (not `.bat`) under `upstream/emscripten/`. Tool discovery in `build.py` checks `emcc.exe`, `emcc.bat`, and `emcc`.
+
+---
+
+## 4. Architecture Decisions Log
+
+- **2026-12-19 — License:** Repository uses **AGPL-3.0-only** (`LICENSE`), while original *Work Time Fun* tools/docs (`tools/iso_extract.py`, clean-room `RPK\x1a` parser, format notes) are kept clean-room MIT so they can be shared upstream with `sp00nznet/wtf-psp-recomp`.
+- **2026-12-19 — Zero WSL2:** All orchestration runs in stdlib-only Python 3 (`build.py`) + CMake + Ninja + native GCC/Clang/MSVC / native Emscripten.
+- **2026-12-19 — Regression-first PoC on `feature/poc`:** PoC code is developed incrementally on `feature/poc` with unit/regression tests (`tests/`) and `publish_check` enforced at every milestone; only ISO-derived files and build outputs stay in gitignored `work/` and `build/`.
