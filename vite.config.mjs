@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import basicSsl from "@vitejs/plugin-basic-ssl";
 import { defineConfig } from "vite";
 
 const webDir = process.env.HELL2K_WEB_DIR || path.resolve(import.meta.dirname, "build/web-interp");
+const useHttps = process.env.HELL2K_HTTPS === "1";
 
 // Emscripten's HTML minifier emits `<!doctypehtml>` (without a space), which makes
 // Vite's parse5 HTML transformer fail. Serve index.html directly with COOP/COEP headers.
@@ -33,7 +35,7 @@ function serveEmscriptenHtml() {
 
 export default defineConfig({
   root: webDir,
-  plugins: [serveEmscriptenHtml()],
+  plugins: [serveEmscriptenHtml(), ...(useHttps ? [basicSsl()] : [])],
   server: {
     port: Number(process.env.HELL2K_DEV_PORT || 5173),
     strictPort: true,

@@ -179,10 +179,11 @@ def tailscale_names() -> list[str]:
     return names
 
 
-def page_urls(port: int, lan: bool, query: str = "") -> list[str]:
+def page_urls(port: int, lan: bool, query: str = "", https: bool = False) -> list[str]:
     hosts = ["localhost"] + (tailscale_names() + lan_addresses() if lan else [])
     hosts = list(dict.fromkeys(hosts))
-    return [f"http://{h}:{port}/{query}" for h in hosts]
+    scheme = "https" if https else "http"
+    return [f"{scheme}://{h}:{port}/{query}" for h in hosts]
 
 
 def port_free(port: int) -> bool:
@@ -216,20 +217,26 @@ def say(text: str) -> None:
         print(text, flush=True)
 
 
-def print_urls(port: int, lan: bool, label: str) -> None:
-    urls = page_urls(port, lan, "?profile")
+def print_urls(port: int, lan: bool, label: str, https: bool = False) -> None:
+    urls = page_urls(port, lan, "?profile", https=https)
     lines = [
         "",
         "[build.py] ============================================================",
         f"[build.py] hell2k ({label}) is ready. Open:",
         *[f"    {u}" for u in urls],
     ]
-    if lan:
+    if lan and https:
         lines.extend(
             [
-                "[build.py] Note for phones / other devices on plain HTTP LAN:",
-                "           browsers disable SharedArrayBuffer on non-HTTPS LAN IPs;",
-                "           if the GE worker does not start, append &threads=0 (or use Tailscale HTTPS).",
+                "[build.py] HTTPS is enabled automatically for --lan so SharedArrayBuffer works on other devices.",
+                "           Accept the self-signed certificate warning once in the browser.",
+            ]
+        )
+    elif lan:
+        lines.extend(
+            [
+                "[build.py] Note: browsers block SharedArrayBuffer on plain HTTP LAN IPs.",
+                "           Use 'py build.py dev --lan' (HTTPS) to test from phones or other PCs.",
             ]
         )
     lines.extend(
@@ -586,7 +593,7 @@ def cmd_test(_args: argparse.Namespace) -> int:
 
 
 def cmd_dev(args: argparse.Namespace) -> int:
-    """Host hell2k via Vite dev server (COOP/COEP headers, --lan for other devices)."""
+    """Host hell2k via Vite dev server (COOP/COEP headers, auto-HTTPS on --lan for other devices)."""
     web_dir = resolve_web_dir(args.mode, args.dir)
     if not (web_dir / "index.html").is_file():
         raise ToolError(
@@ -595,6 +602,7 @@ def cmd_dev(args: argparse.Namespace) -> int:
     if not (ROOT / "node_modules").is_dir():
         run([tool("npm"), "install"], cwd=ROOT)
     need_ports(args.port)
+    use_https = bool(args.https or args.lan)
     group = Group()
     vite_cmd = [
         tool("npx"),
@@ -608,14 +616,20 @@ def cmd_dev(args: argparse.Namespace) -> int:
 
     def on_vite(line: str) -> bool:
         if "ready in" in line:
-            threading.Timer(0.25, print_urls, (args.port, args.lan, f"Vite / web-{args.mode}")).start()
+            threading.Timer(
+                0.25, print_urls, (args.port, args.lan, f"Vite / web-{args.mode}", use_https)
+            ).start()
         return True
 
     group.start(
         "vite",
         vite_cmd,
         cwd=ROOT,
-        env={"HELL2K_WEB_DIR": str(web_dir), "HELL2K_DEV_PORT": str(args.port)},
+        env={
+            "HELL2K_WEB_DIR": str(web_dir),
+            "HELL2K_DEV_PORT": str(args.port),
+            "HELL2K_HTTPS": "1" if use_https else "0",
+        },
         on_line=on_vite,
     )
     return group.wait()
@@ -695,11 +709,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = p.add_subparsers(dest="command")
 
-    p_dev = sub.add_parser("dev", help="Host via Vite dev server (COOP/COEP)")
+    p_dev = sub.add_parser("dev", help="Host via Vite dev server (COOP/COEP; auto-HTTPS on --lan)")
     p_dev.add_argument("--mode", choices=("interp", "aot"), default="interp")
     p_dev.add_argument("--dir", help="Override directory served by Vite")
     p_dev.add_argument("--port", type=int, default=DEV_PORT)
-    p_dev.add_argument("--lan", action="store_true", help="Bind 0.0.0.0 and print LAN/Tailscale URLs")
+    p_dev.add_argument("--lan", action="store_true", help="Bind 0.0.0.0 + HTTPS and print LAN/Tailscale URLs")
+    p_dev.add_argument("--https", action="store_true", help="Force HTTPS even on localhost")
     p_dev.set_defaults(func=cmd_dev)
 
     p_srv = sub.add_parser("serve", help="Serve via Python HTTP server (COOP/COEP + HTTP Range)")
