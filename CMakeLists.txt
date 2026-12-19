@@ -116,8 +116,7 @@ function(hell2k_add_runner target_name is_interp)
         set_target_properties(${target_name} PROPERTIES OUTPUT_NAME "index" SUFFIX ".html")
         target_link_options(${target_name} PRIVATE
             -O${HELL2K_LINK_OPT}
-            -sALLOW_MEMORY_GROWTH=1
-            -sINITIAL_MEMORY=134217728
+            -sINITIAL_MEMORY=268435456
             -sSTACK_SIZE=8388608
             -fwasm-exceptions
             -pthread

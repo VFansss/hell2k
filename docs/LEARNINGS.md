@@ -104,6 +104,12 @@ Measured natively on Windows with **Emscripten 7.0.1 + Ninja** and **Microsoft E
 
 ### Key Conclusions
 1. **Zero-Build Web Mode (`web-interp`) is a clear GO:** at **0.6 ms/frame CPU** in WASM + **1.17 MB `.wasm`**, *Work Time Fun* runs comfortably at 60 FPS on real hardware GPUs without compiling a single line of game C++.
-2. **AOT follow-up (`0x0895086C`):** `hell2k` jumps to an internal address (`0x0895086C`) not seeded as an entry label in static `psp_recomp`. In Phase 2 we can seed it (or route `invalid internal function entry` to `interpret()` as a hybrid AOT+interpreter fallback).
+2. **Playtest findings & Patch `0011` (2026-12-19):**
+   - **Dynamic overlays at `0x09F19200` already work out of the box** via the `0010` interpreter: Pendemonium booted and played directly from `data_en.pkb` over HTTP Range!
+   - **Baseball Superstar (`0x0894DD4C: 0x6686830C`)** hit unimplemented `vcrs.t` (`opcode 0x19, sub=5`: `(s.y*t.z, s.z*t.x, s.x*t.y)`). Implemented `vcrs.t` + `vdet.p` in `patches/0011` with C++ regression test (`test_vfpu_vcrs_interpreter`).
+   - **AOT `0x0895086C` (`invalid internal function entry`)** fixed in `patches/0011` by routing `invalid internal function entry` in `Runtime::unsupported()` to `g_missing_code_handler` (hybrid AOT + interpreter fallback) — **`web-aot` now boots and runs cleanly (54,800 registered AOT entries, 0 errors)!**
+   - **WASM `-pthread` speed:** removed `-sALLOW_MEMORY_GROWTH=1` (fixed 256 MB `-sINITIAL_MEMORY=268435456`) and added a self-invalidating 64K-slot direct-mapped decode cache in `interpreter.cpp`.
+   - **Remote LAN/Tailscale testing:** browsers require HTTPS for `SharedArrayBuffer` on non-`localhost` IPs; `build.py dev --lan` auto-enables HTTPS via `@vitejs/plugin-basic-ssl`.
+
 
 

@@ -2,6 +2,7 @@
 // Runs on Windows / macOS / Linux without game assets.
 
 #include "kernel.hpp"
+#include "psprecomp/interpreter.hpp"
 #include "psprecomp/runtime.hpp"
 
 #include <array>
@@ -173,6 +174,34 @@ void test_gamesharing_and_wlan_stubs() {
     CHECK((m.load8(mac) & 0x03u) == 0x02u, "Locally-administered unicast MAC");
 }
 
+void test_vfpu_vcrs_interpreter() {
+    // Regression test for Baseball Superstar (0x0894DD4C: 0x6686830C = vcrs.t vd=0x0C, vs=0x03, vt=0x06).
+    psprecomp::Runtime rt;
+    auto &ctx = rt.cpu();
+    auto &m = rt.memory();
+
+    const float a[3] = {2.0f, 3.0f, 5.0f};
+    const float b[3] = {7.0f, 11.0f, 13.0f};
+    ctx.eat_vfpu_prefixes();
+    ctx.write_vfpu_vector(a, 0x03u, 3u);
+    ctx.write_vfpu_vector(b, 0x06u, 3u);
+
+    const std::uint32_t code_pc = 0x0894DD4Cu;
+    const std::uint32_t stop_pc = 0x0894DD50u;
+    m.store32(code_pc, 0x6686830Cu); // vcrs.t R003 (0x0C), R003 (0x03), R006 (0x06)
+    rt.register_function(stop_pc, [](psprecomp::Runtime &, psprecomp::AllegrexContext &) {}, "stop");
+
+    ctx.pc = code_pc;
+    psprecomp::interpret(rt, ctx);
+    CHECK(!rt.stopped(), "vcrs.t executes without unsupported halt");
+
+    float out[3]{};
+    ctx.read_vfpu_vector(out, 0x0Cu, 3u);
+    CHECK(out[0] == 3.0f * 13.0f, "vcrs.t x == a.y * b.z (39)");
+    CHECK(out[1] == 5.0f * 7.0f, "vcrs.t y == a.z * b.x (35)");
+    CHECK(out[2] == 2.0f * 11.0f, "vcrs.t z == a.x * b.y (22)");
+}
+
 } // namespace
 
 int main() {
@@ -180,6 +209,7 @@ int main() {
     test_et_exec_memory_reservation();
     test_psmf_header_parsing();
     test_gamesharing_and_wlan_stubs();
+    test_vfpu_vcrs_interpreter();
 
     std::cout << "hell2k_tests: " << g_passed << " passed, " << g_failed << " failed\n";
     return g_failed == 0 ? 0 : 1;
