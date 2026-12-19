@@ -67,6 +67,7 @@ set(HELL2K_HOST_SOURCES
     src/host/savedata.cpp
     src/host/hell2k_hle.cpp
     src/host/psmf_demuxer.cpp
+    src/profiles/wtf/wtf_hooks.cpp
     src/host/ge.cpp
     src/host/ge_worker.cpp
     src/host/webfs.cpp
@@ -80,7 +81,10 @@ else()
 endif()
 
 add_library(hell2k_host STATIC ${HELL2K_HOST_SOURCES})
-target_include_directories(hell2k_host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/host")
+target_include_directories(hell2k_host PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/host"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/wtf"
+)
 target_link_libraries(hell2k_host PUBLIC psprecomp_core hell2k_at3)
 target_compile_options(hell2k_host PRIVATE -Wall -Wextra -Wno-unused-parameter)
 

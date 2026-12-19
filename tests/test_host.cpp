@@ -3,6 +3,7 @@
 
 #include "kernel.hpp"
 #include "psmf_demuxer.hpp"
+#include "wtf_hooks.hpp"
 #include "psprecomp/interpreter.hpp"
 #include "psprecomp/runtime.hpp"
 
@@ -234,6 +235,23 @@ void test_psmf_demuxer() {
     CHECK(pkts[1].kind == hell2k::PsmfPacket::Kind::AudioAtrac3Plus && pkts[1].payload.size() == 2u, "audio PES payload");
 }
 
+void test_wtf_hooks() {
+    psprecomp::Runtime rt;
+    auto &m = rt.memory();
+    hell2k::WtfHooks hooks;
+
+    CHECK(!hooks.daily_seed().has_value(), "daily seed starts unset");
+    hooks.set_daily_seed(0x20261219u);
+    CHECK(hooks.daily_seed() == 0x20261219u, "daily seed stored");
+
+    // Zeroed overlay region -> hash 0; populated overlay at 0x09F19200 -> non-zero fingerprint.
+    CHECK(hooks.active_overlay_hash(m) == 0u, "empty overlay region hashes to 0");
+    CHECK(hooks.write_u32(m, hell2k::kOverlayBaseAddress, 0x27BDFFE0u), "write_u32 at overlay base");
+    const std::uint64_t h1 = hooks.active_overlay_hash(m);
+    CHECK(h1 != 0u, "loaded overlay produces non-zero fingerprint");
+    CHECK(hooks.read_u32(m, hell2k::kOverlayBaseAddress) == 0x27BDFFE0u, "read_u32 round-trip");
+}
+
 } // namespace
 
 int main() {
@@ -243,6 +261,7 @@ int main() {
     test_gamesharing_and_wlan_stubs();
     test_vfpu_vcrs_interpreter();
     test_psmf_demuxer();
+    test_wtf_hooks();
 
     std::cout << "hell2k_tests: " << g_passed << " passed, " << g_failed << " failed\n";
     return g_failed == 0 ? 0 : 1;

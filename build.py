@@ -583,6 +583,8 @@ def cmd_test(_args: argparse.Namespace) -> int:
     cpp_test = BUILD_DIR / "native" / f"hell2k_tests{exe_suffix}"
     if cpp_test.is_file():
         run([str(cpp_test)])
+    if shutil.which("bun") and (ROOT / "server" / "tests").is_dir():
+        run([tool("bun"), "test"], cwd=ROOT / "server")
     return 0
 
 
