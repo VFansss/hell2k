@@ -2,6 +2,7 @@
 // Runs on Windows / macOS / Linux without game assets.
 
 #include "kernel.hpp"
+#include "psmf_demuxer.hpp"
 #include "psprecomp/interpreter.hpp"
 #include "psprecomp/runtime.hpp"
 
@@ -202,6 +203,37 @@ void test_vfpu_vcrs_interpreter() {
     CHECK(out[2] == 2.0f * 11.0f, "vcrs.t z == a.x * b.y (22)");
 }
 
+void test_psmf_demuxer() {
+    std::array<std::uint8_t, 0x90> hdr{};
+    hdr[0] = 'P'; hdr[1] = 'S'; hdr[2] = 'M'; hdr[3] = 'F';
+    hdr[0x0A] = 0x08u; // stream_offset = 0x800
+    hdr[0x59] = 0x01u; hdr[0x5A] = 0x5Fu; hdr[0x5B] = 0x90u; // start_pts = 90000
+    hdr[0x5F] = 0x04u; hdr[0x60] = 0x1Eu; hdr[0x61] = 0xB0u; // end_pts = 270000
+    hdr[0x8E] = 30u;   // 480 px
+    hdr[0x8F] = 17u;   // 272 px
+
+    hell2k::PsmfInfo info{};
+    CHECK(hell2k::parse_psmf_header(hdr, info), "parse_psmf_header succeeds");
+    CHECK(info.stream_offset == 0x800u, "PSMF stream_offset == 0x800");
+    CHECK(info.start_pts == 90000u && info.end_pts == 270000u, "PSMF PTS range parsed");
+    CHECK(info.width == 480u && info.height == 272u, "PSMF 480x272 dimensions parsed");
+
+    // Synthetic MPEG-2 PS pack: 14-byte pack header + video PES (0xE0) + audio PES (0xBD)
+    std::vector<std::uint8_t> stream = {
+        // Pack header (00 00 01 BA + 10 bytes, stuffing=0)
+        0x00, 0x00, 0x01, 0xBA, 0x44, 0x00, 0x04, 0x00, 0x04, 0x01, 0x01, 0x89, 0xC3, 0xF8,
+        // Video PES (00 00 01 E0, len=7, flags=0x80, hdr_len=0, payload=4 bytes AVC NAL)
+        0x00, 0x00, 0x01, 0xE0, 0x00, 0x07, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+        // Audio PES (00 00 01 BD, len=9, flags=0x80, hdr_len=0, 4-byte PSP substream 0x00 + 2-byte AT3+)
+        0x00, 0x00, 0x01, 0xBD, 0x00, 0x09, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAA, 0xBB,
+    };
+    std::vector<hell2k::PsmfPacket> pkts;
+    hell2k::demux_psmf_packs(stream, pkts);
+    CHECK(pkts.size() == 2u, "demuxed 1 video + 1 audio packet");
+    CHECK(pkts[0].kind == hell2k::PsmfPacket::Kind::VideoAvc && pkts[0].payload.size() == 4u, "video PES payload");
+    CHECK(pkts[1].kind == hell2k::PsmfPacket::Kind::AudioAtrac3Plus && pkts[1].payload.size() == 2u, "audio PES payload");
+}
+
 } // namespace
 
 int main() {
@@ -210,6 +242,7 @@ int main() {
     test_psmf_header_parsing();
     test_gamesharing_and_wlan_stubs();
     test_vfpu_vcrs_interpreter();
+    test_psmf_demuxer();
 
     std::cout << "hell2k_tests: " << g_passed << " passed, " << g_failed << " failed\n";
     return g_failed == 0 ? 0 : 1;

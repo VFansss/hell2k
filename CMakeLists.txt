@@ -65,6 +65,7 @@ set(HELL2K_HOST_SOURCES
     src/host/font.cpp
     src/host/savedata.cpp
     src/host/hell2k_hle.cpp
+    src/host/psmf_demuxer.cpp
     src/host/ge.cpp
     src/host/ge_worker.cpp
     src/host/webfs.cpp
@@ -139,6 +140,7 @@ function(hell2k_add_runner target_name is_interp)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/coi-serviceworker.js"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/iso_bridge.js"
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/webcodecs_video.js"
                 "$<TARGET_FILE_DIR:${target_name}>"
         )
     endif()
