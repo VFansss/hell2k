@@ -12,6 +12,17 @@
       }
     },
     {
+      "name": "native-sdl3",
+      "displayName": "Native Desktop SDL3 GUI (Windows / macOS / Linux)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/native-sdl3",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "HELL2K_ENABLE_SDL3": "ON",
+        "HELL2K_BUILD_TESTS": "OFF"
+      }
+    },
+    {
       "name": "web-zero",
       "displayName": "WebAssembly Zero-Preload GitHub Pages (0 bytes game data, Drag & Drop ISO)",
       "generator": "Ninja",

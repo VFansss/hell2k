@@ -1,0 +1,216 @@
+// Cross-platform SDL3 native frontend for hell2k (Windows, macOS, Linux, Android).
+// Shares the exact same psprecomp::Runtime, pspweb::Kernel, and HLE host as WebAssembly.
+
+#include "kernel.hpp"
+#include "psprecomp/common.hpp"
+#include "psprecomp/elf32.hpp"
+#include "psprecomp/interpreter.hpp"
+#include "psprecomp/runtime.hpp"
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace psprecomp {
+void register_dynamic_code();
+}
+
+namespace {
+
+constexpr int kPspWidth = 480;
+constexpr int kPspHeight = 272;
+
+std::unordered_map<std::uint32_t, std::pair<std::string, std::uint32_t>> g_interp_imports;
+SDL_AudioStream *g_audio_stream = nullptr;
+
+void dispatch_interp_import(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+    const auto it = g_interp_imports.find(ctx.pc);
+    if (it != g_interp_imports.end()) {
+        rt.invoke_import(it->second.first, it->second.second, ctx);
+    } else {
+        rt.stop("Unknown import stub at " + psprecomp::hex32(ctx.pc));
+    }
+}
+
+void sdl_audio_sink(const std::int16_t *samples, std::uint32_t frames) {
+    if (!g_audio_stream || frames == 0u) return;
+    // Keep audio latency bounded (~120 ms max queued).
+    if (SDL_GetAudioStreamQueued(g_audio_stream) < 44100 * 4 / 8) {
+        SDL_PutAudioStreamData(g_audio_stream, samples, static_cast<int>(frames * 2u * sizeof(std::int16_t)));
+    }
+}
+
+void poll_input(pspweb::Kernel &kernel, SDL_Gamepad *pad) {
+    std::uint32_t buttons = 0u;
+    int lx = 128, ly = 128;
+
+    const bool *keys = SDL_GetKeyboardState(nullptr);
+    if (keys[SDL_SCANCODE_UP]) buttons |= pspweb::pad::kUp;
+    if (keys[SDL_SCANCODE_DOWN]) buttons |= pspweb::pad::kDown;
+    if (keys[SDL_SCANCODE_LEFT]) buttons |= pspweb::pad::kLeft;
+    if (keys[SDL_SCANCODE_RIGHT]) buttons |= pspweb::pad::kRight;
+    if (keys[SDL_SCANCODE_Z]) buttons |= pspweb::pad::kCross;
+    if (keys[SDL_SCANCODE_X]) buttons |= pspweb::pad::kCircle;
+    if (keys[SDL_SCANCODE_A]) buttons |= pspweb::pad::kSquare;
+    if (keys[SDL_SCANCODE_S]) buttons |= pspweb::pad::kTriangle;
+    if (keys[SDL_SCANCODE_Q]) buttons |= pspweb::pad::kL;
+    if (keys[SDL_SCANCODE_W]) buttons |= pspweb::pad::kR;
+    if (keys[SDL_SCANCODE_RETURN]) buttons |= pspweb::pad::kStart;
+    if (keys[SDL_SCANCODE_RSHIFT] || keys[SDL_SCANCODE_LSHIFT]) buttons |= pspweb::pad::kSelect;
+    if (keys[SDL_SCANCODE_J]) lx = 0;
+    if (keys[SDL_SCANCODE_L]) lx = 255;
+    if (keys[SDL_SCANCODE_I]) ly = 0;
+    if (keys[SDL_SCANCODE_K]) ly = 255;
+
+    if (pad) {
+        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP)) buttons |= pspweb::pad::kUp;
+        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) buttons |= pspweb::pad::kDown;
+        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) buttons |= pspweb::pad::kLeft;
+        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) buttons |= pspweb::pad::kRight;
+        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_SOUTH)) buttons |= pspweb::pad::kCross;
+        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_EAST)) buttons |= pspweb::pad::kCircle;
+        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_WEST)) buttons |= pspweb::pad::kSquare;
+        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_NORTH)) buttons |= pspweb::pad::kTriangle;
+        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) buttons |= pspweb::pad::kL;
+        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) buttons |= pspweb::pad::kR;
+        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START)) buttons |= pspweb::pad::kStart;
+        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK)) buttons |= pspweb::pad::kSelect;
+        const int gx = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+        const int gy = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+        if (gx < -4096 || gx > 4096) lx = std::clamp((gx + 32768) >> 8, 0, 255);
+        if (gy < -4096 || gy > 4096) ly = std::clamp((gy + 32768) >> 8, 0, 255);
+    }
+
+    kernel.set_pad(buttons, static_cast<std::uint8_t>(lx), static_cast<std::uint8_t>(ly));
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+    std::string module_path = "work/disc/PSP_GAME/SYSDIR/BOOT.BIN";
+    std::string disc_root = "work/disc";
+    std::string memstick_root = "work/ms0";
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--disc" && i + 1 < argc) disc_root = argv[++i];
+        else if (arg == "--ms" && i + 1 < argc) memstick_root = argv[++i];
+        else if (arg[0] != '-') module_path = arg;
+    }
+
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
+        std::cerr << "[hell2k-sdl3] SDL_Init failed: " << SDL_GetError() << "\n";
+        return 1;
+    }
+
+    SDL_Window *window = SDL_CreateWindow("hell2k — WTF: Work Time Fun", kPspWidth * 2, kPspHeight * 2, SDL_WINDOW_RESIZABLE);
+    SDL_Renderer *renderer = window ? SDL_CreateRenderer(window, nullptr) : nullptr;
+    SDL_Texture *texture = renderer
+        ? SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, kPspWidth, kPspHeight)
+        : nullptr;
+    if (!window || !renderer || !texture) {
+        std::cerr << "[hell2k-sdl3] Video init failed: " << SDL_GetError() << "\n";
+        SDL_Quit();
+        return 1;
+    }
+    SDL_SetRenderLogicalPresentation(renderer, kPspWidth, kPspHeight, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+
+    const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 44100};
+    g_audio_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+    if (g_audio_stream) SDL_ResumeAudioStreamDevice(g_audio_stream);
+
+    SDL_Gamepad *pad = nullptr;
+    int pad_count = 0;
+    if (SDL_JoystickID *ids = SDL_GetGamepads(&pad_count)) {
+        if (pad_count > 0) pad = SDL_OpenGamepad(ids[0]);
+        SDL_free(ids);
+    }
+
+    try {
+        std::filesystem::create_directories(memstick_root);
+        psprecomp::Runtime rt;
+        const auto elf = psprecomp::Elf32Image::from_file(module_path);
+        const std::uint32_t load_base = psprecomp::kDefaultPspUserLoadBase;
+        elf.load_and_relocate(rt.memory(), load_base);
+        const auto mod = elf.find_module_info(rt.memory(), load_base);
+        if (!mod) throw std::runtime_error("No PSP module info in " + module_path);
+        const auto imports = elf.scan_imports(rt.memory(), *mod);
+
+        std::uint32_t image_start = ~0u, image_end = 0u;
+        for (std::size_t i = 0; i < elf.segments().size(); ++i) {
+            const auto &seg = elf.segments()[i];
+            if (seg.type != 1u) continue;
+            const std::uint32_t s = elf.segment_runtime_address(i, load_base);
+            image_start = std::min(image_start, s);
+            image_end = std::max(image_end, s + seg.memory_size);
+        }
+        if (image_start == ~0u) image_start = load_base;
+
+        psprecomp::register_generated_functions(rt);
+        psprecomp::register_dynamic_code();
+        g_interp_imports.clear();
+        for (const auto &imp : imports) {
+            g_interp_imports[imp.stub_address] = {imp.library, imp.nid};
+            rt.register_function(imp.stub_address, &dispatch_interp_import, imp.library + ":" + psprecomp::hex32(imp.nid));
+        }
+        psprecomp::set_runtime_missing_code_handler(&psprecomp::interpret);
+
+        pspweb::Kernel kernel(rt);
+        kernel.reserve(image_start, image_end - image_start, "module:" + mod->name);
+        kernel.set_roots(disc_root, memstick_root);
+        kernel.add_main_module(*mod, image_start, image_end - image_start);
+        kernel.install(imports);
+        kernel.set_audio_sink(&sdl_audio_sink);
+        kernel.boot(elf.runtime_entry(load_base), mod->gp, "disc0:/PSP_GAME/SYSDIR/BOOT.BIN");
+
+        std::vector<std::uint8_t> rgba(static_cast<std::size_t>(kPspWidth * kPspHeight * 4));
+        bool running = true;
+        auto next_frame = std::chrono::steady_clock::now();
+
+        while (running) {
+            SDL_Event ev;
+            while (SDL_PollEvent(&ev)) {
+                if (ev.type == SDL_EVENT_QUIT) running = false;
+                if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_ESCAPE) running = false;
+            }
+            poll_input(kernel, pad);
+            if (!kernel.frame(16.0)) {
+                std::cerr << "[hell2k-sdl3] guest halted: " << kernel.halt_reason() << "\n";
+                break;
+            }
+            kernel.read_framebuffer(rgba.data());
+            SDL_UpdateTexture(texture, nullptr, rgba.data(), kPspWidth * 4);
+            SDL_RenderClear(renderer);
+            SDL_RenderTexture(renderer, texture, nullptr, nullptr);
+            SDL_RenderPresent(renderer);
+
+            next_frame += std::chrono::microseconds(16683);
+            const auto now = std::chrono::steady_clock::now();
+            if (next_frame > now) {
+                SDL_Delay(static_cast<std::uint32_t>(
+                    std::chrono::duration_cast<std::chrono::milliseconds>(next_frame - now).count()));
+            } else {
+                next_frame = now;
+            }
+        }
+    } catch (const std::exception &e) {
+        std::cerr << "[hell2k-sdl3] fatal: " << e.what() << "\n";
+    }
+
+    if (pad) SDL_CloseGamepad(pad);
+    if (g_audio_stream) SDL_DestroyAudioStream(g_audio_stream);
+    SDL_DestroyTexture(texture);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+}

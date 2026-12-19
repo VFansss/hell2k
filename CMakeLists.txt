@@ -16,6 +16,7 @@ set(HELL2K_GUEST_PATH "disc0:/PSP_GAME/SYSDIR/BOOT.BIN" CACHE STRING
 set(HELL2K_LINK_OPT "1" CACHE STRING "Emscripten link optimization level")
 option(HELL2K_PURE_INTERPRETER "Build Zero-Build Pure Interpreter mode (zero game code linked)" ON)
 option(HELL2K_ZERO_PRELOAD "Emscripten only: omit --preload-file for 0-byte game-data GitHub Pages bundle" OFF)
+option(HELL2K_ENABLE_SDL3 "Build native SDL3 desktop/Android GUI frontend (fetches SDL3 if missing)" OFF)
 option(HELL2K_BUILD_TESTS "Build native C++ regression test suite" ON)
 
 if(NOT EXISTS "${HELL2K_FRAMEWORK_DIR}/CMakeLists.txt")
@@ -159,6 +160,29 @@ else()
         if(_hell2k_check_gen)
             hell2k_add_runner(hell2k_headless_aot OFF)
         endif()
+    endif()
+
+    if(HELL2K_ENABLE_SDL3)
+        find_package(SDL3 QUIET)
+        if(NOT SDL3_FOUND)
+            include(FetchContent)
+            set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+            set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+            set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+            FetchContent_Declare(
+                SDL3
+                GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+                GIT_TAG release-3.2.8
+                GIT_SHALLOW TRUE
+            )
+            FetchContent_MakeAvailable(SDL3)
+        endif()
+        if(ANDROID)
+            add_library(hell2k_sdl3 SHARED src/platform/sdl3_main.cpp src/host/no_generated.cpp)
+        else()
+            add_executable(hell2k_sdl3 src/platform/sdl3_main.cpp src/host/no_generated.cpp)
+        endif()
+        target_link_libraries(hell2k_sdl3 PRIVATE hell2k_host SDL3::SDL3)
     endif()
 
     if(HELL2K_BUILD_TESTS)
