@@ -157,7 +157,34 @@ Measured natively on Windows with **Emscripten 7.0.1 + Ninja** and **Microsoft E
   - `+52` (`u8`): `is_open` (`1` while HOME Start Menu is visible).
   - `+56` (`u32`): `model_ptr` (`*(model_ptr + 112)` is the active animation ID: `5` = `m99_mt010_006_start_save_in` when selecting `System`).
   - `+64` (`u8`): `in_system_submenu`; `+65` (`u8`): `in_autosave_submenu`.
-- **Single-slot UX (`WtfHooks::step_system_menu_shortcut`):** Because `hell2k` uses automatic single-slot saves (with Debug Mode isolated in `ms0_debug/`), selecting `System` in the HOME Start Menu immediately sets `result = pending_result = 7` and clears `+64/+65`, jumping straight into `Enter Profile` (`CEditProfile`) without showing the `Save / Erase Data / Auto Save` submenu. Verified via headless screenshot (`work/shots/home_system_patched_1650.png`) and unit test (`test_wtf_hooks`).
+- **Single-slot UX (`WtfHooks::step_system_menu_shortcut`):** Because `hell2k` uses automatic single-slot saves (with Debug Mode isolated in `ms0_debug/`), selecting `System` in the HOME Start Menu replaces the unused `Save / Erase Data / Auto Save` rows in the live `m99_tx010_001_start` texture (FNV-1a head hash `0x85F180594DF5F514ull`) with live `RES 1X..4X`, `SKIP INTRO: ON/OFF`, `Change Profile`, and (Desktop only) `FULLSCREEN: ON/OFF`.
+
+---
+
+## 11. Performance Architecture & Future Publishable-Build JIT Roadmap (2026-12-20)
+
+### Completed (Live in `feature/poc`)
+- **Tier 1 — Fast Basic-Block MIPS Interpreter (`patches/0012-interpreter-basic-block-cache-and-fast-ram-dispatch.patch`):**
+  - 16K direct-mapped pre-decoded `BasicBlock` cache (up to 64 inline `FastOp`s per block, O(1) overlay-tag validation for `>= 0x09F00000`), direct Main-RAM pointer fast-path for loads/stores, cached `target_is_registered`/`fallthrough_is_registered` flags, self-loop fast chaining (`goto RUN_BB`), and inlined hot ALU/bit/mul/scalar-FPU ops (`Lw`/`Sw`/`Addiu`/`Lwc1`/`Swc1`/`AddS`/`MulS`/`Seb`/`Seh`/`Ext`/`Ins`/`Mult`/`Mflo`/`FpuCompare`, etc.).
+  - Measured on 300 frames of `BOOT.BIN`: **5.75× faster** on heavy CPU boot/decompression (`92.2 ms → 16.0 ms/frame`) and **2.2× faster** in steady-state (`5.9 ms → 2.7 ms/frame`).
+  - Enabled `-O3 -msimd128` on `psprecomp_core` under Emscripten and tuned `web/shell.html` AudioWorklet pacing (120 ms target, soft fade on underrun).
+- **100% Local AOT Static Recompilation (`BOOT.BIN` + all 50 overlays):**
+  - `tools/recomp_overlays.py` (invoked by `py build.py recomp`) extracts all 50 CodeWarrior `MWo3` overlays (`64-byte header + pre-linked code + bss`, zero relocations, all mapped at `0x09F19200`) and generates 16 KB-span AOT units (`91,849` entry points across 50 overlays) + `overlay_table.cpp` with O(1) entry bitsets.
+  - `src/host/overlay_dispatch.cpp` resolves the active overlay via its 256-byte FNV-1a hash and dispatches directly to native AOT units, logging any miss once and falling back to the basic-block interpreter.
+  - Works automatically on Desktop (`hell2k.exe`), Android (`arm64-v8a`), and `web-aot` for **local BYO-ISO builds only** (never committed or published).
+
+### Future Performance Options for Public Zero-Game-Code Releases (100% Legal)
+Because public GitHub Releases and GitHub Pages builds must stay `HELL2K_PURE_INTERPRETER=ON` (0 bytes of game code), two future JIT tiers can bring public builds close to AOT speed while remaining 100% legal (translating the user's ISO on-device at runtime, just like PPSSPP/Dolphin):
+
+- **Tier 2 — Native Mini-JIT (`x86_64` + `ARM64`) for Public Desktop & Android Releases:**
+  - *Expected speedup:* **5×–10×** over the basic-block interpreter (near-AOT 60 FPS on public Android APKs and public Desktop executables).
+  - *Scope:* Emit native `x86_64` / `ARM64` code in RWX/W^X executable memory for the ~35 hottest MIPS ALU/mem/FPU/branch opcodes inside basic blocks, with automatic fallback to `interpreter.cpp` for VFPU/syscalls/rare ops (zero regression risk).
+  - *Estimated effort:* 2–4 days (including `W^X` / `mprotect` + ARM64 I-cache invalidation).
+- **Tier 3 — Dynamic WebAssembly JIT (`MIPS → .wasm`) for Public GitHub Pages (`web-zero`):**
+  - *Expected speedup:* **4×–8×** over the WASM interpreter (60 FPS on Firefox and mobile Chrome).
+  - *Scope:* Promote hot MIPS basic blocks (e.g., >100 executions) by emitting minimal valid WebAssembly bytecode in memory and instantiating via `new WebAssembly.Module(bytes)` so V8/SpiderMonkey JIT-compiles them to native host machine code directly on the user's device.
+  - *Estimated effort:* 1–2 weeks.
+
 
 
 
