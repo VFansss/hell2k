@@ -15,7 +15,9 @@
 
 #include "psprecomp/guest_memory.hpp"
 
-#if defined(__EMSCRIPTEN__) || defined(HELL2K_HAS_GLES)
+#if defined(HELL2K_DESKTOP_GL)
+#include "gl_desktop.hpp"
+#elif defined(__EMSCRIPTEN__) || defined(HELL2K_HAS_GLES)
 #include <GLES3/gl3.h>
 #else
 using GLuint = unsigned int;

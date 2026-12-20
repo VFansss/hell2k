@@ -320,18 +320,36 @@ int main(int argc, char **argv) {
     bool use_gles = false;
 
 #ifdef HELL2K_HAS_GLES
+#ifdef HELL2K_DESKTOP_GL
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     window = SDL_CreateWindow("hell2k — WTF: Work Time Fun", kPspWidth * 2, kPspHeight * 2,
                               SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
     if (window) {
         gl_ctx = SDL_GL_CreateContext(window);
         if (gl_ctx) {
+#ifdef HELL2K_DESKTOP_GL
+            if (hell2k_load_desktop_gl(reinterpret_cast<void *(*)(const char *)>(SDL_GL_GetProcAddress))) {
+                SDL_GL_SetSwapInterval(0);
+                use_gles = true;
+            } else {
+                SDL_GL_DestroyContext(gl_ctx);
+                gl_ctx = nullptr;
+                SDL_DestroyWindow(window);
+                window = nullptr;
+            }
+#else
             // Avoid double-blocking VSync + software sleep on 90/120 Hz Android displays.
             SDL_GL_SetSwapInterval(0);
             use_gles = true;
+#endif
         } else {
             SDL_DestroyWindow(window);
             window = nullptr;

@@ -575,14 +575,15 @@ def cmd_build(args: argparse.Namespace) -> int:
             build_args.extend(["-j", str(args.jobs)])
         run(build_args)
 
+    has_local_aot = (WORK_DIR / "generated" / "hell2k" / "generated_registry.cpp").is_file()
+    use_aot = (not getattr(args, "interp", False)) and (getattr(args, "aot", False) or has_local_aot)
+
     if target in ("win-x64", "native-sdl3", "desktop"):
         cfg_args = [tool("cmake"), "--preset", "win-x64"]
-        if getattr(args, "aot", False):
-            cfg_args.append("-DHELL2K_PURE_INTERPRETER=OFF")
-        else:
-            cfg_args.append("-DHELL2K_PURE_INTERPRETER=ON")
+        cfg_args.append(f"-DHELL2K_PURE_INTERPRETER={'OFF' if use_aot else 'ON'}")
+        say(f"[build.py] win-x64 mode: {'AOT static recomp + OpenGL 3.3' if use_aot else 'Pure interpreter + OpenGL 3.3'}")
         run(cfg_args)
-        build_args = [tool("cmake"), "--build", str(BUILD_DIR / "win-x64")]
+        build_args = [tool("cmake"), "--build", str(BUILD_DIR / "win-x64"), "--target", "hell2k_sdl3"]
         if args.jobs:
             build_args.extend(["-j", str(args.jobs)])
         run(build_args)
@@ -621,7 +622,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         cmd = [str(gradlew), gradle_task]
         if args.abis:
             cmd.append(f"-Phell2k.abis={args.abis}")
-        if args.aot:
+        if use_aot:
             cmd.append("-Phell2k.aot=true")
         if getattr(args, "bundle_iso", False):
             disc_dir = WORK_DIR / "disc"
@@ -845,7 +846,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_bld.add_argument("-j", "--jobs", type=int, default=0, help="Parallel compile jobs (0 = ninja default)")
     p_bld.add_argument("--release", action="store_true", help="Android: build release APK instead of debug")
     p_bld.add_argument("--abis", help="Android: comma-separated ABI list (e.g. arm64-v8a)")
-    p_bld.add_argument("--aot", action="store_true", help="Link local BYO-ISO AOT C++ from work/generated/hell2k")
+    p_bld.add_argument("--aot", action="store_true", help="Force AOT static recomp (auto-enabled by default when work/generated/hell2k exists)")
+    p_bld.add_argument("--interp", action="store_true", help="Force pure interpreter mode even when local AOT C++ exists")
     p_bld.add_argument(
         "--bundle-iso",
         action="store_true",

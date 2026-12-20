@@ -24,7 +24,13 @@ constexpr std::uint32_t kMaxSurfaceStride = 1024u;
 constexpr GLsizei kStagingWidth = 2048, kStagingHeight = 512;
 constexpr std::size_t kIndexBufferPool = 512u;
 
-const char *kVertexShader = R"(#version 300 es
+#ifdef HELL2K_DESKTOP_GL
+#define HELL2K_GLSL_VERSION "#version 330 core\n"
+#else
+#define HELL2K_GLSL_VERSION "#version 300 es\n"
+#endif
+
+const char *kVertexShader = HELL2K_GLSL_VERSION R"(
 layout(location = 0) in vec4 a_pos;
 layout(location = 1) in vec2 a_uv;
 layout(location = 2) in vec4 a_color;
@@ -45,7 +51,7 @@ void main() {
 }
 )";
 
-const char *kFragmentShader = R"(#version 300 es
+const char *kFragmentShader = HELL2K_GLSL_VERSION R"(
 precision highp float;
 precision highp int;
 uniform sampler2D u_tex;
@@ -123,7 +129,7 @@ void main() {
 }
 )";
 
-const char *kReinterpretVertexShader = R"(#version 300 es
+const char *kReinterpretVertexShader = HELL2K_GLSL_VERSION R"(
 void main() {
     vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
@@ -132,7 +138,7 @@ void main() {
 
 // Rebuilds a surface's pixels from another surface sharing the same VRAM bytes
 // in a different pixel size: 32-bit source -> 16-bit target (mode 0) or back.
-const char *kReinterpretFragmentShader = R"(#version 300 es
+const char *kReinterpretFragmentShader = HELL2K_GLSL_VERSION R"(
 precision highp float;
 precision highp int;
 uniform highp sampler2D u_src;
@@ -182,7 +188,7 @@ void main() {
 
 // Stencil emulation: sets one stencil bit wherever that bit of the colour
 // alpha is set (drawn into a framebuffer holding only the depth/stencil buffer).
-const char *kAlphaToStencilShader = R"(#version 300 es
+const char *kAlphaToStencilShader = HELL2K_GLSL_VERSION R"(
 precision highp float;
 precision highp int;
 uniform highp sampler2D u_src;
@@ -196,14 +202,14 @@ void main() {
 )";
 
 // ...and the other way: adds one bit's value to the alpha where the stencil has it.
-const char *kStencilToAlphaShader = R"(#version 300 es
+const char *kStencilToAlphaShader = HELL2K_GLSL_VERSION R"(
 precision highp float;
 uniform float u_value;
 out vec4 o_color;
 void main() { o_color = vec4(0.0, 0.0, 0.0, u_value); }
 )";
 
-const char *kPresentVertexShader = R"(#version 300 es
+const char *kPresentVertexShader = HELL2K_GLSL_VERSION R"(
 uniform vec2 u_rect;
 uniform vec2 u_origin;
 out vec2 v_uv;
@@ -214,7 +220,7 @@ void main() {
 }
 )";
 
-const char *kPresentFragmentShader = R"(#version 300 es
+const char *kPresentFragmentShader = HELL2K_GLSL_VERSION R"(
 precision mediump float;
 uniform sampler2D u_tex;
 in vec2 v_uv;

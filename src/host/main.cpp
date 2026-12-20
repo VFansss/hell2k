@@ -27,7 +27,7 @@
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
 #include <emscripten/html5.h>
-#elif defined(HELL2K_HAS_GLES)
+#elif defined(HELL2K_HAS_GLES) && !defined(HELL2K_DESKTOP_GL)
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <atomic>
