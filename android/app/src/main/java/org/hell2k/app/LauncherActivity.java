@@ -201,12 +201,12 @@ public class LauncherActivity extends Activity {
         card.addView(optsHeader);
 
         card.addView(makeToggle("Skip intro logos (D3 / Sony)", PREF_SKIP_INTRO, false, prefs));
-        card.addView(makeToggle("Show FPS counter", PREF_SHOW_FPS, true, prefs));
+        card.addView(makeToggle("Show FPS counter", PREF_SHOW_FPS, false, prefs));
         card.addView(makeToggle("2x HD resolution (960x544)", PREF_HD_SCALE, false, prefs));
         card.addView(makeToggle("Debug mode (isolated save, unlocks all)", PREF_DEBUG_MODE, false, prefs));
 
         TextView footer = new TextView(this);
-        footer.setText("hell2k v" + BuildConfig.VERSION_NAME + "  \u2022  In-game: tap MENU (top-right) to return here, PAD (top-left) to toggle touch controls.");
+        footer.setText("hell2k v" + BuildConfig.VERSION_NAME + "  \u2022  In-game: hold MENU (top-right) to return here, tap LITE/FULL (top-left) for touch layout.");
         footer.setTextColor(Color.rgb(125, 134, 160));
         footer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         footer.setPadding(0, dp(16), 0, 0);

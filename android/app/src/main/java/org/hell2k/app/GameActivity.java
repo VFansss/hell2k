@@ -28,7 +28,7 @@ public class GameActivity extends SDLActivity {
     private final Handler hudHandler = new Handler(Looper.getMainLooper());
     private TouchOverlayView overlayView;
     private MemoryCardView memoryCardView;
-    private boolean showFps = true;
+    private boolean showFps = false;
     private String lastOverlayId = null;
     private TouchOverlayView.ControlProfile defaultProfile = new TouchOverlayView.ControlProfile();
     private final Map<String, TouchOverlayView.ControlProfile> overlayProfiles = new HashMap<>();
@@ -119,7 +119,7 @@ public class GameActivity extends SDLActivity {
             return;
         }
         SharedPreferences prefs = getSharedPreferences(LauncherActivity.PREFS_NAME, MODE_PRIVATE);
-        showFps = prefs.getBoolean(LauncherActivity.PREF_SHOW_FPS, true);
+        showFps = prefs.getBoolean(LauncherActivity.PREF_SHOW_FPS, false);
         loadControlProfiles();
         super.onCreate(savedInstanceState);
 
@@ -267,7 +267,7 @@ public class GameActivity extends SDLActivity {
         boolean skipIntro = prefs.getBoolean(LauncherActivity.PREF_SKIP_INTRO, false);
         boolean debugMode = prefs.getBoolean(LauncherActivity.PREF_DEBUG_MODE, false);
         boolean hdScale = prefs.getBoolean(LauncherActivity.PREF_HD_SCALE, false);
-        boolean fpsOn = prefs.getBoolean(LauncherActivity.PREF_SHOW_FPS, true);
+        boolean fpsOn = prefs.getBoolean(LauncherActivity.PREF_SHOW_FPS, false);
 
         List<String> args = new ArrayList<>();
         args.add("--disc");

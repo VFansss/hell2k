@@ -5,7 +5,9 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
+import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -36,7 +38,9 @@ public final class TouchOverlayView extends View {
         public boolean startSelect = true;
     }
 
-    private enum PadMode { AUTO, FULL, OFF }
+    private static final long MENU_HOLD_MS = 650L;
+
+    private enum PadMode { LITE, FULL }
 
     public interface Listener {
         void onInputChanged(int buttons, int lx, int ly);
@@ -50,17 +54,21 @@ public final class TouchOverlayView extends View {
     private final Paint activeFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint menuFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint menuHoldFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path clipPath = new Path();
 
-    private PadMode padMode = PadMode.AUTO;
+    private PadMode padMode = PadMode.LITE;
     private ControlProfile activeProfile = new ControlProfile();
     private boolean gamepadConnected = false;
-    private boolean showFps = true;
+    private boolean showFps = false;
     private int currentFps = 0;
     private int currentButtons = 0;
     private int currentLx = 128;
     private int currentLy = 128;
     private int analogPointerId = -1;
+    private int menuPointerId = -1;
+    private long menuHoldStartMs = 0L;
+    private boolean menuHoldTriggered = false;
 
     // Layout geometry (recomputed on size change).
     private final RectF menuRect = new RectF();
@@ -86,8 +94,8 @@ public final class TouchOverlayView extends View {
         activeFillPaint.setStyle(Paint.Style.FILL);
         activeFillPaint.setColor(Color.argb(180, 74, 158, 255));
 
-        menuFillPaint.setStyle(Paint.Style.FILL);
-        menuFillPaint.setColor(Color.argb(155, 196, 48, 60));
+        menuHoldFillPaint.setStyle(Paint.Style.FILL);
+        menuHoldFillPaint.setColor(Color.argb(185, 195, 215, 245));
 
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(1.5f * dp);
@@ -117,7 +125,7 @@ public final class TouchOverlayView extends View {
     public void setGamepadConnected(boolean connected) {
         if (this.gamepadConnected != connected) {
             this.gamepadConnected = connected;
-            if (connected && padMode == PadMode.AUTO && (currentButtons != 0 || currentLx != 128 || currentLy != 128)) {
+            if (connected && (currentButtons != 0 || currentLx != 128 || currentLy != 128)) {
                 currentButtons = 0;
                 currentLx = 128;
                 currentLy = 128;
@@ -128,7 +136,7 @@ public final class TouchOverlayView extends View {
         }
     }
 
-    private boolean isPadVisible() { return padMode != PadMode.OFF && !(gamepadConnected && padMode == PadMode.AUTO); }
+    private boolean isPadVisible() { return !gamepadConnected; }
     private boolean isFull() { return padMode == PadMode.FULL; }
     private boolean isDpadEnabled() { return isFull() || activeProfile.dpad; }
     private boolean isAnalogEnabled() { return isFull() || activeProfile.analog; }
@@ -150,10 +158,11 @@ public final class TouchOverlayView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
+        boolean portrait = h > w;
         float margin = 14f * dp;
-        float topY = 12f * dp;
+        float topY = (portrait ? 18f : 12f) * dp;
         float pillH = 34f * dp;
-        float menuW = 86f * dp;
+        float menuW = 94f * dp;
         float toggleW = 64f * dp;
         float fpsW = 72f * dp;
 
@@ -168,27 +177,70 @@ public final class TouchOverlayView extends View {
         rRect.set(w - margin - shoulderW, shoulderY, w - margin, shoulderY + shoulderH);
 
         float unit = Math.min(w, h);
-        dpadRadius = Math.max(52f * dp, Math.min(72f * dp, unit * 0.20f));
-        dpadCx = margin + dpadRadius + 10f * dp;
-        dpadCy = h - margin - dpadRadius - 12f * dp;
-
-        // Compact PSP Analog Stick placed to the bottom-right of the D-pad (essential for Eye Spy, etc.).
-        analogRadius = Math.max(30f * dp, Math.min(40f * dp, unit * 0.11f));
-        analogThumbR = analogRadius * 0.44f;
-        analogCx = dpadCx + dpadRadius + analogRadius + 14f * dp;
-        analogCy = h - margin - analogRadius - 8f * dp;
-
-        faceBtnR = Math.max(24f * dp, Math.min(32f * dp, unit * 0.088f));
-        faceOrbit = faceBtnR * 1.55f;
-        faceCx = w - margin - faceOrbit - faceBtnR - 8f * dp;
-        faceCy = h - margin - faceOrbit - faceBtnR - 8f * dp;
-
         float ssW = 74f * dp;
         float ssH = 30f * dp;
         float ssGap = 16f * dp;
-        float ssY = h - margin - ssH;
-        selectRect.set(w * 0.5f - ssW - ssGap * 0.5f, ssY, w * 0.5f - ssGap * 0.5f, ssY + ssH);
-        startRect.set(w * 0.5f + ssGap * 0.5f, ssY, w * 0.5f + ssW + ssGap * 0.5f, ssY + ssH);
+
+        if (portrait) {
+            // In portrait, place SELECT/START cleanly at the bottom and raise the D-pad & face buttons
+            // into the open band beneath the 16:9 PSP viewport so controls never feel cramped or overlap.
+            float gameH = w * (272f / 480f);
+            float gameBottom = h * 0.5f + gameH * 0.5f;
+            float ssY = h - margin - ssH - 18f * dp;
+            selectRect.set(w * 0.5f - ssW - ssGap * 0.5f, ssY, w * 0.5f - ssGap * 0.5f, ssY + ssH);
+            startRect.set(w * 0.5f + ssGap * 0.5f, ssY, w * 0.5f + ssW + ssGap * 0.5f, ssY + ssH);
+
+            dpadRadius = Math.max(50f * dp, Math.min(68f * dp, unit * 0.185f));
+            faceBtnR = Math.max(23f * dp, Math.min(30f * dp, unit * 0.082f));
+            faceOrbit = faceBtnR * 1.52f;
+
+            float bandTop = gameBottom + 14f * dp;
+            float bandBottom = ssY - 16f * dp;
+            float clusterRadius = Math.max(dpadRadius, faceOrbit + faceBtnR);
+            float controlsCy = (bandTop + bandBottom) * 0.5f;
+            float minCy = bandTop + clusterRadius;
+            float maxCy = bandBottom - clusterRadius;
+            if (minCy <= maxCy) {
+                controlsCy = Math.max(minCy, Math.min(maxCy, controlsCy));
+            } else {
+                controlsCy = bandBottom - clusterRadius;
+            }
+
+            dpadCx = margin + dpadRadius + 6f * dp;
+            dpadCy = controlsCy;
+            faceCx = w - margin - faceOrbit - faceBtnR - 6f * dp;
+            faceCy = controlsCy;
+
+            analogRadius = Math.max(26f * dp, Math.min(34f * dp, unit * 0.095f));
+            analogThumbR = analogRadius * 0.44f;
+            analogCx = dpadCx + dpadRadius + analogRadius + 8f * dp;
+            analogCy = Math.min(bandBottom - analogRadius, controlsCy + dpadRadius * 0.45f);
+        } else {
+            dpadRadius = Math.max(52f * dp, Math.min(72f * dp, unit * 0.20f));
+            dpadCx = margin + dpadRadius + 10f * dp;
+            dpadCy = h - margin - dpadRadius - 12f * dp;
+
+            // Compact PSP Analog Stick placed to the bottom-right of the D-pad (essential for Eye Spy, etc.).
+            analogRadius = Math.max(30f * dp, Math.min(40f * dp, unit * 0.11f));
+            analogThumbR = analogRadius * 0.44f;
+            analogCx = dpadCx + dpadRadius + analogRadius + 14f * dp;
+            analogCy = h - margin - analogRadius - 8f * dp;
+
+            faceBtnR = Math.max(24f * dp, Math.min(32f * dp, unit * 0.088f));
+            faceOrbit = faceBtnR * 1.55f;
+            faceCx = w - margin - faceOrbit - faceBtnR - 8f * dp;
+            faceCy = h - margin - faceOrbit - faceBtnR - 8f * dp;
+
+            float ssY = h - margin - ssH;
+            selectRect.set(w * 0.5f - ssW - ssGap * 0.5f, ssY, w * 0.5f - ssGap * 0.5f, ssY + ssH);
+            startRect.set(w * 0.5f + ssGap * 0.5f, ssY, w * 0.5f + ssW + ssGap * 0.5f, ssY + ssH);
+        }
+    }
+
+    private float getMenuHoldProgress() {
+        if (menuPointerId < 0) return 0f;
+        long elapsed = Math.max(0L, SystemClock.uptimeMillis() - menuHoldStartMs);
+        return Math.min(1f, elapsed / (float) MENU_HOLD_MS);
     }
 
     @Override
@@ -196,31 +248,53 @@ public final class TouchOverlayView extends View {
         super.onDraw(c);
         float corner = 16f * dp;
 
-        // Top bar: when a physical gamepad is connected (in AUTO mode), hide all virtual controls
-        // and keep only a subtle semi-transparent MENU button (plus optional FPS badge).
-        boolean minimalGamepadHud = gamepadConnected && padMode == PadMode.AUTO;
+        // Top bar: when a physical gamepad is connected, hide all virtual controls
+        // and keep only a subtle semi-transparent HOLD MENU pill (plus optional FPS badge).
+        boolean minimalGamepadHud = gamepadConnected;
         if (!minimalGamepadHud) {
-            String padLabel = padMode == PadMode.AUTO ? "AUTO" : (padMode == PadMode.FULL ? "FULL" : "PAD");
+            String padLabel = (padMode == PadMode.FULL) ? "FULL" : "LITE";
             drawPill(c, padToggleRect, corner, padLabel, false, fillPaint, 11f * dp);
         }
         if (showFps) {
             drawPill(c, fpsRect, corner, currentFps > 0 ? (currentFps + " FPS") : "-- FPS", false, fillPaint, 11f * dp);
         }
-        if (minimalGamepadHud) {
-            Paint subtleBg = new Paint(menuFillPaint);
-            subtleBg.setAlpha(65);
-            Paint subtleStroke = new Paint(strokePaint);
-            subtleStroke.setAlpha(95);
-            c.drawRoundRect(menuRect, corner, corner, subtleBg);
-            c.drawRoundRect(menuRect, corner, corner, subtleStroke);
-            textPaint.setTextSize(12f * dp);
-            textPaint.setColor(Color.argb(145, 255, 255, 255));
-            Paint.FontMetrics fm = textPaint.getFontMetrics();
-            float y = menuRect.centerY() - (fm.ascent + fm.descent) * 0.5f;
-            c.drawText("MENU  \u2715", menuRect.centerX(), y, textPaint);
-        } else {
-            drawPill(c, menuRect, corner, "MENU  \u2715", false, menuFillPaint, 12f * dp);
+
+        // Neutral hold-to-exit MENU pill (modeled after smashset-forever: no distracting red,
+        // fills smoothly left-to-right while held to prevent accidental taps).
+        float holdProgress = getMenuHoldProgress();
+        if (menuPointerId >= 0 && !menuHoldTriggered) {
+            if (holdProgress >= 1f) {
+                menuHoldTriggered = true;
+                menuPointerId = -1;
+                if (listener != null) listener.onMenuRequested();
+            } else {
+                postInvalidateOnAnimation();
+            }
         }
+        Paint menuBg = new Paint(fillPaint);
+        Paint menuStroke = new Paint(strokePaint);
+        if (minimalGamepadHud && holdProgress <= 0f) {
+            menuBg.setAlpha(55);
+            menuStroke.setAlpha(95);
+        }
+        c.drawRoundRect(menuRect, corner, corner, menuBg);
+        if (holdProgress > 0f) {
+            c.save();
+            clipPath.reset();
+            clipPath.addRoundRect(menuRect, corner, corner, Path.Direction.CW);
+            c.clipPath(clipPath);
+            c.drawRect(menuRect.left, menuRect.top,
+                    menuRect.left + menuRect.width() * holdProgress, menuRect.bottom, menuHoldFillPaint);
+            c.restore();
+        }
+        c.drawRoundRect(menuRect, corner, corner, menuStroke);
+        textPaint.setTextSize(10.5f * dp);
+        textPaint.setColor(holdProgress > 0.45f
+                ? Color.rgb(18, 22, 34)
+                : (minimalGamepadHud ? Color.argb(150, 255, 255, 255) : Color.WHITE));
+        Paint.FontMetrics fm = textPaint.getFontMetrics();
+        float menuTextY = menuRect.centerY() - (fm.ascent + fm.descent) * 0.5f;
+        c.drawText(holdProgress > 0f ? "HOLD..." : "HOLD MENU", menuRect.centerX(), menuTextY, textPaint);
 
         if (!isPadVisible()) return;
 
@@ -296,24 +370,19 @@ public final class TouchOverlayView extends View {
         int action = event.getActionMasked();
         int actionIndex = event.getActionIndex();
 
-        // Handle top-bar tap actions on pointer down.
+        // Handle top-bar actions (HOLD MENU + LITE/FULL toggle).
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             float x = event.getX(actionIndex);
             float y = event.getY(actionIndex);
-            if (menuRect.contains(x, y)) {
-                if (listener != null) listener.onMenuRequested();
+            if (menuRect.contains(x, y) && menuPointerId < 0) {
+                menuPointerId = event.getPointerId(actionIndex);
+                menuHoldStartMs = SystemClock.uptimeMillis();
+                menuHoldTriggered = false;
+                postInvalidateOnAnimation();
                 return true;
             }
-            if (!(gamepadConnected && padMode == PadMode.AUTO) && padToggleRect.contains(x, y)) {
-                padMode = (padMode == PadMode.AUTO) ? PadMode.FULL
-                        : (padMode == PadMode.FULL ? PadMode.OFF : PadMode.AUTO);
-                if (!isPadVisible() && (currentButtons != 0 || currentLx != 128 || currentLy != 128)) {
-                    currentButtons = 0;
-                    currentLx = 128;
-                    currentLy = 128;
-                    analogPointerId = -1;
-                    if (listener != null) listener.onInputChanged(0, 128, 128);
-                }
+            if (!gamepadConnected && padToggleRect.contains(x, y)) {
+                padMode = (padMode == PadMode.LITE) ? PadMode.FULL : PadMode.LITE;
                 invalidate();
                 return true;
             }
@@ -326,10 +395,28 @@ public final class TouchOverlayView extends View {
                     analogPointerId = event.getPointerId(actionIndex);
                 }
             }
+        } else if (action == MotionEvent.ACTION_MOVE && menuPointerId >= 0) {
+            int idx = event.findPointerIndex(menuPointerId);
+            if (idx < 0 || !menuRect.contains(event.getX(idx), event.getY(idx))) {
+                menuPointerId = -1;
+                menuHoldTriggered = false;
+                invalidate();
+            } else {
+                postInvalidateOnAnimation();
+            }
+        } else if (action == MotionEvent.ACTION_CANCEL
+                || ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP)
+                    && event.getPointerId(actionIndex) == menuPointerId)) {
+            if (menuPointerId >= 0) {
+                menuPointerId = -1;
+                menuHoldTriggered = false;
+                invalidate();
+                if (!isPadVisible()) return true;
+            }
         }
 
         if (!isPadVisible()) {
-            return false;
+            return menuPointerId >= 0;
         }
 
         if (action == MotionEvent.ACTION_CANCEL) {
