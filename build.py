@@ -568,19 +568,44 @@ def cmd_recomp(args: argparse.Namespace) -> int:
 
 def cmd_build(args: argparse.Namespace) -> int:
     target = args.target
-    if target in ("native", "all"):
-        run([tool("cmake"), "--preset", "native"])
-        build_args = [tool("cmake"), "--build", str(BUILD_DIR / "native")]
+    if target in ("win-x64-headless", "native", "all"):
+        run([tool("cmake"), "--preset", "win-x64-headless"])
+        build_args = [tool("cmake"), "--build", str(BUILD_DIR / "win-x64-headless")]
         if args.jobs:
             build_args.extend(["-j", str(args.jobs)])
         run(build_args)
 
-    if target in ("native-sdl3", "desktop"):
-        run([tool("cmake"), "--preset", "native-sdl3"])
-        build_args = [tool("cmake"), "--build", str(BUILD_DIR / "native-sdl3")]
+    if target in ("win-x64", "native-sdl3", "desktop"):
+        cfg_args = [tool("cmake"), "--preset", "win-x64"]
+        if getattr(args, "aot", False):
+            cfg_args.append("-DHELL2K_PURE_INTERPRETER=OFF")
+        else:
+            cfg_args.append("-DHELL2K_PURE_INTERPRETER=ON")
+        run(cfg_args)
+        build_args = [tool("cmake"), "--build", str(BUILD_DIR / "win-x64")]
         if args.jobs:
             build_args.extend(["-j", str(args.jobs)])
         run(build_args)
+        if getattr(args, "bundle_iso", False):
+            disc_dir = WORK_DIR / "disc"
+            boot_bin = disc_dir / "PSP_GAME" / "SYSDIR" / "BOOT.BIN"
+            if not boot_bin.is_file():
+                raise ToolError(f"Missing extracted disc at {boot_bin}. Run `py build.py extract` first.")
+            priv_dir = BUILD_DIR / "win-x64-private"
+            priv_dir.mkdir(parents=True, exist_ok=True)
+            for name in ("hell2k_sdl3.exe", "SDL3.dll"):
+                src = BUILD_DIR / "win-x64" / name
+                if src.is_file():
+                    shutil.copy2(src, priv_dir / name)
+            if (ROOT / "config" / "controls.json").is_file():
+                (priv_dir / "config").mkdir(exist_ok=True)
+                shutil.copy2(ROOT / "config" / "controls.json", priv_dir / "config" / "controls.json")
+            priv_disc = priv_dir / "game" / "disc"
+            if not (priv_disc / "PSP_GAME" / "SYSDIR" / "BOOT.BIN").is_file():
+                if priv_disc.exists():
+                    shutil.rmtree(priv_disc)
+                shutil.copytree(disc_dir, priv_disc)
+            say(f"[build.py] Private Windows bundle ready at: {priv_dir}")
 
     if target == "android":
         sdk = find_android_sdk()
@@ -641,7 +666,9 @@ def cmd_test(_args: argparse.Namespace) -> int:
         return rc
     run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"])
     exe_suffix = ".exe" if os.name == "nt" else ""
-    cpp_test = BUILD_DIR / "native" / f"hell2k_tests{exe_suffix}"
+    cpp_test = BUILD_DIR / "win-x64-headless" / f"hell2k_tests{exe_suffix}"
+    if not cpp_test.is_file():
+        cpp_test = BUILD_DIR / "native" / f"hell2k_tests{exe_suffix}"
     if cpp_test.is_file():
         run([str(cpp_test)])
     if shutil.which("bun") and (ROOT / "server" / "tests").is_dir():
@@ -717,6 +744,19 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_run(args: argparse.Namespace) -> int:
+    exe_suffix = ".exe" if os.name == "nt" else ""
+    base = BUILD_DIR / ("win-x64-private" if args.private else "win-x64")
+    exe = base / f"hell2k_sdl3{exe_suffix}"
+    if not exe.is_file():
+        raise ToolError(f"{exe} not found. Build it first with 'py build.py build win-x64'.")
+    cmd = [str(exe)]
+    if args.debug:
+        cmd.append("--debug")
+    run(cmd, cwd=base if args.private else ROOT)
+    return 0
+
+
 # ---- interactive menu (open-oca style) -----------------------------------------------------
 
 MENU: list[tuple[str, list[str]]] = [
@@ -727,9 +767,10 @@ MENU: list[tuple[str, list[str]]] = [
     ("Dev via Vite on network (AOT Static Recomp)", ["dev", "--mode", "aot", "--lan"]),
     ("Build WebAssembly: Zero-Build Pure Interpreter (fast, ~45s)", ["build", "web-interp", "-j4"]),
     ("Build WebAssembly: Static Recomp AOT", ["build", "web-aot", "-j4"]),
-    ("Build Native Desktop GUI (SDL3, Win/Mac/Linux)", ["build", "native-sdl3", "-j4"]),
+    ("Build Windows x64 Desktop GUI (SDL3)", ["build", "win-x64", "-j4"]),
+    ("Run Windows x64 Desktop GUI", ["run"]),
     ("Build Android Debug APK (Gradle + NDK)", ["build", "android", "--abis", "arm64-v8a"]),
-    ("Build Native (headless + C++ regression tests)", ["build", "native", "-j4"]),
+    ("Build Windows x64 Headless + C++ regression tests", ["build", "win-x64-headless", "-j4"]),
     ("Run all tests (publish-check + Python + C++)", ["test"]),
     ("Extract WTF ISO into work/disc/", ["extract"]),
     ("Recompile BOOT.BIN -> work/generated/ (AOT codegen)", ["recomp"]),
@@ -783,23 +824,39 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--lan", action="store_true", help="Bind 0.0.0.0 and print LAN/Tailscale URLs")
     p_srv.set_defaults(func=cmd_serve)
 
-    p_bld = sub.add_parser("build", help="Build native, desktop SDL3, Android APK, and/or Emscripten WASM targets")
+    p_bld = sub.add_parser("build", help="Build Windows x64 GUI/headless, Android APK, and/or Emscripten WASM targets")
     p_bld.add_argument(
         "target",
-        choices=("native", "native-sdl3", "desktop", "android", "web-zero", "web-interp", "web-aot", "all"),
-        default="native",
+        choices=(
+            "win-x64",
+            "win-x64-headless",
+            "native",
+            "native-sdl3",
+            "desktop",
+            "android",
+            "web-zero",
+            "web-interp",
+            "web-aot",
+            "all",
+        ),
+        default="win-x64-headless",
         nargs="?",
     )
     p_bld.add_argument("-j", "--jobs", type=int, default=0, help="Parallel compile jobs (0 = ninja default)")
     p_bld.add_argument("--release", action="store_true", help="Android: build release APK instead of debug")
     p_bld.add_argument("--abis", help="Android: comma-separated ABI list (e.g. arm64-v8a)")
-    p_bld.add_argument("--aot", action="store_true", help="Android: link local BYO-ISO AOT C++ from work/generated/hell2k")
+    p_bld.add_argument("--aot", action="store_true", help="Link local BYO-ISO AOT C++ from work/generated/hell2k")
     p_bld.add_argument(
         "--bundle-iso",
         action="store_true",
-        help="Android (local private build only, never distribute): bundle local extracted work/disc into APK assets",
+        help="Local private build only (never distribute): bundle local extracted work/disc into Android APK or win-x64-private",
     )
     p_bld.set_defaults(func=cmd_build)
+
+    p_run = sub.add_parser("run", help="Launch Windows x64 Desktop SDL3 executable")
+    p_run.add_argument("--debug", action="store_true", help="Launch in isolated Debug Mode (ms0_debug)")
+    p_run.add_argument("--private", action="store_true", help="Launch from build/win-x64-private/")
+    p_run.set_defaults(func=cmd_run)
 
     sub.add_parser("test", help="Run publish-check and all unit/regression test suites").set_defaults(func=cmd_test)
 

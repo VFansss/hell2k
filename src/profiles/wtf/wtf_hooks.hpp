@@ -61,8 +61,10 @@ public:
     // Called cleanly by generic host savedata HLE whenever ULUS10172 loads/saves.
     void on_savedata_access(psprecomp::GuestMemory &mem, std::uint32_t addr, std::uint32_t size, bool is_load) noexcept;
 
-    // Single-slot UX: when the user selects "System" in the HOME Start menu,
-    // skip the Save / Erase Data / Auto Save submenu and jump straight to Change Profile (result = 7).
+    // Single-slot UX: inside the HOME "System" submenu, keep the path "System -> Change Profile"
+    // while locking out Save / Erase Data / Auto Save (auto-moves cursor to Change Profile and blocks
+    // moving onto or triggering the hidden single-slot options).
+    bool filter_system_menu_input(const psprecomp::GuestMemory &mem, std::uint32_t &buttons) noexcept;
     bool step_system_menu_shortcut(psprecomp::GuestMemory &mem) noexcept;
 
     // Applies debug money & unlock-all patches to the tracked SaveData buffer when debug_mode is on.
@@ -88,6 +90,7 @@ private:
     std::optional<std::uint32_t> daily_seed_;
     int intro_frames_remaining_{0};
     int intro_frame_counter_{0};
+    int sys_menu_pulse_{0};
     std::uint32_t savedata_addr_{0u};
     std::uint32_t savedata_size_{0u};
     std::uint64_t last_overlay_hash_{0u};

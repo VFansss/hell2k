@@ -2,6 +2,7 @@
 // Shares the exact same psprecomp::Runtime, pspweb::Kernel, and HLE host as WebAssembly.
 
 #include "ge_gl.hpp"
+#include "iso_extract.hpp"
 #include "kernel.hpp"
 #include "wtf_hooks.hpp"
 #include "psprecomp/common.hpp"
@@ -77,7 +78,8 @@ void sdl_audio_sink(const std::int16_t *samples, std::uint32_t frames) {
     SDL_PutAudioStreamData(g_audio_stream, samples, static_cast<int>(frames * 2u * sizeof(std::int16_t)));
 }
 
-std::uint32_t poll_input(pspweb::Kernel &kernel, SDL_Gamepad *pad, std::uint32_t extra_buttons) {
+std::uint32_t poll_input(pspweb::Kernel &kernel, SDL_Gamepad *pad, std::uint32_t extra_buttons,
+                         hell2k::WtfHooks &hooks, const psprecomp::GuestMemory &mem) {
     std::uint32_t buttons = 0u;
     int lx = 128, ly = 128;
 
@@ -125,9 +127,81 @@ std::uint32_t poll_input(pspweb::Kernel &kernel, SDL_Gamepad *pad, std::uint32_t
     if (tly != 128) ly = tly;
 
     const std::uint32_t user_buttons = buttons;
-    kernel.set_pad(buttons | extra_buttons, static_cast<std::uint8_t>(lx), static_cast<std::uint8_t>(ly));
+    std::uint32_t effective_buttons = buttons | extra_buttons;
+    (void)hooks.filter_system_menu_input(mem, effective_buttons);
+    kernel.set_pad(effective_buttons, static_cast<std::uint8_t>(lx), static_cast<std::uint8_t>(ly));
     return user_buttons;
 }
+
+#ifndef __ANDROID__
+namespace fs = std::filesystem;
+
+bool has_boot_bin(const fs::path &dir) {
+    std::error_code ec;
+    return fs::is_regular_file(dir / "PSP_GAME" / "SYSDIR" / "BOOT.BIN", ec);
+}
+
+fs::path find_first_iso(const fs::path &dir) {
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec)) return {};
+    for (const auto &entry : fs::directory_iterator(dir, ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        std::string ext = entry.path().extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (ext == ".iso") return entry.path();
+    }
+    return {};
+}
+
+bool resolve_desktop_disc(const fs::path &exe_dir, std::string &disc_root, bool disc_explicit, std::string &err) {
+    if (disc_explicit && has_boot_bin(disc_root)) return true;
+
+    // 1. Check already-extracted disc directories (game/*, ., work/disc).
+    const std::vector<fs::path> dir_candidates = {
+        exe_dir / "game" / "disc",
+        exe_dir / "game",
+        exe_dir / "disc",
+        fs::current_path() / "game" / "disc",
+        fs::current_path() / "game",
+        fs::current_path() / "disc",
+        fs::current_path() / "work" / "disc",
+    };
+    for (const auto &cand : dir_candidates) {
+        if (has_boot_bin(cand)) {
+            disc_root = cand.string();
+            return true;
+        }
+    }
+
+    // 2. Auto-discover a legal .iso in game/* or . (relative to exe or cwd) and extract on first run.
+    const std::vector<fs::path> iso_dirs = {
+        exe_dir / "game",
+        exe_dir,
+        fs::current_path() / "game",
+        fs::current_path(),
+    };
+    for (const auto &d : iso_dirs) {
+        const fs::path iso = find_first_iso(d);
+        if (!iso.empty()) {
+            const fs::path target = (d / "disc");
+            std::cerr << "[hell2k-sdl3] Found ISO: " << iso.string() << " -> extracting to " << target.string() << "\n";
+            if (!hell2k::extract_psp_iso(iso, target, err)) {
+                return false;
+            }
+            disc_root = target.string();
+            return true;
+        }
+    }
+
+    err = "Could not find WTF: Work Time Fun (USA, ULUS-10172) game files.\n\n"
+          "Place your legal .iso (or extracted disc folder) in:\n"
+          "  - game/\n"
+          "  - or the same folder as hell2k_sdl3.exe\n\n"
+          "Then relaunch hell2k.";
+    return false;
+}
+#endif
 
 } // namespace
 
@@ -184,10 +258,11 @@ int main(int argc, char **argv) {
     wtf_cfg.render_scale = 2;
 #endif
 
+    bool disc_explicit = false;
     bool ms_explicit = false;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
-        if (arg == "--disc" && i + 1 < argc) disc_root = argv[++i];
+        if (arg == "--disc" && i + 1 < argc) { disc_root = argv[++i]; disc_explicit = true; }
         else if (arg == "--ms" && i + 1 < argc) { memstick_root = argv[++i]; ms_explicit = true; }
         else if (arg == "--max-frames" && i + 1 < argc) max_frames = std::stoi(argv[++i]);
         else if (arg == "--skip-intro") wtf_cfg.skip_intro = true;
@@ -198,17 +273,44 @@ int main(int argc, char **argv) {
         else if (arg == "--scale" && i + 1 < argc) wtf_cfg.render_scale = std::clamp(std::stoi(argv[++i]), 1, 4);
         else if (arg[0] != '-') module_path = arg;
     }
+
+#ifndef __ANDROID__
+    const fs::path exe_dir = (argc > 0 && argv[0] != nullptr)
+                                 ? fs::weakly_canonical(fs::path(argv[0])).parent_path()
+                                 : fs::current_path();
+    if (!ms_explicit) {
+        // Use local saves/ next to exe in standalone/private folders, or work/ms0 inside the repo.
+        std::error_code ec;
+        if (fs::is_directory(fs::current_path() / "work", ec)) {
+            memstick_root = "work/ms0";
+        } else {
+            memstick_root = (exe_dir / "saves" / "ms0").string();
+        }
+    }
+#endif
     // Keep Debug Mode saves completely isolated from normal saves (never synced).
     if (wtf_cfg.debug_mode && !ms_explicit) {
         memstick_root += "_debug";
-    }
-    if (module_path.empty()) {
-        module_path = disc_root + "/PSP_GAME/SYSDIR/BOOT.BIN";
     }
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
         std::cerr << "[hell2k-sdl3] SDL_Init failed: " << SDL_GetError() << "\n";
         return 1;
+    }
+
+#ifndef __ANDROID__
+    if (module_path.empty()) {
+        std::string disc_err;
+        if (!resolve_desktop_disc(exe_dir, disc_root, disc_explicit, disc_err)) {
+            std::cerr << "[hell2k-sdl3] " << disc_err << "\n";
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "hell2k — Game ISO Not Found", disc_err.c_str(), nullptr);
+            SDL_Quit();
+            return 1;
+        }
+    }
+#endif
+    if (module_path.empty()) {
+        module_path = disc_root + "/PSP_GAME/SYSDIR/BOOT.BIN";
     }
 
     SDL_Window *window = nullptr;
@@ -350,7 +452,7 @@ int main(int argc, char **argv) {
             std::uint32_t injected_buttons = 0u;
             const bool skipping_intro = wtf_hooks.step_intro_skip(last_user_buttons, injected_buttons);
             g_mute_audio.store(skipping_intro, std::memory_order_relaxed);
-            last_user_buttons = poll_input(kernel, pad, injected_buttons);
+            last_user_buttons = poll_input(kernel, pad, injected_buttons, wtf_hooks, rt.memory());
 
 #ifdef __ANDROID__
             constexpr double kFrameBudgetMs = 24.0;

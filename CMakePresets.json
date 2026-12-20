@@ -2,10 +2,31 @@
   "version": 6,
   "configurePresets": [
     {
-      "name": "native",
-      "displayName": "Native Release (Headless + C++ Tests)",
+      "name": "win-x64-headless",
+      "displayName": "Windows x64 Headless + C++ Tests",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/native",
+      "binaryDir": "${sourceDir}/build/win-x64-headless",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "HELL2K_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "win-x64",
+      "displayName": "Windows x64 Desktop SDL3 GUI",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/win-x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "HELL2K_ENABLE_SDL3": "ON",
+        "HELL2K_BUILD_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "native",
+      "displayName": "Native Release (Headless + C++ Tests, cross-platform alias)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/win-x64-headless",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "HELL2K_BUILD_TESTS": "ON"
@@ -13,9 +34,9 @@
     },
     {
       "name": "native-sdl3",
-      "displayName": "Native Desktop SDL3 GUI (Windows / macOS / Linux)",
+      "displayName": "Native Desktop SDL3 GUI (cross-platform alias)",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/native-sdl3",
+      "binaryDir": "${sourceDir}/build/win-x64",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "HELL2K_ENABLE_SDL3": "ON",

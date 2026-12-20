@@ -289,15 +289,23 @@ void test_wtf_hooks() {
     CHECK(m.load32(save_buf + 0x20u) == 0xFFFFFFFFu && m.load32(save_buf + 0x30u) == 0xFFFFFFFFu,
           "debug mode unlocks all jobs and tools bitmasks");
 
-    // Single-slot System menu shortcut: entering System submenu jumps straight to Change Profile (result = 7).
+    // Single-slot System menu: stays in System submenu, auto-moves cursor onto Change Profile (8),
+    // blocks Up/Down/Save/Erase/AutoSave while keeping "System -> Change Profile" intact.
+    constexpr std::uint32_t fake_model = 0x09003000u;
     m.store8(hell2k::kStartMenuAddress + 52u, 1u);
     m.store8(hell2k::kStartMenuAddress + 64u, 1u);
-    m.store32(hell2k::kStartMenuAddress + 0u, 0u);
-    m.store32(hell2k::kStartMenuAddress + 4u, 0u);
-    CHECK(hooks.step_system_menu_shortcut(m), "system menu shortcut triggers when entering System submenu");
-    CHECK(m.load32(hell2k::kStartMenuAddress + 0u) == 7u && m.load32(hell2k::kStartMenuAddress + 4u) == 7u,
-          "system menu shortcut sets result = 7 (Change Profile)");
-    CHECK(m.load8(hell2k::kStartMenuAddress + 64u) == 0u, "system menu shortcut clears submenu flag");
+    m.store32(hell2k::kStartMenuAddress + 56u, fake_model);
+    m.store32(fake_model + 112u, 6u); // Save
+    std::uint32_t btns = 0x4010u; // Cross + Up
+    CHECK(hooks.filter_system_menu_input(m, btns), "system menu filter active on Save row");
+    CHECK((btns & 0x4000u) == 0u && (btns & 0x0040u) != 0u, "steps down toward Change Profile and blocks Cross");
+    m.store32(fake_model + 112u, 8u); // Change Profile
+    btns = 0x4050u; // Cross + Up + Down
+    CHECK(hooks.filter_system_menu_input(m, btns), "system menu filter active on Change Profile row");
+    CHECK(btns == 0x4000u, "allows Cross on Change Profile while blocking Up/Down");
+    m.store32(hell2k::kStartMenuAddress + 4u, 5u);
+    CHECK(hooks.step_system_menu_shortcut(m) && m.load32(hell2k::kStartMenuAddress + 4u) == 0u,
+          "blocks Save result code from triggering");
 }
 
 void test_ge_texflush_invalidates_ram_texture() {

@@ -55,9 +55,11 @@ def main(argv: list[str] | None = None) -> int:
     exe_name = "hell2k_headless_aot.exe" if args.aot else "hell2k_headless_interp.exe"
     if os.name != "nt":
         exe_name = exe_name.removesuffix(".exe")
-    exe = ROOT / "build" / "native" / exe_name
+    exe = ROOT / "build" / "win-x64-headless" / exe_name
     if not exe.is_file():
-        print(f"[headless_test] missing {exe}; run 'py build.py build native' first", file=sys.stderr)
+        exe = ROOT / "build" / "native" / exe_name
+    if not exe.is_file():
+        print(f"[headless_test] missing {exe}; run 'py build.py build win-x64-headless' first", file=sys.stderr)
         return 1
 
     args.out_dir.mkdir(parents=True, exist_ok=True)

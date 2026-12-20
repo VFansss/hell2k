@@ -9,7 +9,8 @@
 namespace hell2k {
 
 namespace {
-constexpr std::uint32_t kPspStart = 0x0008u;
+constexpr std::uint32_t kPspUp = 0x0010u;
+constexpr std::uint32_t kPspDown = 0x0040u;
 constexpr std::uint32_t kPspCross = 0x4000u;
 
 std::uint32_t read_le32(const std::uint8_t *p) noexcept {
@@ -136,28 +137,58 @@ void WtfHooks::on_savedata_access(psprecomp::GuestMemory &mem, std::uint32_t add
     }
 }
 
+bool WtfHooks::filter_system_menu_input(const psprecomp::GuestMemory &mem, std::uint32_t &buttons) noexcept {
+    if (!config_.simplify_system_menu) return false;
+    if (!mem.contains(kStartMenuAddress, 72u)) return false;
+    // StartMenu layout (ULUS-10172 v1.01):
+    //   +52 u8  is_open, +56 u32 model_ptr (+112 anim: 6=Save, 7=Erase, 8=Change Profile, 9=Auto Save),
+    //   +64 u8  in_system_submenu, +65 u8 in_autosave_submenu.
+    if (mem.load8(kStartMenuAddress + 52u) != 1u || mem.load8(kStartMenuAddress + 64u) != 1u) {
+        sys_menu_pulse_ = 0;
+        return false;
+    }
+    const std::uint32_t model_ptr = mem.load32(kStartMenuAddress + 56u);
+    if (model_ptr == 0u || !mem.contains(model_ptr + 112u, 4u)) return false;
+    const std::uint32_t anim = mem.load32(model_ptr + 112u);
+
+    // Block Up/Down so the user cannot move off Change Profile onto Save / Erase / Auto Save.
+    buttons &= ~(kPspUp | kPspDown);
+    if (anim == 6u || anim == 7u) {
+        // Auto-step cursor down onto Change Profile (anim 8); block Cross until landed.
+        buttons &= ~kPspCross;
+        if ((++sys_menu_pulse_ & 1) != 0) buttons |= kPspDown;
+        return true;
+    }
+    if (anim == 9u) {
+        buttons &= ~kPspCross;
+        if ((++sys_menu_pulse_ & 1) != 0) buttons |= kPspUp;
+        return true;
+    }
+    sys_menu_pulse_ = 0;
+    return anim == 8u;
+}
+
 bool WtfHooks::step_system_menu_shortcut(psprecomp::GuestMemory &mem) noexcept {
     if (!config_.simplify_system_menu) return false;
     if (!mem.contains(kStartMenuAddress, 72u)) return false;
-    // StartMenu layout (ULUS-10172 v1.01, confirmed from 0x089C56D8 / 0x089C5894 / 0x089C5B68):
-    //   +0  u32 result (0=active, 1..4=Job/Tool/Trinket/Title, 5=Save, 6=Erase, 7=Change Profile, 8=Cancel)
-    //   +4  u32 pending_result
-    //   +52 u8  is_open (1 while Start Menu is visible)
-    //   +56 u32 model_ptr (model_ptr + 112 == current anim ID; 5 == m99_mt010_006_start_save_in)
-    //   +64 u8  in_system_submenu
-    //   +65 u8  in_autosave_submenu
-    if (mem.load8(kStartMenuAddress + 52u) != 1u) return false;
-    const std::uint8_t in_sys = mem.load8(kStartMenuAddress + 64u);
-    const std::uint32_t model_ptr = mem.load32(kStartMenuAddress + 56u);
-    const bool entering_sys = (model_ptr != 0u && mem.contains(model_ptr + 112u, 4u) &&
-                               mem.load32(model_ptr + 112u) == 5u);
-    if (in_sys != 1u && !entering_sys) return false;
-
-    mem.store8(kStartMenuAddress + 64u, 0u);
-    mem.store8(kStartMenuAddress + 65u, 0u);
-    mem.store32(kStartMenuAddress + 4u, 7u);
-    mem.store32(kStartMenuAddress + 0u, 7u);
-    return true;
+    if (mem.load8(kStartMenuAddress + 52u) != 1u || mem.load8(kStartMenuAddress + 64u) != 1u) return false;
+    // Safety guard: never allow Save (5), Erase Data (6), or Auto Save submenu (+65) to trigger.
+    bool clamped = false;
+    const std::uint32_t pending = mem.load32(kStartMenuAddress + 4u);
+    if (pending == 5u || pending == 6u) {
+        mem.store32(kStartMenuAddress + 4u, 0u);
+        clamped = true;
+    }
+    const std::uint32_t res = mem.load32(kStartMenuAddress + 0u);
+    if (res == 5u || res == 6u) {
+        mem.store32(kStartMenuAddress + 0u, 0u);
+        clamped = true;
+    }
+    if (mem.load8(kStartMenuAddress + 65u) != 0u) {
+        mem.store8(kStartMenuAddress + 65u, 0u);
+        clamped = true;
+    }
+    return clamped;
 }
 
 bool WtfHooks::apply_debug_patches(psprecomp::GuestMemory &mem) noexcept {

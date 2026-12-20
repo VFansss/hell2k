@@ -42,8 +42,11 @@ android {
                     "-DANDROID_STL=c++_static",
                     "-DHELL2K_PURE_INTERPRETER=${if (hell2kAot) "OFF" else "ON"}",
                 )
-                val localSdl3 = repoRoot.resolve("build/native-sdl3/_deps/sdl3-src")
-                if (localSdl3.resolve("CMakeLists.txt").isFile) {
+                val localSdl3 = listOf(
+                    repoRoot.resolve("build/win-x64/_deps/sdl3-src"),
+                    repoRoot.resolve("build/native-sdl3/_deps/sdl3-src"),
+                ).firstOrNull { it.resolve("CMakeLists.txt").isFile }
+                if (localSdl3 != null) {
                     cmakeArgs += "-DFETCHCONTENT_SOURCE_DIR_SDL3=${localSdl3.invariantSeparatorsPath}"
                 }
                 arguments += cmakeArgs

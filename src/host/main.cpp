@@ -551,6 +551,9 @@ int main(int argc, char **argv) {
             int lx = 128, ly = 128;
             for (const auto &s : sticks)
                 if (frame >= s.frame && frame < s.frame + s.length) lx = s.x, ly = s.y;
+            if (g_session.runtime) {
+                (void)g_session.wtf_hooks.filter_system_menu_input(g_session.runtime->memory(), buttons);
+            }
             g_session.kernel->set_pad(buttons, static_cast<std::uint8_t>(lx), static_cast<std::uint8_t>(ly));
             if (!step(50.0)) break;
             ++frame;
