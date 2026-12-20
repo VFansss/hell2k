@@ -102,8 +102,9 @@ For any string cell with value `ptr`:
 - **Unlocked check:** `getyear` (col `4`) `!= 0` (format `YYYYMMDD`).
 
 ### Trinkets (`hazure_db`, `rows_off = 0x20A24`, 448 rows × 28 cols)
-- **Owned unique count:** number of valid rows with `number` (col `3`) `> 0`.
-- **Owned total count:** sum of `number` across all valid rows.
+- **Owned slots (`BOOT.BIN` ground truth):** `BOOT.BIN` (`m09_hazurelist`) tracks up to **3 owned copies** per trinket in **`getyear0`** (col `5`), **`getyear1`** (col `12`), and **`getyear2`** (col `19`) — each non-zero slot (`YYYYMMDD`) is one owned copy (`number` col `3` stays `0` in real saves!).
+- **Owned unique count:** number of valid rows with at least one non-zero `getyear0`/`getyear1`/`getyear2` (or `number > 0`).
+- **Owned total count:** sum of `max(non_zero(getyear0, getyear1, getyear2), number)` across all valid rows.
 - **Adding a trinket (for online trading / rewards):**
   1. Locate row by `id` (col `0`).
   2. Increment `number` (col `3`, clamp `0..999`).

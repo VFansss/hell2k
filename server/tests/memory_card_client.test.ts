@@ -182,11 +182,13 @@ function buildSyntheticSave(): Uint8Array {
           { name: 'name', type: 3 },
           { name: 'number', type: 1 },
           { name: 'getyear0', type: 1 },
+          { name: 'getyear1', type: 1 },
+          { name: 'getyear2', type: 1 },
         ],
         [
-          { name: 'Toy Robot', number: 3, getyear0: 20261220 },
-          { name: 'Rubber Duck', number: 1, getyear0: 20261219 },
-          { name: 'Unowned', number: 0, getyear0: 0 },
+          { name: 'Toy Robot', number: 3, getyear0: 20261220, getyear1: 0, getyear2: 0 },
+          { name: 'Mini Penlight', number: 0, getyear0: 20261220, getyear1: 20261219, getyear2: 0 },
+          { name: 'Unowned', number: 0, getyear0: 0, getyear1: 0, getyear2: 0 },
         ],
       ),
     ],
@@ -229,7 +231,7 @@ describe('web/savedata_parser.js', () => {
     expect(sum.toolsUnlocked).toBe(1);
     expect(sum.toolsTotal).toBe(2);
     expect(sum.trinketsOwnedUnique).toBe(2);
-    expect(sum.trinketsOwnedTotal).toBe(4);
+    expect(sum.trinketsOwnedTotal).toBe(5);
     expect(sum.trinketsTotal).toBe(3);
     expect(sum.updatedAt).toBe('2026-12-20T14:30:00.000Z');
     expect(sum.latestGameDate).toBe('2026-12-20');

@@ -766,7 +766,7 @@ std::optional<SaveRecap> parse_bh2000_summary(const std::uint8_t *data, std::siz
             const std::uint32_t ncols = read_u32_le(data + body + 16u);
             const std::size_t str_off = 20u + static_cast<std::size_t>(ncols) * 16u;
             if (ncols > 0u && ncols < 128u && str_off + 4u <= sz1) {
-                int c_name = -1, c_money = -1, c_play = -1, c_gy = -1, c_gy0 = -1, c_num = -1, c_hav = -1;
+                int c_name = -1, c_money = -1, c_play = -1, c_gy = -1, c_gy0 = -1, c_gy1 = -1, c_gy2 = -1, c_num = -1, c_hav = -1;
                 for (std::uint32_t c = 0; c < ncols; ++c) {
                     const std::string cn = read_cstr_bounded(data, body + 20u + c * 16u + 4u, body + 20u + c * 16u + 16u);
                     if (cn == "name") c_name = static_cast<int>(c);
@@ -774,6 +774,8 @@ std::optional<SaveRecap> parse_bh2000_summary(const std::uint8_t *data, std::siz
                     else if (cn == "play_time") c_play = static_cast<int>(c);
                     else if (cn == "getyear") c_gy = static_cast<int>(c);
                     else if (cn == "getyear0") c_gy0 = static_cast<int>(c);
+                    else if (cn == "getyear1") c_gy1 = static_cast<int>(c);
+                    else if (cn == "getyear2") c_gy2 = static_cast<int>(c);
                     else if (cn == "number") c_num = static_cast<int>(c);
                     else if (cn == "f_having") c_hav = static_cast<int>(c);
                 }
@@ -821,12 +823,18 @@ std::optional<SaveRecap> parse_bh2000_summary(const std::uint8_t *data, std::siz
                                 } else if (sec_name == "hazure_db") {
                                     ++out.trinkets_total;
                                     const std::uint32_t n = c_num >= 0 ? read_u32_le(data + rb + static_cast<std::size_t>(c_num) * 4u) : 0u;
-                                    if (n > 0u) {
-                                        ++out.trinkets_owned_unique;
-                                        out.trinkets_owned_total += static_cast<int>(n);
-                                    }
                                     const std::uint32_t gy0 = c_gy0 >= 0 ? read_u32_le(data + rb + static_cast<std::size_t>(c_gy0) * 4u) : 0u;
-                                    if (gy0 > max_ymd && gy0 <= 20991231u) max_ymd = gy0;
+                                    const std::uint32_t gy1 = c_gy1 >= 0 ? read_u32_le(data + rb + static_cast<std::size_t>(c_gy1) * 4u) : 0u;
+                                    const std::uint32_t gy2 = c_gy2 >= 0 ? read_u32_le(data + rb + static_cast<std::size_t>(c_gy2) * 4u) : 0u;
+                                    const int slots = (gy0 != 0u ? 1 : 0) + (gy1 != 0u ? 1 : 0) + (gy2 != 0u ? 1 : 0);
+                                    const int owned = std::max(slots, static_cast<int>(n));
+                                    if (owned > 0) {
+                                        ++out.trinkets_owned_unique;
+                                        out.trinkets_owned_total += owned;
+                                    }
+                                    for (std::uint32_t gy : {gy0, gy1, gy2}) {
+                                        if (gy > max_ymd && gy <= 20991231u) max_ymd = gy;
+                                    }
                                 } else if (sec_name == "shougou_db") {
                                     ++out.titles_total;
                                     if (c_hav >= 0 && read_u32_le(data + rb + static_cast<std::size_t>(c_hav) * 4u) != 0u) {

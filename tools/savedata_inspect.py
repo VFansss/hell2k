@@ -113,6 +113,10 @@ def summarize_save(data: bytes | bytearray) -> dict[str, object]:
     trinkets = [r for r in tables["hazure_db"].read_rows(data) if is_real_name(r.get("name"))] if "hazure_db" in tables else []
     titles = [r for r in tables["shougou_db"].read_rows(data) if is_real_name(r.get("name"))] if "shougou_db" in tables else []
 
+    def _trinket_owned(r: dict[str, object]) -> int:
+        slots = sum(1 for k in ("getyear0", "getyear1", "getyear2") if int(r.get(k, 0)) != 0)
+        return max(slots, int(r.get("number", 0)))
+
     return {
         "player_name": profile.get("name", ""),
         "money": int(profile.get("money", 0)),
@@ -121,8 +125,8 @@ def summarize_save(data: bytes | bytearray) -> dict[str, object]:
         "jobs_total": len(jobs),
         "tools_unlocked": sum(1 for r in tools if int(r.get("getyear", 0)) != 0),
         "tools_total": len(tools),
-        "trinkets_owned_unique": sum(1 for r in trinkets if int(r.get("number", 0)) > 0),
-        "trinkets_owned_total": sum(int(r.get("number", 0)) for r in trinkets),
+        "trinkets_owned_unique": sum(1 for r in trinkets if _trinket_owned(r) > 0),
+        "trinkets_owned_total": sum(_trinket_owned(r) for r in trinkets),
         "trinkets_total": len(trinkets),
         "titles_unlocked": sum(1 for r in titles if int(r.get("f_having", 0)) != 0),
         "titles_total": len(titles),

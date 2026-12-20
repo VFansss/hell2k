@@ -189,12 +189,17 @@
     var trinketsOwnedTotal = 0;
     for (var k = 0; k < trinketRows.length; k++) {
       var num = Number(trinketRows[k].number) || 0;
-      if (num > 0) {
+      var hy0 = Number(trinketRows[k].getyear0) || 0;
+      var hy1 = Number(trinketRows[k].getyear1) || 0;
+      var hy2 = Number(trinketRows[k].getyear2) || 0;
+      var owned = Math.max((hy0 !== 0 ? 1 : 0) + (hy1 !== 0 ? 1 : 0) + (hy2 !== 0 ? 1 : 0), num);
+      if (owned > 0) {
         trinketsOwnedUnique++;
-        trinketsOwnedTotal += num;
+        trinketsOwnedTotal += owned;
       }
-      var hy = Number(trinketRows[k].getyear0) || 0;
-      if (hy > maxYmd && hy <= 20991231) maxYmd = hy;
+      if (hy0 > maxYmd && hy0 <= 20991231) maxYmd = hy0;
+      if (hy1 > maxYmd && hy1 <= 20991231) maxYmd = hy1;
+      if (hy2 > maxYmd && hy2 <= 20991231) maxYmd = hy2;
     }
 
     var titlesUnlocked = 0;

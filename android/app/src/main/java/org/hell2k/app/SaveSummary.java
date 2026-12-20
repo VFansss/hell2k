@@ -187,7 +187,7 @@ public final class SaveSummary {
                 int ncols = (int) u32(d, body + 16);
                 int strOff = 20 + ncols * 16;
                 if (ncols > 0 && ncols < 128 && strOff + 4 <= sz1) {
-                    int cName = -1, cMoney = -1, cPlay = -1, cGetYear = -1, cGetYear0 = -1, cNumber = -1, cHaving = -1;
+                    int cName = -1, cMoney = -1, cPlay = -1, cGetYear = -1, cGetYear0 = -1, cGetYear1 = -1, cGetYear2 = -1, cNumber = -1, cHaving = -1;
                     for (int c = 0; c < ncols; c++) {
                         String cn = cstr(d, body + 20 + c * 16 + 4, 12);
                         if ("name".equals(cn)) cName = c;
@@ -195,6 +195,8 @@ public final class SaveSummary {
                         else if ("play_time".equals(cn)) cPlay = c;
                         else if ("getyear".equals(cn)) cGetYear = c;
                         else if ("getyear0".equals(cn)) cGetYear0 = c;
+                        else if ("getyear1".equals(cn)) cGetYear1 = c;
+                        else if ("getyear2".equals(cn)) cGetYear2 = c;
                         else if ("number".equals(cn)) cNumber = c;
                         else if ("f_having".equals(cn)) cHaving = c;
                     }
@@ -244,12 +246,18 @@ public final class SaveSummary {
                                     } else if ("hazure_db".equals(secName)) {
                                         out.trinketsTotal++;
                                         int n = cNumber >= 0 ? (int) u32(d, rb + cNumber * 4) : 0;
-                                        if (n > 0) {
-                                            out.trinketsOwned++;
-                                            out.trinketsOwnedTotal += n;
-                                        }
                                         long gy0 = cGetYear0 >= 0 ? u32(d, rb + cGetYear0 * 4) : 0L;
+                                        long gy1 = cGetYear1 >= 0 ? u32(d, rb + cGetYear1 * 4) : 0L;
+                                        long gy2 = cGetYear2 >= 0 ? u32(d, rb + cGetYear2 * 4) : 0L;
+                                        int slots = (gy0 != 0L ? 1 : 0) + (gy1 != 0L ? 1 : 0) + (gy2 != 0L ? 1 : 0);
+                                        int owned = Math.max(slots, n);
+                                        if (owned > 0) {
+                                            out.trinketsOwned++;
+                                            out.trinketsOwnedTotal += owned;
+                                        }
                                         if (gy0 > maxYmd && gy0 <= 20991231L) maxYmd = gy0;
+                                        if (gy1 > maxYmd && gy1 <= 20991231L) maxYmd = gy1;
+                                        if (gy2 > maxYmd && gy2 <= 20991231L) maxYmd = gy2;
                                     } else {
                                         out.titlesTotal++;
                                         if (cHaving >= 0 && u32(d, rb + cHaving * 4) != 0L) out.titlesUnlocked++;
