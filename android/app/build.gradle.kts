@@ -6,6 +6,8 @@ val repoRoot: File = rootDir.parentFile
 val hell2kAbis: List<String> =
     (findProperty("hell2k.abis") as String? ?: "arm64-v8a,x86_64")
         .split(",").map { it.trim() }.filter { it.isNotEmpty() }
+val hell2kAot: Boolean =
+    (findProperty("hell2k.aot") as String? ?: "false").equals("true", ignoreCase = true)
 
 fun signingValue(name: String): String? =
     (findProperty(name) as String?) ?: System.getenv(name.uppercase().replace('.', '_'))
@@ -33,6 +35,7 @@ android {
                     "-DHELL2K_ENABLE_SDL3=ON",
                     "-DHELL2K_BUILD_TESTS=OFF",
                     "-DANDROID_STL=c++_static",
+                    "-DHELL2K_PURE_INTERPRETER=${if (hell2kAot) "OFF" else "ON"}",
                 )
                 val localSdl3 = repoRoot.resolve("build/native-sdl3/_deps/sdl3-src")
                 if (localSdl3.resolve("CMakeLists.txt").isFile) {

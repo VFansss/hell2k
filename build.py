@@ -596,6 +596,8 @@ def cmd_build(args: argparse.Namespace) -> int:
         cmd = [str(gradlew), gradle_task]
         if args.abis:
             cmd.append(f"-Phell2k.abis={args.abis}")
+        if args.aot:
+            cmd.append("-Phell2k.aot=true")
         run(cmd, cwd=ROOT / "android", env=env)
         return 0
 
@@ -779,6 +781,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_bld.add_argument("-j", "--jobs", type=int, default=0, help="Parallel compile jobs (0 = ninja default)")
     p_bld.add_argument("--release", action="store_true", help="Android: build release APK instead of debug")
     p_bld.add_argument("--abis", help="Android: comma-separated ABI list (e.g. arm64-v8a)")
+    p_bld.add_argument("--aot", action="store_true", help="Android: link local BYO-ISO AOT C++ from work/generated/hell2k")
     p_bld.set_defaults(func=cmd_build)
 
     sub.add_parser("test", help="Run publish-check and all unit/regression test suites").set_defaults(func=cmd_test)
