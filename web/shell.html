@@ -14,6 +14,8 @@
 <script src="./coi-serviceworker.js"></script>
 <script src="./iso_bridge.js"></script>
 <script src="./webcodecs_video.js"></script>
+<script src="./savedata_parser.js"></script>
+<script src="./memory_card.js"></script>
 <style>
   :root {
     --bg: #f4f4f2; --panel: #ffffff; --text: #1b1b1f; --muted: #66666f;
@@ -164,7 +166,54 @@
   .saves-actions button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px 14px; }
   .saves-actions button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .saves-hint { color: var(--muted); font-size: 12px; padding: 0 16px 12px; text-align: right; }
-  body.immersive #export-saves, body.immersive #import-saves, body.immersive #note { display: none; }
+  body.immersive #export-saves, body.immersive #import-saves, body.immersive #memory-card-btn, body.immersive #note { display: none; }
+
+  /* Memory Card Sync modal */
+  .mc-modal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.62); padding: 12px; }
+  .mc-modal[hidden] { display: none; }
+  .mc-panel {
+    background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 12px;
+    width: min(760px, 100%); max-height: 92vh; overflow-y: auto; padding: 16px;
+    box-shadow: 0 14px 48px rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; gap: 12px;
+  }
+  .mc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .mc-head h2 { margin: 0; font-size: 17px; }
+  .mc-head button, .mc-panel button, .mc-panel input {
+    font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 6px 12px;
+  }
+  .mc-panel button { cursor: pointer; }
+  .mc-panel button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .mc-panel button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .mc-status { font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--ctl); }
+  .mc-status.ok { color: var(--ok); }
+  .mc-status.err { color: var(--err); }
+  .mc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+  .mc-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--bg); display: flex; flex-direction: column; gap: 6px; }
+  .mc-card-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+  .mc-card-head b { color: var(--text); font-size: 13px; }
+  .mc-player { font-size: 18px; font-weight: 700; }
+  .mc-date { font-size: 12px; color: var(--muted); }
+  .mc-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 4px; }
+  .mc-stats > div { background: var(--panel); border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; }
+  .mc-stats span { display: block; font-size: 11px; color: var(--muted); }
+  .mc-stats b { font-size: 14px; font-variant-numeric: tabular-nums; }
+  .mc-hash { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; margin-top: 2px; }
+  .mc-none { color: var(--muted); font-size: 13px; padding: 14px 0; }
+  .mc-connect { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .mc-connect form { display: flex; gap: 6px; flex: 1; min-width: 220px; }
+  .mc-connect input { flex: 1; text-transform: uppercase; letter-spacing: 0.08em; font-family: ui-monospace, monospace; }
+  .mc-code-box, .mc-verify-box { border: 1px dashed var(--accent); border-radius: 10px; padding: 14px; text-align: center; background: var(--bg); }
+  .mc-code-val, .mc-sas { font: 700 28px/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.14em; margin: 8px 0; color: var(--accent); }
+  .mc-verify-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
+  .mc-sync-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .mc-peers { display: flex; flex-direction: column; gap: 6px; }
+  .mc-peer-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+  .mc-peer-btns { display: flex; gap: 6px; }
+  .mc-backup-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+  .mc-muted { color: var(--muted); font-size: 12px; }
+  .mc-settings summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+  .mc-settings-body { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 8px; }
+  @media (max-width: 600px) { .mc-settings-body { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -184,6 +233,7 @@
         <option value="3">1440×816</option>
         <option value="4">1920×1088</option>
       </select>
+      <button id="memory-card-btn" type="button" title="Sync saves cross-platform with end-to-end encryption">Memory Card</button>
       <button id="export-saves" type="button" title="Download your saves as a ZIP file">Export saves</button>
       <button id="import-saves" type="button" title="Add saves from a ZIP file">Import saves</button>
       <input id="import-file" type="file" accept=".zip,application/zip" hidden>
@@ -202,6 +252,46 @@
         <button id="saves-ok" type="button" class="primary"></button>
       </div>
       <div class="saves-hint">Arrows to choose, Enter or ✕ to confirm, Esc or ○ to cancel</div>
+    </div>
+  </div>
+  <div id="mc-modal" class="mc-modal" hidden role="dialog" aria-modal="true" aria-labelledby="mc-title">
+    <div class="mc-panel">
+      <div class="mc-head">
+        <h2 id="mc-title">Memory Card Sync (E2EE)</h2>
+        <button id="mc-close" type="button">Close</button>
+      </div>
+      <div id="mc-status" class="mc-status">Ready</div>
+      <div id="mc-code-box" class="mc-code-box" hidden></div>
+      <div id="mc-verify-box" class="mc-verify-box" hidden></div>
+      <div class="mc-grid">
+        <div id="mc-local-card"></div>
+        <div id="mc-remote-card"></div>
+      </div>
+      <div id="mc-sync-actions" class="mc-sync-actions" hidden>
+        <button id="mc-send-btn" type="button" class="primary">Send my save →</button>
+        <button id="mc-recv-btn" type="button" class="primary">← Receive remote save</button>
+      </div>
+      <div class="mc-connect">
+        <button id="mc-create-btn" type="button" class="primary">Create 6-char code</button>
+        <form id="mc-join-form">
+          <input id="mc-join-input" type="text" maxlength="7" placeholder="Enter code (e.g. K7M-4QP)" autocomplete="off" spellcheck="false">
+          <button type="submit">Join</button>
+        </form>
+        <button id="mc-disconnect-btn" type="button" hidden>Disconnect</button>
+      </div>
+      <div>
+        <div class="mc-muted" style="margin-bottom:4px">Paired devices (1-tap reconnect, no code needed):</div>
+        <div id="mc-peers" class="mc-peers"></div>
+      </div>
+      <div id="mc-backup-bar" class="mc-backup-bar" hidden></div>
+      <details class="mc-settings">
+        <summary>Relay server &amp; device settings</summary>
+        <div class="mc-settings-body">
+          <input id="mc-relay-input" type="url" placeholder="https://hell2k-server....workers.dev">
+          <input id="mc-device-input" type="text" maxlength="24" placeholder="Device name">
+          <button id="mc-settings-save" type="button">Save</button>
+        </div>
+      </details>
     </div>
   </div>
   <div id="touch" class="controls" aria-hidden="true">
@@ -318,6 +408,8 @@
   var held = {};
   var saveUi = { info: null, index: 0, confirming: false, urls: [] };
   function onKey(e, down) {
+    if (window.hell2kMemoryCardOpen) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
     if (saveUi.info) {
       if (down && saveKey(e.code)) e.preventDefault();
       return;
@@ -433,6 +525,8 @@
   });
   fullscreenButton.addEventListener('click', toggleFullscreen);
   window.addEventListener('keydown', function (e) {
+    if (window.hell2kMemoryCardOpen) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
     if (e.code === 'KeyF' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) toggleFullscreen();
   });
   updateLayout();

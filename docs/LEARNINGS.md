@@ -159,10 +159,21 @@ Measured natively on Windows with **Emscripten 7.0.1 + Ninja** and **Microsoft E
   - `+64` (`u8`): `in_system_submenu`; `+65` (`u8`): `in_autosave_submenu`.
 - **Single-slot UX (`WtfHooks::step_system_menu_shortcut`):** Because `hell2k` uses automatic single-slot saves (with Debug Mode isolated in `ms0_debug/`), selecting `System` in the HOME Start Menu immediately sets `result = pending_result = 7` and clears `+64/+65`, jumping straight into `Enter Profile` (`CEditProfile`) without showing the `Save / Erase Data / Auto Save` submenu. Verified via headless screenshot (`work/shots/home_system_patched_1650.png`) and unit test (`test_wtf_hooks`).
 
+---
 
+## 11. Unified Ephemeral Relay Server & Cross-Platform Memory Card Sync (`feature/save-cloud`, 2026-12-20)
 
-
-
-
-
+- **Architecture Decision — Zero-Storage Ephemeral Relay (`server/`):**
+  - Instead of storing `BH2000.BIN` blobs on a central server (avoiding both file-hosting abuse and storing game string pools from `TBB 151`), `hell2k-server` is a stateless WebSocket room broker modeled after `open-oca/server` + `Liquid-co/OpenSave`:
+    - Pure TypeScript core (`server/src/core/`), Bun adapter (`server/src/bun/` with `bun:sqlite`), and Cloudflare Workers adapter (`server/src/cloudflare/worker.ts` with SQLite-backed `HubObject` + `RoomObject` WebSocket Hibernation + native edge `LIMITER` 60 req/60s).
+    - **Typed room kinds (`RoomKind`):**
+      - `memory-card`: max 2 peers, 160 KB/msg cap, 1 MB total session byte cap, max 4 join attempts (brute-force kill), 2 min idle / 5 min max TTL, strictly private (rejects public lobby `list` frames). Supports both 6-char Crockford Base32 pairing codes and atomic symmetric rendezvous (`P<32-hex pairId>`) for already-paired devices.
+      - `adhoc`: prepared for PSP Ad-Hoc multiplayer (`sceNetAdhocctl` / `sceNetAdhocMatching` / `sceNetAdhoc` `Ptp`+`GameMode`), 2–4 peers, public `/lobbies` listing, and WebRTC signaling passthrough (`sig`/`direct`/`path`).
+    - **Live & Rolling Monitor (`/monitor`, `/monitor/api/{live,summary,events}`):** token-gated (`MONITOR_TOKEN`, 404 when unset, 401 at edge before waking `HubObject`), zero PII/payloads, live breakdown (`memory-card` vs `adhoc`), hourly/7d/30d rolling summaries, daily Cloudflare Free Tier quota meter (100k req/day, soft cap 80k).
+    - **Preserved mock API:** `/api/health`, `/api/daily`, `/api/leaderboard/:game`, `/api/rooms` kept intact.
+  - **Deployed Cloudflare Worker:** `https://hell2k-server.sss-net.workers.dev` (51.91 KiB / 14.83 KiB gzip, 3 ms startup).
+- **Web Memory Card Client (`web/savedata_parser.js`, `web/memory_card.js`, `web/shell.html`, `web/iso_bridge.js`):**
+  - Clean-room MIT `BH2000.BIN` JS parser extracts player name, file/in-game date, money, jobs unlocked, tools unlocked, trinkets owned (unique & total), titles, play time, and SHA-256 hash.
+  - Zero-dependency WebCrypto E2EE: ECDH P-256 + HKDF-SHA256 + 4-digit SAS visual verification + AES-256-GCM + native `CompressionStream('gzip')`, paired auto-reconnect via HMAC-derived `pairId`, automatic `.bak` safety backup before overwriting, and awaited `FS.syncfs(false)` flush to IndexedDB.
+  - Accessible directly from the toolbar AND from the mobile ISO picker before loading an ISO.
 

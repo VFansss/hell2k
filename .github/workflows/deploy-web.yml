@@ -37,7 +37,8 @@ jobs:
           mkdir -p dist-pages
           cp build/web-zero/index.html build/web-zero/index.js build/web-zero/index.wasm \
              build/web-zero/coi-serviceworker.js build/web-zero/iso_bridge.js \
-             build/web-zero/webcodecs_video.js build/web-zero/favicon.ico \
+             build/web-zero/webcodecs_video.js build/web-zero/savedata_parser.js \
+             build/web-zero/memory_card.js build/web-zero/favicon.ico \
              build/web-zero/favicon.svg build/web-zero/apple-touch-icon.png \
              build/web-zero/icon-192.png build/web-zero/icon-512.png dist-pages/
           test ! -f dist-pages/index.data
