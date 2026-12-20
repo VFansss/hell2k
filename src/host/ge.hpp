@@ -171,6 +171,7 @@ private:
     std::uint64_t clut_hash_{};
     std::uint32_t frame_{1};
     std::uint32_t texture_epoch_{1};
+    bool tex_flushed_this_list_{false};
     std::uint32_t prim_in_frame_{}; // for PSPWEB_DUMP_FRAME / PSPWEB_SKIP_PRIMS
     void log_primitive(std::uint32_t index, std::uint32_t type, std::uint32_t count);
     void dump_texture(const CachedTexture &texture, std::uint32_t address, std::uint32_t format, std::uint32_t width,

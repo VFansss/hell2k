@@ -202,6 +202,7 @@ bool Ge::run_list(std::uint32_t start, std::uint32_t stall) {
         }
     } timer{stats_, started};
     ++stats_.lists;
+    tex_flushed_this_list_ = false;
     pc_ = start & 0x0FFFFFFFu;
     stall &= 0x0FFFFFFFu;
     call_stack_.clear();
@@ -309,7 +310,13 @@ void Ge::execute(std::uint32_t op) {
         break;
     }
     if (cmd == kLoadClut) load_clut();
-    else if (cmd == kTexFlush) { ++texture_epoch_; state_dirty_ = true; }
+    else if (cmd == kTexFlush) {
+        if (!tex_flushed_this_list_) {
+            ++texture_epoch_;
+            state_dirty_ = true;
+            tex_flushed_this_list_ = true;
+        }
+    }
     else if (cmd == kTransferStart) block_transfer();
 }
 
@@ -1567,6 +1574,7 @@ void Ge::sample_texture(float u, float v, float rgba[4]) const {
 void Ge::block_transfer() {
     SectionTimer timer{3};
     ++stats_.transfers;
+    tex_flushed_this_list_ = false;
     const std::uint32_t src = (regs_[kTransferSrc] & 0xFFFFF0u) | ((regs_[kTransferSrcW] & 0xFF0000u) << 8u);
     const std::uint32_t dst = (regs_[kTransferDst] & 0xFFFFF0u) | ((regs_[kTransferDstW] & 0xFF0000u) << 8u);
     const std::uint32_t src_stride = regs_[kTransferSrcW] & 0x7F8u;
