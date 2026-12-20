@@ -666,6 +666,7 @@ bool Kernel::frame(double budget_ms) {
     if (halted_) return false;
     poll_io();
     ++display_.vcount;
+    tick_savedata_hold();
     ge_worker_->post([ge = ge_.get()] { ge->next_frame(); });
     frame_start_guest_us_ = static_cast<std::uint64_t>(display_.vcount) * kFrameUs;
     frame_real_start_ns_ = real_now_ns();

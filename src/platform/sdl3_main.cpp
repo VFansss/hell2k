@@ -454,9 +454,9 @@ int main(int argc, char **argv) {
         pspweb::Kernel kernel(rt);
         hell2k::WtfHooks wtf_hooks;
         wtf_hooks.set_config(wtf_cfg);
-        // Hold the boot kAutoLoad junk-machine screen for ~4.5 s (270 frames) when not skipping
-        // intro so the "Work Time Fun!" voice clip finishes cleanly under our top status banner.
-        kernel.set_savedata_boot_hold_frames(wtf_cfg.skip_intro ? 0 : 270);
+        // Hold the boot kAutoLoad junk-machine screen for ~3.5 s (210 real vblank frames) when not
+        // skipping intro so the "Work Time Fun!" voice clip finishes cleanly under our top status banner.
+        kernel.set_savedata_boot_hold_frames(wtf_cfg.skip_intro ? 0 : 210);
         kernel.set_savedata_observer([&](std::uint32_t addr, std::uint32_t size, bool is_load) {
             wtf_hooks.on_savedata_access(rt.memory(), addr, size, is_load);
         });

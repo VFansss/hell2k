@@ -256,6 +256,7 @@ public:
     // "Work Time Fun!" title voice clip finishes cleanly on the junk-machine screen.
     void set_savedata_boot_hold_frames(int frames) noexcept { savedata_boot_hold_frames_ = frames; }
     [[nodiscard]] bool is_savedata_banner_active(int &tick_out) const noexcept;
+    void tick_savedata_hold() noexcept;
     void savedata_choose(int index);
     [[nodiscard]] bool interrupt_pending() const noexcept { return ge_event_pending_.load(std::memory_order_relaxed); }
 

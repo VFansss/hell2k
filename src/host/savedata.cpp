@@ -451,6 +451,8 @@ struct Savedata {
     int hold_frames = 0;
     int hold_tick = 0;
     bool boot_hold_used = false;
+    std::uint32_t pending_result = 0;
+    bool has_pending_result = false;
 };
 
 Savedata &state(std::shared_ptr<void> &slot) {
@@ -518,7 +520,7 @@ void Kernel::install_savedata() {
         const std::string name = s.text(p + kSaveName, 20);
         std::cerr << "[savedata] mode " << mode << " " << s.game(p) << name << " file " << s.text(p + kFileName, 13) << "\n";
         const bool prev_boot_hold_used = sd.boot_hold_used;
-        sd = Savedata{1u, p, mode, false, {}, std::move(sd.store), 0, 0, prev_boot_hold_used};
+        sd = Savedata{1u, p, mode, false, {}, std::move(sd.store), 0, 0, prev_boot_hold_used, 0u, false};
         if (mode == kAutoLoad && !sd.boot_hold_used && savedata_boot_hold_frames_ > 0) {
             sd.hold_frames = savedata_boot_hold_frames_;
             sd.hold_tick = 0;
@@ -591,7 +593,15 @@ void Kernel::install_savedata() {
             std::cerr << "[savedata] unsupported mode " << mode << "\n";
             break;
         }
-        m.store32(p + kResult, result);
+        if (sd.hold_frames > 0) {
+            // Keep base.result = 0 while Visible so games do not bail out early on kLoadNoData
+            // before the boot hold completes (matches real PSP async completion).
+            m.store32(p + kResult, 0u);
+            sd.pending_result = result;
+            sd.has_pending_result = true;
+        } else {
+            m.store32(p + kResult, result);
+        }
         if (savedata_observer_) {
             const std::uint32_t buf = m.load32(p + kDataBuf);
             const std::uint32_t sz = m.load32(p + kDataBufSize);
@@ -601,14 +611,17 @@ void Kernel::install_savedata() {
         if (changed && result == 0u) saves_changed();
         return 0u;
     });
-    add(0x8874DBE0u, "sceUtilitySavedataGetStatus", [&sd](Ctx &) {
+    add(0x8874DBE0u, "sceUtilitySavedataGetStatus", [&sd, this](Ctx &) {
         const std::uint32_t status = sd.status;
         if (sd.status == 1u) {
             sd.status = 2u;
         } else if (sd.status == 2u && sd.hold_frames > 0) {
-            --sd.hold_frames;
-            ++sd.hold_tick;
+            // Held until Kernel::tick_savedata_hold() drains hold_frames at 1:1 vblank cadence.
         } else if (sd.status == 2u && !sd.waiting) {
+            if (sd.has_pending_result && sd.params != 0u) {
+                rt_.memory().store32(sd.params + kResult, sd.pending_result);
+                sd.has_pending_result = false;
+            }
             sd.status = 3u;
         } else if (sd.status == 4u) {
             sd.status = 0u;
@@ -625,11 +638,20 @@ void Kernel::install_savedata() {
 bool Kernel::is_savedata_banner_active(int &tick_out) const noexcept {
     if (!savedata_) return false;
     const auto *sd = static_cast<const Savedata *>(savedata_.get());
-    if (sd->status == 2u && sd->hold_frames > 0) {
+    if ((sd->status == 1u || sd->status == 2u) && sd->hold_frames > 0) {
         tick_out = sd->hold_tick;
         return true;
     }
     return false;
+}
+
+void Kernel::tick_savedata_hold() noexcept {
+    if (!savedata_) return;
+    auto *sd = static_cast<Savedata *>(savedata_.get());
+    if (sd->status == 2u && sd->hold_frames > 0) {
+        --sd->hold_frames;
+        ++sd->hold_tick;
+    }
 }
 
 void Kernel::savedata_choose(int index) {
