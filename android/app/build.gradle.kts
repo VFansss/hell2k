@@ -39,6 +39,9 @@ android {
                     cmakeArgs += "-DFETCHCONTENT_SOURCE_DIR_SDL3=${localSdl3.invariantSeparatorsPath}"
                 }
                 arguments += cmakeArgs
+                // Always optimize native MIPS interpreter & GE even in debug APKs (-O0 is ~30x slower).
+                cFlags += listOf("-O3", "-DNDEBUG")
+                cppFlags += listOf("-O3", "-DNDEBUG")
                 targets += "hell2k_sdl3"
             }
         }

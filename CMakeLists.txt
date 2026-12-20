@@ -74,7 +74,7 @@ set(HELL2K_HOST_SOURCES
     src/host/no_modules.cpp
     src/host/no_dynamic_code.cpp
 )
-if(EMSCRIPTEN)
+if(EMSCRIPTEN OR ANDROID)
     list(APPEND HELL2K_HOST_SOURCES src/host/ge_gl.cpp)
 else()
     list(APPEND HELL2K_HOST_SOURCES src/host/ge_gl_stub.cpp)
@@ -95,6 +95,10 @@ if(EMSCRIPTEN)
 else()
     find_package(Threads REQUIRED)
     target_link_libraries(hell2k_host PUBLIC Threads::Threads)
+    if(ANDROID)
+        target_compile_definitions(hell2k_host PUBLIC HELL2K_HAS_GLES=1)
+        target_link_libraries(hell2k_host PUBLIC GLESv3 log)
+    endif()
 endif()
 
 # Helper to define either a Zero-Build Pure Interpreter or AOT Static Recomp executable.

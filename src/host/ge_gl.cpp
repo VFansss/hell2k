@@ -1589,6 +1589,18 @@ void GeGl::present(std::uint32_t fb_address, std::uint32_t stride, std::uint32_t
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     if (texture == 0u) return;
+    // Preserve PSP 480:272 aspect ratio (letterbox/pillarbox) on arbitrary screen sizes.
+    int vp_x = 0, vp_y = 0, vp_w = out_width, vp_h = out_height;
+    if (out_width > 0 && out_height > 0) {
+        if (static_cast<std::int64_t>(out_width) * height > static_cast<std::int64_t>(out_height) * width) {
+            vp_w = static_cast<int>((static_cast<std::int64_t>(out_height) * width) / height);
+            vp_x = (out_width - vp_w) / 2;
+        } else if (static_cast<std::int64_t>(out_width) * height < static_cast<std::int64_t>(out_height) * width) {
+            vp_h = static_cast<int>((static_cast<std::int64_t>(out_width) * height) / width);
+            vp_y = (out_height - vp_h) / 2;
+        }
+    }
+    glViewport(vp_x, vp_y, vp_w, vp_h);
     glUseProgram(present_program_);
     glBindVertexArray(present_vao_);
     glActiveTexture(GL_TEXTURE0);

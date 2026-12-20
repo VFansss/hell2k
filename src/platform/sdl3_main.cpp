@@ -1,6 +1,7 @@
 // Cross-platform SDL3 native frontend for hell2k (Windows, macOS, Linux, Android).
 // Shares the exact same psprecomp::Runtime, pspweb::Kernel, and HLE host as WebAssembly.
 
+#include "ge_gl.hpp"
 #include "kernel.hpp"
 #include "psprecomp/common.hpp"
 #include "psprecomp/elf32.hpp"
@@ -160,17 +161,44 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    SDL_Window *window = SDL_CreateWindow("hell2k — WTF: Work Time Fun", kPspWidth * 2, kPspHeight * 2, SDL_WINDOW_RESIZABLE);
-    SDL_Renderer *renderer = window ? SDL_CreateRenderer(window, nullptr) : nullptr;
-    SDL_Texture *texture = renderer
-        ? SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, kPspWidth, kPspHeight)
-        : nullptr;
-    if (!window || !renderer || !texture) {
-        std::cerr << "[hell2k-sdl3] Video init failed: " << SDL_GetError() << "\n";
-        SDL_Quit();
-        return 1;
+    SDL_Window *window = nullptr;
+    SDL_GLContext gl_ctx = nullptr;
+    SDL_Renderer *renderer = nullptr;
+    SDL_Texture *texture = nullptr;
+    bool use_gles = false;
+
+#ifdef HELL2K_HAS_GLES
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    window = SDL_CreateWindow("hell2k — WTF: Work Time Fun", kPspWidth * 2, kPspHeight * 2,
+                              SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+    if (window) {
+        gl_ctx = SDL_GL_CreateContext(window);
+        if (gl_ctx) {
+            SDL_GL_SetSwapInterval(1);
+            use_gles = true;
+        } else {
+            SDL_DestroyWindow(window);
+            window = nullptr;
+        }
     }
-    SDL_SetRenderLogicalPresentation(renderer, kPspWidth, kPspHeight, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+#endif
+
+    if (!use_gles) {
+        window = SDL_CreateWindow("hell2k — WTF: Work Time Fun", kPspWidth * 2, kPspHeight * 2, SDL_WINDOW_RESIZABLE);
+        renderer = window ? SDL_CreateRenderer(window, nullptr) : nullptr;
+        texture = renderer
+            ? SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, kPspWidth, kPspHeight)
+            : nullptr;
+        if (!window || !renderer || !texture) {
+            std::cerr << "[hell2k-sdl3] Video init failed: " << SDL_GetError() << "\n";
+            SDL_Quit();
+            return 1;
+        }
+        SDL_SetRenderLogicalPresentation(renderer, kPspWidth, kPspHeight, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    }
 
     const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 44100};
     g_audio_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
@@ -213,6 +241,17 @@ int main(int argc, char **argv) {
         psprecomp::set_runtime_missing_code_handler(&psprecomp::interpret);
 
         pspweb::Kernel kernel(rt);
+        std::unique_ptr<pspweb::GeGl> ge_gl;
+        if (use_gles) {
+            ge_gl = std::make_unique<pspweb::GeGl>(rt.memory());
+            if (ge_gl->init()) {
+                ge_gl->set_render_scale(std::min(2, ge_gl->max_render_scale()));
+                kernel.ge().set_gl(ge_gl.get());
+            } else {
+                ge_gl.reset();
+                use_gles = false;
+            }
+        }
         kernel.reserve(image_start, image_end - image_start, "module:" + mod->name);
         kernel.set_roots(disc_root, memstick_root);
         kernel.add_main_module(*mod, image_start, image_end - image_start);
@@ -237,11 +276,20 @@ int main(int argc, char **argv) {
                 std::cerr << "[hell2k-sdl3] guest halted: " << kernel.halt_reason() << "\n";
                 break;
             }
-            kernel.read_framebuffer(rgba.data());
-            SDL_UpdateTexture(texture, nullptr, rgba.data(), kPspWidth * 4);
-            SDL_RenderClear(renderer);
-            SDL_RenderTexture(renderer, texture, nullptr, nullptr);
-            SDL_RenderPresent(renderer);
+            if (use_gles && ge_gl) {
+                ge_gl->next_frame();
+                int draw_w = kPspWidth * 2, draw_h = kPspHeight * 2;
+                SDL_GetWindowSizeInPixels(window, &draw_w, &draw_h);
+                const auto &d = kernel.display();
+                ge_gl->present(d.framebuffer, d.stride, d.format, 0u, draw_w, draw_h);
+                SDL_GL_SwapWindow(window);
+            } else if (renderer && texture) {
+                kernel.read_framebuffer(rgba.data());
+                SDL_UpdateTexture(texture, nullptr, rgba.data(), kPspWidth * 4);
+                SDL_RenderClear(renderer);
+                SDL_RenderTexture(renderer, texture, nullptr, nullptr);
+                SDL_RenderPresent(renderer);
+            }
 
             ++frames_done;
             if (max_frames > 0 && frames_done >= max_frames) {
@@ -264,9 +312,10 @@ int main(int argc, char **argv) {
 
     if (pad) SDL_CloseGamepad(pad);
     if (g_audio_stream) SDL_DestroyAudioStream(g_audio_stream);
-    SDL_DestroyTexture(texture);
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
+    if (texture) SDL_DestroyTexture(texture);
+    if (renderer) SDL_DestroyRenderer(renderer);
+    if (gl_ctx) SDL_GL_DestroyContext(gl_ctx);
+    if (window) SDL_DestroyWindow(window);
     SDL_Quit();
     return 0;
 }
