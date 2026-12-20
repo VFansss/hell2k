@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="432" viewBox="0 0 1200 432" role="img" aria-labelledby="title description">
+  <title id="title">hell2k</title>
+  <desc id="description">An original payroll check for the Work Time Fun preservation project above an amber LED display reading hell2k.</desc>
+  <defs>
+    <pattern id="paper" width="48" height="24" patternUnits="userSpaceOnUse">
+      <path d="M-24 12Q-12 0 0 12T24 12 48 12 72 12M-24 18Q-12 6 0 18T24 18 48 18 72 18" fill="none" stroke="#367e76" stroke-opacity=".14"/>
+    </pattern>
+    <pattern id="led-off" width="6" height="6" patternUnits="userSpaceOnUse">
+      <rect x="1" y="1" width="3.5" height="3.5" rx=".8" fill="#573e1b"/>
+    </pattern>
+    <pattern id="led-on" width="6" height="6" patternUnits="userSpaceOnUse">
+      <rect x="1" y="1" width="4" height="4" rx=".8" fill="#ffc15a"/>
+    </pattern>
+    <linearGradient id="stock" x2="0" y2="1">
+      <stop stop-color="#fffaf0"/>
+      <stop offset="1" stop-color="#e6efe4"/>
+    </linearGradient>
+    <clipPath id="wordmark">
+      <path transform="translate(477 342) scale(6)" d="
+        M0 0h1v3h3v1h1v4H4V4H1v4H0z
+        M8 2h3v1h1v3H8v1h4v1H8V7H7V3h1zm0 1v2h3V3z
+        M15 0h2v7h2v1h-5V7h2V1h-1z
+        M22 0h2v7h2v1h-5V7h2V1h-1z
+        M29 1h3v1h1v3h-1v1h-3v1h4v1h-5V5h1V4h3V2h-3v1h-1V2h1z
+        M35 0h1v5h1V4h1V3h1V2h1v2h-1v1h-1v1h1v1h1v1h-2V7h-1V6h-1v2h-1z"/>
+    </clipPath>
+  </defs>
+
+  <rect width="1200" height="432" rx="22" fill="#132827"/>
+  <rect x="12" y="12" width="1176" height="408" rx="15" fill="#21625c" stroke="#4d9387"/>
+  <rect x="24" y="24" width="1152" height="288" rx="8" fill="url(#stock)"/>
+  <rect x="24" y="24" width="1152" height="288" rx="8" fill="url(#paper)"/>
+  <rect x="36" y="36" width="1128" height="264" rx="3" fill="none" stroke="#408478"/>
+
+  <g fill="#173a37" font-family="Consolas, 'Courier New', monospace">
+    <g transform="translate(59 53)">
+      <rect width="52" height="52" rx="7" fill="#21625c"/>
+      <path d="M12 16h28v21H12zm7 0v-4h14v4M12 25h28m-17 0v5h6v-5" fill="none" stroke="#fffaf0" stroke-width="2.5" stroke-linejoin="round"/>
+    </g>
+    <text x="129" y="75" font-size="24" font-weight="bold" letter-spacing="2">ODD JOBS PAYROLL</text>
+    <text x="129" y="99" font-size="14" letter-spacing="2">GAME PRESERVATION OFFICE</text>
+    <text x="1140" y="70" text-anchor="end" font-size="13" letter-spacing="2">VOUCHER NO.</text>
+    <text x="1140" y="99" text-anchor="end" font-size="24" font-weight="bold">10172</text>
+
+    <path d="M60 131H1140M60 225H1140M60 272H1140" stroke="#4f8d82" fill="none"/>
+    <text x="60" y="156" font-size="14" letter-spacing="2">PAY TO THE ORDER OF</text>
+    <text x="60" y="207" font-family="Georgia, serif" font-size="49" font-weight="bold">WTF: Work Time Fun</text>
+    <text x="1140" y="202" text-anchor="end" font-size="39" font-weight="bold">$0.00</text>
+
+    <text x="60" y="255" font-size="14" letter-spacing="2">MEMO</text>
+    <text x="127" y="255" font-size="18" font-weight="bold">Bring your own PSP disc image</text>
+    <text x="1140" y="255" text-anchor="end" font-size="16" font-weight="bold">USA / v1.01</text>
+    <text x="60" y="291" font-size="12" letter-spacing="3">PSP / WEBASSEMBLY / NATIVE</text>
+  </g>
+
+  <rect x="24" y="325" width="1152" height="83" rx="8" fill="#191710" stroke="#8a754f"/>
+  <rect x="42" y="339" width="1116" height="54" rx="2" fill="url(#led-off)" opacity=".55"/>
+  <rect x="477" y="342" width="246" height="48" fill="url(#led-on)" clip-path="url(#wordmark)"/>
+</svg>

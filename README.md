@@ -1,33 +1,54 @@
-# `hell2k` — Cross-Platform Port & Static Recompiler for *WTF: Work Time Fun* (PSP)
+<p align="center">
+  <img src="media/banner.svg" alt="hell2k — an Odd Jobs Payroll check for WTF: Work Time Fun" width="100%" />
+</p>
 
-Open-source (**AGPL-3.0-only**) cross-platform port and static recompiler for **WTF: Work Time Fun** (`ULUS-10172`, v1.01, internal codename `hell2k` / *Baito Hell 2000*).
+<h1 align="center">hell2k</h1>
 
-> **Bring Your Own Legal ISO.** This repository contains **zero** copyrighted game code, disc assets, decryption keys, or generated C++ output. All game-derived files stay strictly local in gitignored `work/` and `build/` folders and are enforced by `py build.py publish-check` in CI.
+<p align="center">
+  <a href="https://vfansss.github.io/hell2k/"><img src="https://img.shields.io/badge/%E2%96%B6%20Play-in%20your%20browser-21625C?style=for-the-badge" alt="Play in your browser" /></a>
+  <a href="BUILDING.md"><img src="https://img.shields.io/badge/Build-from%20source-FFC15A?style=for-the-badge" alt="Build from source" /></a>
+</p>
 
-## Dual Runtime Modes (One Codebase)
+<p align="center">
+  <a href="https://github.com/VFansss/hell2k/actions/workflows/ci.yml"><img src="https://github.com/VFansss/hell2k/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/VFansss/hell2k/actions/workflows/deploy-web.yml"><img src="https://github.com/VFansss/hell2k/actions/workflows/deploy-web.yml/badge.svg" alt="Web deployment" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-21625C" alt="AGPL-3.0-only" /></a>
+  <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&amp;logoColor=white" alt="C++20" />
+  <img src="https://img.shields.io/badge/WebAssembly-WebGL%202-654FF0?logo=webassembly&amp;logoColor=white" alt="WebAssembly and WebGL 2" />
+</p>
 
-1. **Zero-Build Web Mode (`web-zero`):** A **~1.17 MB** WebAssembly + WebGL2 runtime containing **0 bytes of game code**. Drop your legal `WTF: Work Time Fun (USA).iso` into the browser (cached locally in OPFS, read on-demand via `File.slice()`) and play immediately.
-2. **Static Recomp AOT Mode (`web-aot` / native):** Compiles your legal `BOOT.BIN` ahead-of-time into C++20 for maximum CPU performance, with automatic interpreter fallback for dynamic overlays (`0x09F19200`) and unseeded internal jump entries.
+**hell2k** is an independent, open-source preservation project for the PSP game **WTF: Work Time Fun**. It aims to keep the original collection of odd jobs and minigames playable on modern systems, using a portable runtime and a static recompilation toolchain. The supported disc target is the **North American release (ULUS-10172, v1.01)**.
 
-## Quickstart (Zero WSL2 — Native Windows, macOS, Linux)
+> [!IMPORTANT]
+> Bring your own legally obtained ISO of the supported release. The repository and public web build ship the runtime and tools only. Game binaries, assets, and generated C++ stay in local, gitignored directories.
 
-```bash
-py build.py             # Interactive console menu (open-oca style)
-py build.py setup       # Clone PSPRecomp, apply patches, build native tools + Vite
-py build.py extract     # Extract your legal ISO into gitignored work/disc/
-py build.py build web-zero -j4   # Build 0-byte game-data GitHub Pages bundle
-py build.py dev --mode zero --lan # Serve over HTTPS on LAN / Tailscale
-py build.py test        # Run publish-check + Python + C++ regression tests
+## Play in your browser
+
+The [GitHub Pages player](https://vfansss.github.io/hell2k/) requires a successful [web deployment](https://github.com/VFansss/hell2k/actions/workflows/deploy-web.yml). If the page is unavailable, you can run the web build locally using the commands below.
+
+1. Open the player in a browser with WebAssembly and WebGL 2 support.
+2. Select or drop your *WTF: Work Time Fun* ISO into the player.
+3. The runtime reads the disc image on demand. The ISO stays on your device, and the player can cache it in browser storage for later visits.
+
+## Runtime modes
+
+| Mode | How it works |
+| --- | --- |
+| **Web player** (`web-zero`) | The published WebAssembly runtime interprets the original PSP code directly from the ISO you supply. |
+| **Static recompilation** (native / `web-aot`) | A local build translates the main PSP executable into C++20 ahead of time. Dynamically loaded minigame code and other paths outside the recompilation fall back to the interpreter. |
+
+## Build from source
+
+The build tools run natively on Windows, macOS, and Linux. You will need Python 3.11+, Git, CMake, Ninja, and a C++20 compiler. The local web workflow also uses Emscripten and Node.js. On macOS and Linux, use `python3` in place of `py`.
+
+```text
+py build.py setup
+py build.py build web-zero -j4
+py build.py dev --mode zero
 ```
 
-See [BUILDING.md](BUILDING.md) for full cross-platform build details and [docs/LEARNINGS.md](docs/LEARNINGS.md) for verified technical facts, addresses, and decisions.
+See [BUILDING.md](BUILDING.md) for native builds, local ISO extraction, and recompilation. Run `py build.py test` to check repository hygiene and run the Python and C++ tests. Technical findings and runtime decisions are recorded in [docs/LEARNINGS.md](docs/LEARNINGS.md).
 
-## Credits & Upstream Projects
+## Credits and licensing
 
-See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for full license texts and attributions:
-- [`jessicanataliagta/PSPRecomp`](https://github.com/jessicanataliagta/PSPRecomp) (MIT) — Core Allegrex MIPS recompiler, ELF loader, and runtime
-- [`snuri00/psp-web-recomp`](https://github.com/snuri00/psp-web-recomp) (MIT + `at3_standalone` LGPL-2.1+) — WebGL2/GLES3 GE renderer, HLE host, and patches `0001..0010`
-- [`TeamGDB/Yakumo`](https://github.com/TeamGDB/Yakumo) (MIT / GPL-3.0 `adhoc/`) — SDL3, Android, ISO, and PSMF/AVC media reference
-- [`SaintlySinnerA1/PSPRecomp-Research`](https://github.com/SaintlySinnerA1/PSPRecomp-Research) (MIT) — PSP NID tables and HLE research
-- [`sp00nznet/wtf-psp-recomp`](https://github.com/sp00nznet/wtf-psp-recomp) (MIT clean-room) — *Work Time Fun* disc notes and microgame research
-- **FFmpeg**, **PPSSPP**, **SDL3**, **Emscripten**
+hell2k is licensed under [AGPL-3.0-only](LICENSE). Its toolchain and runtime build on work from [PSPRecomp](https://github.com/jessicanataliagta/PSPRecomp) and [psp-web-recomp](https://github.com/snuri00/psp-web-recomp), with research and reference work from [Yakumo](https://github.com/TeamGDB/Yakumo), [PSPRecomp-Research](https://github.com/SaintlySinnerA1/PSPRecomp-Research), and [wtf-psp-recomp](https://github.com/sp00nznet/wtf-psp-recomp). See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for component licenses and attributions.
