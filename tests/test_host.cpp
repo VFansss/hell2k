@@ -363,6 +363,36 @@ void test_ge_vram_tail_texture_not_dropped() {
     CHECK(m.load32(fb_addr) == 0xFFFF0000u, "VRAM-tail 512x512 texture renders blue instead of dropping to white");
 }
 
+void test_aot_not_lowered_fallback_to_interpreter() {
+    psprecomp::Runtime rt;
+    auto &m = rt.memory();
+    auto &ctx = rt.cpu();
+
+    const float a[3] = {2.0f, 3.0f, 5.0f};
+    const float b[3] = {7.0f, 11.0f, 13.0f};
+    ctx.eat_vfpu_prefixes();
+    ctx.write_vfpu_vector(a, 0x03u, 3u);
+    ctx.write_vfpu_vector(b, 0x06u, 3u);
+
+    // Put vcrs.t + jr $ra + nop at 0x0894DD4C (exact Baseball Superstar site)
+    constexpr std::uint32_t pc = 0x0894DD4Cu;
+    m.store32(pc + 0u, 0x6686830Cu); // vcrs.t
+    m.store32(pc + 4u, 0x03E00008u); // jr $ra
+    m.store32(pc + 8u, 0x00000000u); // nop
+
+    ctx.gpr[31] = 0x08950000u;
+    ctx.pc = 0x0894DD00u;
+    psprecomp::set_runtime_missing_code_handler(&psprecomp::interpret);
+
+    // Simulate AOT calling rt.unsupported(pc, insn, "vfpu1 not lowered yet")
+    rt.unsupported(pc, 0x6686830Cu, "vfpu1 not lowered yet");
+    CHECK(!rt.stopped(), "AOT not-lowered instruction falls back cleanly without stopping");
+    float out[3]{};
+    ctx.read_vfpu_vector(out, 0x0Cu, 3u);
+    CHECK(out[0] == 39.0f && out[1] == 35.0f && out[2] == 22.0f,
+          "AOT not-lowered fallback executes vcrs.t and returns cleanly");
+}
+
 } // namespace
 
 int main() {
@@ -375,6 +405,7 @@ int main() {
     test_wtf_hooks();
     test_ge_texflush_invalidates_ram_texture();
     test_ge_vram_tail_texture_not_dropped();
+    test_aot_not_lowered_fallback_to_interpreter();
 
     std::cout << "hell2k_tests: " << g_passed << " passed, " << g_failed << " failed\n";
     return g_failed == 0 ? 0 : 1;

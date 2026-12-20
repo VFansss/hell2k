@@ -1,4 +1,4 @@
-From 7d06e3b50b1360846d505188505665503dcc0ec6 Mon Sep 17 00:00:00 2001
+From ffe54f7ea6c8018c87e4518a354c11e453f85e0a Mon Sep 17 00:00:00 2001
 From: hell2k <dev@localhost>
 Date: Sat, 19 Dec 2026 23:41:38 +0100
 Subject: [PATCH] interpreter, runtime: add vcrs.t/vdet.p, decode cache, and
@@ -6,8 +6,8 @@ Subject: [PATCH] interpreter, runtime: add vcrs.t/vdet.p, decode cache, and
 
 ---
  src/interpreter.cpp | 43 +++++++++++++++++++++++++++++++++++++++++--
- src/runtime.cpp     |  4 ++++
- 2 files changed, 45 insertions(+), 2 deletions(-)
+ src/runtime.cpp     |  9 +++++++++
+ 2 files changed, 50 insertions(+), 2 deletions(-)
 
 diff --git a/src/interpreter.cpp b/src/interpreter.cpp
 index efc08c2..8ac944d 100644
@@ -90,14 +90,19 @@ index efc08c2..8ac944d 100644
              rt.unsupported(pc + 4u, slot.word, "control flow in delay slot");
              return;
 diff --git a/src/runtime.cpp b/src/runtime.cpp
-index 99778b3..bb60277 100644
+index 99778b3..d784f7c 100644
 --- a/src/runtime.cpp
 +++ b/src/runtime.cpp
-@@ -1125,6 +1125,10 @@ bool Runtime::stopped() const noexcept { return stopped_; }
+@@ -1125,6 +1125,15 @@ bool Runtime::stopped() const noexcept { return stopped_; }
  const std::string &Runtime::stop_reason() const noexcept { return stop_reason_; }
  
  void Runtime::unsupported(std::uint32_t pc, std::uint32_t instruction, const std::string &reason) {
-+    if (instruction == 0u && reason == "invalid internal function entry" && g_missing_code_handler != nullptr) {
++    if (g_missing_code_handler != nullptr &&
++        ((instruction == 0u && reason == "invalid internal function entry") ||
++         reason.find("not lowered yet") != std::string::npos)) {
++        if (pc != 0u) {
++            cpu_.pc = pc;
++        }
 +        g_missing_code_handler(*this, cpu_);
 +        return;
 +    }
