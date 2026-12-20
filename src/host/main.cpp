@@ -4,6 +4,7 @@
 
 #include "ge_gl.hpp"
 #include "kernel.hpp"
+#include "wtf_hooks.hpp"
 
 #include "psprecomp/common.hpp"
 #include "psprecomp/elf32.hpp"
@@ -58,6 +59,7 @@ struct Session {
     bool use_gl{};                         // the GL renderer is wanted (it may still be starting)
     std::atomic<bool> gl_ready{false};     // set on the GE thread once the renderer is up
     bool running{};
+    hell2k::WtfHooks wtf_hooks;
 };
 
 Session g_session;
@@ -164,6 +166,9 @@ bool step(double budget_ms) {
     auto &s = g_session;
     if (!s.running) return false;
     s.running = s.kernel->frame(budget_ms);
+    if (s.running && s.runtime) {
+        (void)s.wtf_hooks.step_system_menu_shortcut(s.runtime->memory());
+    }
     if (s.use_gl) {
         s.kernel->ge_worker().post([] {
             if (auto *gl = g_session.gl.get()) gl->next_frame();

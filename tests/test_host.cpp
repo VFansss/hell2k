@@ -288,6 +288,16 @@ void test_wtf_hooks() {
     CHECK(m.load32(save_buf + 0x10u) == 999999u, "debug mode writes max money to SaveData buffer");
     CHECK(m.load32(save_buf + 0x20u) == 0xFFFFFFFFu && m.load32(save_buf + 0x30u) == 0xFFFFFFFFu,
           "debug mode unlocks all jobs and tools bitmasks");
+
+    // Single-slot System menu shortcut: entering System submenu jumps straight to Change Profile (result = 7).
+    m.store8(hell2k::kStartMenuAddress + 52u, 1u);
+    m.store8(hell2k::kStartMenuAddress + 64u, 1u);
+    m.store32(hell2k::kStartMenuAddress + 0u, 0u);
+    m.store32(hell2k::kStartMenuAddress + 4u, 0u);
+    CHECK(hooks.step_system_menu_shortcut(m), "system menu shortcut triggers when entering System submenu");
+    CHECK(m.load32(hell2k::kStartMenuAddress + 0u) == 7u && m.load32(hell2k::kStartMenuAddress + 4u) == 7u,
+          "system menu shortcut sets result = 7 (Change Profile)");
+    CHECK(m.load8(hell2k::kStartMenuAddress + 64u) == 0u, "system menu shortcut clears submenu flag");
 }
 
 void test_ge_texflush_invalidates_ram_texture() {

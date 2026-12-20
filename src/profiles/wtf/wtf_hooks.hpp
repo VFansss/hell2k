@@ -14,11 +14,14 @@
 namespace hell2k {
 
 inline constexpr std::uint32_t kOverlayBaseAddress = 0x09F19200u;
+// Static StartMenu instance inside ULUS-10172 v1.01 GameSingleton (0x09DF6760 + 0x000D17F4).
+inline constexpr std::uint32_t kStartMenuAddress = 0x09EC7F54u;
 
 struct WtfConfig {
     bool skip_intro = true;
     bool debug_mode = false;
     bool show_fps = true;
+    bool simplify_system_menu = true;
     int render_scale = 1;
 };
 
@@ -57,6 +60,10 @@ public:
 
     // Called cleanly by generic host savedata HLE whenever ULUS10172 loads/saves.
     void on_savedata_access(psprecomp::GuestMemory &mem, std::uint32_t addr, std::uint32_t size, bool is_load) noexcept;
+
+    // Single-slot UX: when the user selects "System" in the HOME Start menu,
+    // skip the Save / Erase Data / Auto Save submenu and jump straight to Change Profile (result = 7).
+    bool step_system_menu_shortcut(psprecomp::GuestMemory &mem) noexcept;
 
     // Applies debug money & unlock-all patches to the tracked SaveData buffer when debug_mode is on.
     bool apply_debug_patches(psprecomp::GuestMemory &mem) noexcept;

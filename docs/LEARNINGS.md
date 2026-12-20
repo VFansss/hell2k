@@ -148,6 +148,17 @@ Measured natively on Windows with **Emscripten 7.0.1 + Ninja** and **Microsoft E
   - **VRAM-tail texture drop (white backgrounds like Counting People):** `Ge::bind_texture()` called `memory_.raw_pointer(address, texture_bytes(fmt, buf_w, 512))` for POW2 512×512 backgrounds (272 visible rows) placed near the end of 2 MiB VRAM, returning `nullptr` and causing `build_gl_state()` to set `st.texture = false` (white untextured quad). Fixed by clamping `avail_bytes` to the end of VRAM/RAM instead of dropping the texture (`test_ge_vram_tail_texture_not_dropped`).
   - **AOT `"not lowered yet"` fallback (`patches/0011`):** In AOT mode (`hell2k_sdl3_gen`), `psp_recomp` emits `rt.unsupported(0x0894DD4Cu, 0x6686830Cu, "vfpu1 not lowered yet")` for `vcrs.t` in Baseball Superstar (and similar sites). `Runtime::unsupported()` now routes any `"not lowered yet"` site to `g_missing_code_handler` (setting `cpu_.pc = pc` first) so AOT seamlessly falls back to the interpreter instead of halting (`test_aot_not_lowered_fallback_to_interpreter`).
 
+## 10. Confirmed HOME Start Menu Addresses & Single-Slot `System` Shortcut (2026-12-20)
+
+- **GameSingleton (ULUS-10172 v1.01):** static address `0x09DF6760` (returned by `0x08921994`).
+- **StartMenu (`m99_md010_1_start.bpk`):** static sub-object at `0x09DF6760 + 0x000D17F4 = 0x09EC7F54` (returned by `0x08921CA8`, updated every frame by `0x089C56D8`).
+  - `+0` (`u32`): `result` (`0`=active, `1`..`4`=Job/Tool/Trinket/Title List, `5`=Save, `6`=Erase Data, `7`=Change Profile / `CEditProfile`, `8`=Cancel).
+  - `+4` (`u32`): `pending_result` (copied to `+0` once confirm SFX finishes).
+  - `+52` (`u8`): `is_open` (`1` while HOME Start Menu is visible).
+  - `+56` (`u32`): `model_ptr` (`*(model_ptr + 112)` is the active animation ID: `5` = `m99_mt010_006_start_save_in` when selecting `System`).
+  - `+64` (`u8`): `in_system_submenu`; `+65` (`u8`): `in_autosave_submenu`.
+- **Single-slot UX (`WtfHooks::step_system_menu_shortcut`):** Because `hell2k` uses automatic single-slot saves (with Debug Mode isolated in `ms0_debug/`), selecting `System` in the HOME Start Menu immediately sets `result = pending_result = 7` and clears `+64/+65`, jumping straight into `Enter Profile` (`CEditProfile`) without showing the `Save / Erase Data / Auto Save` submenu. Verified via headless screenshot (`work/shots/home_system_patched_1650.png`) and unit test (`test_wtf_hooks`).
+
 
 
 

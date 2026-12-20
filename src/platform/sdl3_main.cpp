@@ -361,6 +361,7 @@ int main(int argc, char **argv) {
                 std::cerr << "[hell2k-sdl3] guest halted: " << kernel.halt_reason() << "\n";
                 break;
             }
+            (void)wtf_hooks.step_system_menu_shortcut(rt.memory());
             if (wtf_cfg.debug_mode && (frames_done % 60) == 0) {
                 (void)wtf_hooks.apply_debug_patches(rt.memory());
             }
