@@ -290,8 +290,8 @@ void test_wtf_hooks() {
     CHECK(m.load32(save_buf + 0x20u) == 0xFFFFFFFFu && m.load32(save_buf + 0x30u) == 0xFFFFFFFFu,
           "debug mode unlocks all jobs and tools bitmasks");
 
-    // Custom System submenu: Row 0 (anim 6) cycles RES 1X..4X, Row 1 (anim 7) toggles SKIP: OFF/ON,
-    // Row 2 (anim 8) enters Change Profile, Row 3 (anim 9) is blocked.
+    // Custom System submenu: Row 0 (anim 6) cycles RES 1X..4X, Row 1 (anim 7) toggles SKIP INTRO: OFF/ON,
+    // Row 2 (anim 8) opens SAVE SYNC, Row 3 (anim 9) opens Change Profile (CEditProfile).
     constexpr std::uint32_t fake_model = 0x09003000u;
     m.store8(hell2k::kStartMenuAddress + 52u, 1u);
     m.store8(hell2k::kStartMenuAddress + 64u, 1u);
@@ -305,24 +305,30 @@ void test_wtf_hooks() {
           "Cross on RES row cycles render_scale 1..4");
     btns = 0u;
     (void)hooks.filter_system_menu_input(m, btns); // release Cross
-    m.store32(fake_model + 112u, 7u); // Row 1: SKIP: ON/OFF
+    m.store32(fake_model + 112u, 7u); // Row 1: SKIP INTRO: ON/OFF
     const bool skip_before = hooks.config().skip_intro;
     btns = 0x4000u;
-    CHECK(hooks.filter_system_menu_input(m, btns) && btns == 0u, "Cross consumed by SKIP row");
+    CHECK(hooks.filter_system_menu_input(m, btns) && btns == 0u, "Cross consumed by SKIP INTRO row");
     CHECK(hooks.consume_config_changed() && hooks.config().skip_intro == !skip_before,
-          "Cross on SKIP row toggles skip_intro");
-    m.store32(fake_model + 112u, 8u); // Row 2: Change Profile
-    btns = 0x4040u; // Cross + Down
-    CHECK(!hooks.filter_system_menu_input(m, btns) && btns == 0x4040u,
-          "allows Cross on Change Profile and navigating Down to SAVE SYNC Row 3");
+          "Cross on SKIP INTRO row toggles skip_intro");
     btns = 0u;
     (void)hooks.filter_system_menu_input(m, btns); // release Cross
-    m.store32(fake_model + 112u, 9u); // Row 3: SAVE SYNC
+    m.store32(fake_model + 112u, 8u); // Row 2: SAVE SYNC
+    btns = 0x4040u; // Cross + Down
+    CHECK(hooks.filter_system_menu_input(m, btns) && btns == 0x0040u,
+          "consumes Cross on SAVE SYNC Row 2 while keeping Down navigation to Row 3");
+    CHECK(hooks.consume_save_sync_requested(), "Cross on Row 2 triggers save sync request");
+    CHECK(!hooks.consume_save_sync_requested(), "save sync request is consumed once");
+    btns = 0u;
+    (void)hooks.filter_system_menu_input(m, btns); // release Cross
+    m.store32(fake_model + 112u, 9u); // Row 3: CHANGE PROFILE
     btns = 0x4000u;
     CHECK(hooks.filter_system_menu_input(m, btns) && btns == 0u,
-          "consumes Cross on SAVE SYNC Row 3 instead of opening PSP Auto Save");
-    CHECK(hooks.consume_save_sync_requested(), "Cross on Row 3 triggers save sync request");
-    CHECK(!hooks.consume_save_sync_requested(), "save sync request is consumed once");
+          "consumes Cross on CHANGE PROFILE Row 3 instead of opening PSP Auto Save");
+    CHECK(m.load32(hell2k::kStartMenuAddress + 0u) == 7u && m.load32(hell2k::kStartMenuAddress + 4u) == 7u &&
+              m.load8(hell2k::kStartMenuAddress + 64u) == 0u,
+          "Cross on Row 3 triggers native Change Profile (result 7)");
+    m.store8(hell2k::kStartMenuAddress + 64u, 1u);
     m.store32(hell2k::kStartMenuAddress + 4u, 5u);
     CHECK(hooks.step_system_menu_shortcut(m) && m.load32(hell2k::kStartMenuAddress + 4u) == 0u,
           "blocks Save result code from triggering");

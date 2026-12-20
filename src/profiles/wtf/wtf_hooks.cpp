@@ -186,6 +186,7 @@ std::array<std::uint8_t, 7> glyph5x7(char c) noexcept {
     case 'E': return {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F};
     case 'F': return {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10};
     case 'G': return {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F};
+    case 'H': return {0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11};
     case 'I': return {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E};
     case 'K': return {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11};
     case 'L': return {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F};
@@ -255,15 +256,17 @@ void clear_swizzled_4bpp_rect(std::uint8_t *pixels, int x0, int y0, int x1, int 
 }
 
 void stamp_system_menu_labels(std::uint8_t *pixels, const WtfConfig &cfg) noexcept {
-    clear_swizzled_4bpp_rect(pixels, 40, 0, 124, 8);   // Row 3 ("Auto Save") -> "SAVE SYNC"
     clear_swizzled_4bpp_rect(pixels, 59, 45, 97, 53);  // Row 0 ("Save") -> "RES nX"
     clear_swizzled_4bpp_rect(pixels, 0, 54, 90, 62);   // Row 1 ("Erase Data") -> "SKIP INTRO: ON/OFF"
+    clear_swizzled_4bpp_rect(pixels, 0, 63, 120, 72);  // Row 2 ("Change Profile") -> "SAVE SYNC"
+    clear_swizzled_4bpp_rect(pixels, 40, 0, 124, 8);   // Row 3 ("Auto Save") -> "CHANGE PROFILE"
 
     char res_buf[16];
     std::snprintf(res_buf, sizeof(res_buf), "RES %dX", std::clamp(cfg.render_scale, 1, 4));
     draw_text_swizzled_4bpp(pixels, 60, 45, res_buf, 15u);
     draw_text_swizzled_4bpp(pixels, 1, 54, cfg.skip_intro ? "SKIP INTRO: ON" : "SKIP INTRO: OFF", 15u);
-    draw_text_swizzled_4bpp(pixels, 42, 0, "SAVE SYNC", 15u);
+    draw_text_swizzled_4bpp(pixels, 1, 63, "SAVE SYNC", 15u);
+    draw_text_swizzled_4bpp(pixels, 42, 0, "CHANGE PROFILE", 15u);
 }
 
 // Finds all live copies of the 152x80 4bpp swizzled Start Menu texture (m99_tx010_001_start)
@@ -311,19 +314,27 @@ bool WtfHooks::filter_system_menu_input(psprecomp::GuestMemory &mem, std::uint32
     const std::uint32_t anim = mem.load32(model_ptr + 112u);
 
     if (anim == 9u) {
-        // Row 3 ("SAVE SYNC"): intercept Cross to open cross-platform Memory Card Sync menu
+        // Row 3 ("CHANGE PROFILE"): trigger native Change Profile (result 7 = CEditProfile)
         // without ever entering the PSP Auto Save submenu.
         sys_menu_pulse_ = 0;
         if ((newly_pressed & kPspCross) != 0u) {
-            save_sync_requested_ = true;
+            mem.store32(kStartMenuAddress + 4u, 7u);
+            mem.store32(kStartMenuAddress + 0u, 7u);
+            mem.store8(kStartMenuAddress + 64u, 0u);
+            mem.store8(kStartMenuAddress + 65u, 0u);
         }
         buttons &= ~kPspCross;
         return true;
     }
     sys_menu_pulse_ = 0;
     if (anim == 8u) {
-        // Row 2 ("Change Profile"): allow both Cross and navigating down to Row 3 ("SAVE SYNC").
-        return false;
+        // Row 2 ("SAVE SYNC"): intercept Cross to open cross-platform Memory Card Sync menu
+        // instead of launching Change Profile, while keeping Up/Down navigation intact.
+        if ((newly_pressed & kPspCross) != 0u) {
+            save_sync_requested_ = true;
+        }
+        buttons &= ~kPspCross;
+        return true;
     }
     if (anim == 6u || anim == 7u) {
         // Intercept Cross on Row 0 (RES) and Row 1 (SKIP) so Save / Erase Data never trigger.
