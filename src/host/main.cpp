@@ -553,6 +553,10 @@ int main(int argc, char **argv) {
                 if (frame >= s.frame && frame < s.frame + s.length) lx = s.x, ly = s.y;
             if (g_session.runtime) {
                 (void)g_session.wtf_hooks.filter_system_menu_input(g_session.runtime->memory(), buttons);
+                if (g_session.wtf_hooks.consume_config_changed()) {
+                    g_session.kernel->ge().invalidate_textures();
+                    if (g_session.gl) g_session.gl->invalidate_textures();
+                }
             }
             g_session.kernel->set_pad(buttons, static_cast<std::uint8_t>(lx), static_cast<std::uint8_t>(ly));
             if (!step(50.0)) break;

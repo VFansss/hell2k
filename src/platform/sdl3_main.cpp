@@ -538,6 +538,7 @@ int main(int argc, char **argv) {
             last_user_buttons = poll_input(kernel, pad, injected_buttons, wtf_hooks, rt.memory());
             if (wtf_hooks.consume_config_changed()) {
                 wtf_cfg = wtf_hooks.config();
+                kernel.ge().invalidate_textures();
                 if (use_gles && ge_gl) {
                     ge_gl->set_render_scale(std::clamp(wtf_cfg.render_scale, 1, ge_gl->max_render_scale()));
                     ge_gl->invalidate_textures();

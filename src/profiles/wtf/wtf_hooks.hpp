@@ -111,7 +111,7 @@ private:
     int sys_menu_pulse_{0};
     bool masked_start_tex_{false};
     bool config_changed_{false};
-    std::uint32_t start_tex_addr_{0u};
+    std::vector<std::uint32_t> start_tex_addrs_;
     std::uint32_t prev_sys_buttons_{0u};
     std::uint32_t prev_konami_buttons_{0u};
     std::size_t konami_pos_{0u};

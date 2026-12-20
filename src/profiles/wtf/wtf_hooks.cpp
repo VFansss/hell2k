@@ -221,12 +221,13 @@ void stamp_system_menu_labels(std::uint8_t *pixels, const WtfConfig &cfg) noexce
     draw_text_swizzled_4bpp(pixels, 1, 54, cfg.skip_intro ? "SKIP: ON" : "SKIP: OFF", 15u);
 }
 
-// Finds the live 152x80 4bpp swizzled Start Menu texture (m99_tx010_001_start) in VRAM or RAM
-// via its 64-byte FNV-1a fingerprint and stamps our custom System submenu labels.
-std::uint32_t find_and_stamp_start_menu_texture(psprecomp::GuestMemory &mem, const WtfConfig &cfg) noexcept {
+// Finds all live copies of the 152x80 4bpp swizzled Start Menu texture (m99_tx010_001_start)
+// in VRAM and RAM via its 64-byte FNV-1a fingerprint and stamps our custom System submenu labels.
+std::vector<std::uint32_t> find_and_stamp_start_menu_texture(psprecomp::GuestMemory &mem,
+                                                             const WtfConfig &cfg) noexcept {
     constexpr std::uint64_t kStartTexHeadHash = 0x85F180594DF5F514ull;
     constexpr std::uint32_t kPixSize = 80u * 80u;
-    std::uint32_t found_addr = 0u;
+    std::vector<std::uint32_t> found_addrs;
     auto scan_region = [&](std::uint32_t start, std::uint32_t size) {
         std::uint8_t *base = mem.raw_pointer(start, size);
         if (!base || size < kPixSize) return;
@@ -240,12 +241,12 @@ std::uint32_t find_and_stamp_start_menu_texture(psprecomp::GuestMemory &mem, con
             }
             if (h != kStartTexHeadHash) continue;
             stamp_system_menu_labels(base + off, cfg);
-            found_addr = start + off;
+            found_addrs.push_back(start + off);
         }
     };
     scan_region(0x04000000u, 0x00200000u);
     scan_region(0x08B00000u, 0x01400000u);
-    return found_addr;
+    return found_addrs;
 }
 
 bool WtfHooks::filter_system_menu_input(psprecomp::GuestMemory &mem, std::uint32_t &buttons) noexcept {
@@ -284,8 +285,8 @@ bool WtfHooks::filter_system_menu_input(psprecomp::GuestMemory &mem, std::uint32
             } else {
                 config_.skip_intro = !config_.skip_intro;
             }
-            if (start_tex_addr_ != 0u) {
-                if (std::uint8_t *pix = mem.raw_pointer(start_tex_addr_, 80u * 80u)) {
+            for (std::uint32_t addr : start_tex_addrs_) {
+                if (std::uint8_t *pix = mem.raw_pointer(addr, 80u * 80u)) {
                     stamp_system_menu_labels(pix, config_);
                 }
             }
@@ -301,8 +302,8 @@ bool WtfHooks::step_system_menu_shortcut(psprecomp::GuestMemory &mem) noexcept {
     if (!config_.simplify_system_menu) return false;
     if (!mem.contains(kStartMenuAddress, 72u)) return false;
     if (!masked_start_tex_ && mem.load32(kStartMenuAddress + 56u) != 0u) {
-        start_tex_addr_ = find_and_stamp_start_menu_texture(mem, config_);
-        masked_start_tex_ = (start_tex_addr_ != 0u);
+        start_tex_addrs_ = find_and_stamp_start_menu_texture(mem, config_);
+        masked_start_tex_ = !start_tex_addrs_.empty();
     }
     if (mem.load8(kStartMenuAddress + 52u) != 1u || mem.load8(kStartMenuAddress + 64u) != 1u) return false;
     // Safety guard: never allow Save (5), Erase Data (6), or Auto Save submenu (+65) to trigger.

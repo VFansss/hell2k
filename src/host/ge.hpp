@@ -59,6 +59,14 @@ public:
     void restore_context(const std::vector<std::uint32_t> &commands);
     // Routes primitives to the GL backend instead of the software rasterizer.
     void set_gl(GeGl *gl);
+    // Clears the decoded texture cache (used when host hooks patch live RAM/VRAM textures).
+    void invalidate_textures() {
+        textures_.clear();
+        texture_ = nullptr;
+        texture_cache_texels_ = 0u;
+        ++texture_epoch_;
+        state_dirty_ = true;
+    }
     // Marks guest VRAM bytes as rewritten so cached textures there revalidate.
     void touch_vram(std::uint32_t address, std::uint32_t bytes);
 
