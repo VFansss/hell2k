@@ -178,7 +178,7 @@ public class GameActivity extends SDLActivity {
     @Override
     protected String[] getArguments() {
         SharedPreferences prefs = getSharedPreferences(LauncherActivity.PREFS_NAME, MODE_PRIVATE);
-        boolean skipIntro = prefs.getBoolean(LauncherActivity.PREF_SKIP_INTRO, true);
+        boolean skipIntro = prefs.getBoolean(LauncherActivity.PREF_SKIP_INTRO, false);
         boolean debugMode = prefs.getBoolean(LauncherActivity.PREF_DEBUG_MODE, false);
         boolean hdScale = prefs.getBoolean(LauncherActivity.PREF_HD_SCALE, false);
         boolean fpsOn = prefs.getBoolean(LauncherActivity.PREF_SHOW_FPS, true);

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace hell2k {
 
@@ -18,7 +19,7 @@ inline constexpr std::uint32_t kOverlayBaseAddress = 0x09F19200u;
 inline constexpr std::uint32_t kStartMenuAddress = 0x09EC7F54u;
 
 struct WtfConfig {
-    bool skip_intro = true;
+    bool skip_intro = false;
     bool debug_mode = false;
     bool show_fps = true;
     bool simplify_system_menu = true;
@@ -62,11 +63,21 @@ public:
     // Called cleanly by generic host savedata HLE whenever ULUS10172 loads/saves.
     void on_savedata_access(psprecomp::GuestMemory &mem, std::uint32_t addr, std::uint32_t size, bool is_load) noexcept;
 
-    // Single-slot UX: inside the HOME "System" submenu, keep the path "System -> Change Profile"
-    // while locking out Save / Erase Data / Auto Save (auto-moves cursor to Change Profile and blocks
-    // moving onto or triggering the hidden single-slot options).
-    bool filter_system_menu_input(const psprecomp::GuestMemory &mem, std::uint32_t &buttons) noexcept;
+    // Single-slot UX + custom System submenu options:
+    //   Row 0 (anim 6): RES 1X..4X (cycles render scale live)
+    //   Row 1 (anim 7): SKIP: OFF / ON (toggles skip_intro live)
+    //   Row 2 (anim 8): Change Profile (native Enter Profile screen)
+    //   Row 3 (anim 9): hidden / locked
+    bool filter_system_menu_input(psprecomp::GuestMemory &mem, std::uint32_t &buttons) noexcept;
     bool step_system_menu_shortcut(psprecomp::GuestMemory &mem) noexcept;
+    bool consume_config_changed() noexcept {
+        const bool c = config_changed_;
+        config_changed_ = false;
+        return c;
+    }
+
+    // Renders a clean-room WTF-styled top bar ("READING SAVEDATA...") into an RGBA8888 buffer.
+    static void render_savedata_banner(int tick, std::vector<std::uint8_t> &rgba_out, int &w_out, int &h_out);
 
     // Secret Debug Mode triggers (active in main menu / HOME when no minigame overlay is loaded):
     // - Konami code on pad/keyboard: Up, Up, Down, Down, Left, Right, Left, Right, Circle, Cross
@@ -99,6 +110,9 @@ private:
     int intro_frame_counter_{0};
     int sys_menu_pulse_{0};
     bool masked_start_tex_{false};
+    bool config_changed_{false};
+    std::uint32_t start_tex_addr_{0u};
+    std::uint32_t prev_sys_buttons_{0u};
     std::uint32_t prev_konami_buttons_{0u};
     std::size_t konami_pos_{0u};
     std::size_t debug_word_pos_{0u};

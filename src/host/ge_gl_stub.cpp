@@ -18,6 +18,8 @@ void GeGl::forget_texture(const void *) {}
 void GeGl::before_transfer(const TransferRect &, const TransferRect &) {}
 void GeGl::after_transfer(const TransferRect &) {}
 void GeGl::present(std::uint32_t, std::uint32_t, std::uint32_t, GLuint, int, int) {}
+void GeGl::invalidate_textures() {}
+void GeGl::set_top_banner(const std::uint8_t *, int, int) {}
 int GeGl::set_render_scale(int) { return 1; }
 int GeGl::max_render_scale() const { return 1; }
 void GeGl::report_targets() const {}

@@ -2,6 +2,9 @@
 
 #include "wtf_hooks.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cstdio>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -145,65 +148,89 @@ void WtfHooks::on_savedata_access(psprecomp::GuestMemory &mem, std::uint32_t add
     }
 }
 
-bool WtfHooks::filter_system_menu_input(const psprecomp::GuestMemory &mem, std::uint32_t &buttons) noexcept {
-    if (!config_.simplify_system_menu) return false;
-    if (!mem.contains(kStartMenuAddress, 72u)) return false;
-    // StartMenu layout (ULUS-10172 v1.01):
-    //   +52 u8  is_open, +56 u32 model_ptr (+112 anim: 6=Save, 7=Erase, 8=Change Profile, 9=Auto Save),
-    //   +64 u8  in_system_submenu, +65 u8 in_autosave_submenu.
-    if (mem.load8(kStartMenuAddress + 52u) != 1u || mem.load8(kStartMenuAddress + 64u) != 1u) {
-        sys_menu_pulse_ = 0;
-        return false;
+// Clean-room 5x7 uppercase bitmap font (each row is a 5-bit mask, bit 4 = leftmost pixel).
+std::array<std::uint8_t, 7> glyph5x7(char c) noexcept {
+    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    switch (c) {
+    case 'A': return {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11};
+    case 'D': return {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E};
+    case 'E': return {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F};
+    case 'F': return {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10};
+    case 'G': return {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F};
+    case 'I': return {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E};
+    case 'K': return {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11};
+    case 'N': return {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11};
+    case 'O': return {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E};
+    case 'P': return {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10};
+    case 'R': return {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11};
+    case 'S': return {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E};
+    case 'T': return {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04};
+    case 'V': return {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04};
+    case 'X': return {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11};
+    case '1': return {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E};
+    case '2': return {0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F};
+    case '3': return {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E};
+    case '4': return {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02};
+    case ':': return {0x00, 0x04, 0x04, 0x00, 0x04, 0x04, 0x00};
+    case '.': return {0x00, 0x00, 0x00, 0x00, 0x00, 0x06, 0x06};
+    default:  return {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
     }
-    const std::uint32_t model_ptr = mem.load32(kStartMenuAddress + 56u);
-    if (model_ptr == 0u || !mem.contains(model_ptr + 112u, 4u)) return false;
-    const std::uint32_t anim = mem.load32(model_ptr + 112u);
-
-    // Block Up/Down so the user cannot move off Change Profile onto Save / Erase / Auto Save.
-    buttons &= ~(kPspUp | kPspDown);
-    if (anim == 6u || anim == 7u) {
-        // Auto-step cursor down onto Change Profile (anim 8); block Cross until landed.
-        buttons &= ~kPspCross;
-        if ((++sys_menu_pulse_ & 1) != 0) buttons |= kPspDown;
-        return true;
-    }
-    if (anim == 9u) {
-        buttons &= ~kPspCross;
-        if ((++sys_menu_pulse_ & 1) != 0) buttons |= kPspUp;
-        return true;
-    }
-    sys_menu_pulse_ = 0;
-    return anim == 8u;
 }
 
-// Erases a pixel rectangle (sets 4-bit CLUT nibble to 0 = transparent) inside a PSP-swizzled
-// 152x80 4bpp texture (stride = 80 bytes = 5 16x8 blocks per row).
-void clear_swizzled_4bpp_rect(std::uint8_t *pixels, int x0, int y0, int x1, int y1) noexcept {
+void set_swizzled_4bpp_pixel(std::uint8_t *pixels, int x, int y, std::uint8_t ci) noexcept {
+    if (x < 0 || x >= 152 || y < 0 || y >= 80) return;
     constexpr int kBlocksPerRow = 5; // stride 80 / 16
+    const int by = y / 8, ly = y % 8;
+    const int bx = (x / 2) / 16, lx = (x / 2) % 16;
+    std::uint8_t &byte = pixels[(by * kBlocksPerRow + bx) * 128 + ly * 16 + lx];
+    if ((x & 1) != 0) byte = static_cast<std::uint8_t>((byte & 0x0Fu) | ((ci & 0x0Fu) << 4u));
+    else byte = static_cast<std::uint8_t>((byte & 0xF0u) | (ci & 0x0Fu));
+}
+
+void draw_text_swizzled_4bpp(std::uint8_t *pixels, int x0, int y0, const char *text, std::uint8_t ci) noexcept {
+    int cx = x0;
+    for (const char *p = text; *p != '\0'; ++p) {
+        const auto g = glyph5x7(*p);
+        for (int row = 0; row < 7; ++row) {
+            for (int col = 0; col < 5; ++col) {
+                if ((g[static_cast<std::size_t>(row)] & (1u << (4 - col))) != 0u) {
+                    set_swizzled_4bpp_pixel(pixels, cx + col, y0 + row, ci);
+                }
+            }
+        }
+        cx += 6;
+    }
+}
+
+void clear_swizzled_4bpp_rect(std::uint8_t *pixels, int x0, int y0, int x1, int y1) noexcept {
     for (int y = y0; y < y1; ++y) {
-        const int by = y / 8;
-        const int ly = y % 8;
         for (int x = x0; x < x1; ++x) {
-            const int bx = (x / 2) / 16;
-            const int lx = (x / 2) % 16;
-            std::uint8_t &byte = pixels[(by * kBlocksPerRow + bx) * 128 + ly * 16 + lx];
-            if ((x & 1) != 0) byte &= 0x0Fu;
-            else byte &= 0xF0u;
+            set_swizzled_4bpp_pixel(pixels, x, y, 0u);
         }
     }
 }
 
+void stamp_system_menu_labels(std::uint8_t *pixels, const WtfConfig &cfg) noexcept {
+    clear_swizzled_4bpp_rect(pixels, 40, 0, 124, 8);   // Row 3 ("Auto Save") -> blank
+    clear_swizzled_4bpp_rect(pixels, 59, 45, 97, 53);  // Row 0 ("Save") -> "RES nX"
+    clear_swizzled_4bpp_rect(pixels, 0, 54, 90, 62);   // Row 1 ("Erase Data") -> "SKIP: ON/OFF"
+
+    char res_buf[16];
+    std::snprintf(res_buf, sizeof(res_buf), "RES %dX", std::clamp(cfg.render_scale, 1, 4));
+    draw_text_swizzled_4bpp(pixels, 60, 45, res_buf, 15u);
+    draw_text_swizzled_4bpp(pixels, 1, 54, cfg.skip_intro ? "SKIP: ON" : "SKIP: OFF", 15u);
+}
+
 // Finds the live 152x80 4bpp swizzled Start Menu texture (m99_tx010_001_start) in VRAM or RAM
-// via its 64-byte FNV-1a fingerprint and blanks out the unused single-slot labels ("Auto Save",
-// "Save", "Erase Data") to transparent (CLUT index 0).
-bool mask_start_menu_texture(psprecomp::GuestMemory &mem) noexcept {
+// via its 64-byte FNV-1a fingerprint and stamps our custom System submenu labels.
+std::uint32_t find_and_stamp_start_menu_texture(psprecomp::GuestMemory &mem, const WtfConfig &cfg) noexcept {
     constexpr std::uint64_t kStartTexHeadHash = 0x85F180594DF5F514ull;
     constexpr std::uint32_t kPixSize = 80u * 80u;
-    auto scan_region = [&](std::uint32_t start, std::uint32_t size) -> bool {
+    std::uint32_t found_addr = 0u;
+    auto scan_region = [&](std::uint32_t start, std::uint32_t size) {
         std::uint8_t *base = mem.raw_pointer(start, size);
-        if (!base || size < kPixSize) return false;
+        if (!base || size < kPixSize) return;
         const std::uint32_t limit = size - kPixSize;
-        bool patched = false;
         for (std::uint32_t off = 0u; off <= limit; off += 16u) {
             std::uint64_t h = 14695981039346656037ull;
             const std::uint8_t *p = base + off;
@@ -212,23 +239,70 @@ bool mask_start_menu_texture(psprecomp::GuestMemory &mem) noexcept {
                 h *= 1099511628211ull;
             }
             if (h != kStartTexHeadHash) continue;
-            clear_swizzled_4bpp_rect(base + off, 40, 0, 124, 8);   // "Auto Save"
-            clear_swizzled_4bpp_rect(base + off, 59, 45, 97, 53);  // "Save"
-            clear_swizzled_4bpp_rect(base + off, 0, 54, 90, 62);   // "Erase Data"
-            patched = true;
+            stamp_system_menu_labels(base + off, cfg);
+            found_addr = start + off;
         }
-        return patched;
     };
-    const bool vram_hit = scan_region(0x04000000u, 0x00200000u);
-    const bool ram_hit = scan_region(0x08B00000u, 0x01400000u);
-    return vram_hit || ram_hit;
+    scan_region(0x04000000u, 0x00200000u);
+    scan_region(0x08B00000u, 0x01400000u);
+    return found_addr;
+}
+
+bool WtfHooks::filter_system_menu_input(psprecomp::GuestMemory &mem, std::uint32_t &buttons) noexcept {
+    if (!config_.simplify_system_menu) return false;
+    if (!mem.contains(kStartMenuAddress, 72u)) return false;
+    // StartMenu layout (ULUS-10172 v1.01):
+    //   +52 u8  is_open, +56 u32 model_ptr (+112 anim: 6=RES, 7=SKIP, 8=Change Profile, 9=hidden),
+    //   +64 u8  in_system_submenu, +65 u8 in_autosave_submenu.
+    const std::uint32_t newly_pressed = buttons & ~prev_sys_buttons_;
+    prev_sys_buttons_ = buttons;
+    if (mem.load8(kStartMenuAddress + 52u) != 1u || mem.load8(kStartMenuAddress + 64u) != 1u) {
+        sys_menu_pulse_ = 0;
+        return false;
+    }
+    const std::uint32_t model_ptr = mem.load32(kStartMenuAddress + 56u);
+    if (model_ptr == 0u || !mem.contains(model_ptr + 112u, 4u)) return false;
+    const std::uint32_t anim = mem.load32(model_ptr + 112u);
+
+    if (anim == 9u) {
+        // Row 3 is hidden/reserved: bounce back up to Row 2 (Change Profile).
+        buttons &= ~(kPspDown | kPspCross);
+        if ((++sys_menu_pulse_ & 1) != 0) buttons |= kPspUp;
+        return true;
+    }
+    sys_menu_pulse_ = 0;
+    if (anim == 8u) {
+        // Block moving down onto the hidden Row 3.
+        buttons &= ~kPspDown;
+        return true;
+    }
+    if (anim == 6u || anim == 7u) {
+        // Intercept Cross on Row 0 (RES) and Row 1 (SKIP) so Save / Erase Data never trigger.
+        if ((newly_pressed & kPspCross) != 0u) {
+            if (anim == 6u) {
+                config_.render_scale = (config_.render_scale % 4) + 1;
+            } else {
+                config_.skip_intro = !config_.skip_intro;
+            }
+            if (start_tex_addr_ != 0u) {
+                if (std::uint8_t *pix = mem.raw_pointer(start_tex_addr_, 80u * 80u)) {
+                    stamp_system_menu_labels(pix, config_);
+                }
+            }
+            config_changed_ = true;
+        }
+        buttons &= ~kPspCross;
+        return true;
+    }
+    return false;
 }
 
 bool WtfHooks::step_system_menu_shortcut(psprecomp::GuestMemory &mem) noexcept {
     if (!config_.simplify_system_menu) return false;
     if (!mem.contains(kStartMenuAddress, 72u)) return false;
     if (!masked_start_tex_ && mem.load32(kStartMenuAddress + 56u) != 0u) {
-        masked_start_tex_ = mask_start_menu_texture(mem);
+        start_tex_addr_ = find_and_stamp_start_menu_texture(mem, config_);
+        masked_start_tex_ = (start_tex_addr_ != 0u);
     }
     if (mem.load8(kStartMenuAddress + 52u) != 1u || mem.load8(kStartMenuAddress + 64u) != 1u) return false;
     // Safety guard: never allow Save (5), Erase Data (6), or Auto Save submenu (+65) to trigger.
@@ -248,6 +322,52 @@ bool WtfHooks::step_system_menu_shortcut(psprecomp::GuestMemory &mem) noexcept {
         clamped = true;
     }
     return clamped;
+}
+
+void WtfHooks::render_savedata_banner(int tick, std::vector<std::uint8_t> &rgba_out, int &w_out, int &h_out) {
+    constexpr int kW = 480;
+    constexpr int kH = 22;
+    w_out = kW;
+    h_out = kH;
+    rgba_out.resize(static_cast<std::size_t>(kW * kH * 4));
+    auto put_px = [&](int x, int y, std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a) {
+        if (x < 0 || x >= kW || y < 0 || y >= kH) return;
+        const std::size_t idx = static_cast<std::size_t>((y * kW + x) * 4);
+        rgba_out[idx + 0] = r;
+        rgba_out[idx + 1] = g;
+        rgba_out[idx + 2] = b;
+        rgba_out[idx + 3] = a;
+    };
+    // Authentic WTF-style dark top bar with crisp white bottom rule.
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            if (y == kH - 1) put_px(x, y, 240, 244, 255, 255);
+            else if (y == kH - 2) put_px(x, y, 42, 64, 150, 245);
+            else put_px(x, y, 14, 18, 34, 232);
+        }
+    }
+    // Pulsing LED-green status square on the left.
+    const bool pulse = ((tick / 15) & 1) == 0;
+    for (int y = 7; y < 13; ++y) {
+        for (int x = 14; x < 20; ++x) {
+            put_px(x, y, pulse ? 90 : 40, pulse ? 245 : 140, pulse ? 120 : 65, 255);
+        }
+    }
+    const int dots = (tick / 18) % 4;
+    std::string label = "READING SAVEDATA";
+    for (int i = 0; i < dots; ++i) label.push_back('.');
+    int cx = 28;
+    for (char ch : label) {
+        const auto g = glyph5x7(ch);
+        for (int row = 0; row < 7; ++row) {
+            for (int col = 0; col < 5; ++col) {
+                if ((g[static_cast<std::size_t>(row)] & (1u << (4 - col))) != 0u) {
+                    put_px(cx + col, 7 + row, 245, 248, 255, 255);
+                }
+            }
+        }
+        cx += 6;
+    }
 }
 
 bool WtfHooks::feed_konami_buttons(std::uint32_t user_buttons, bool in_main_menu) noexcept {

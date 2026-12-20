@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -78,8 +79,34 @@ void sdl_audio_sink(const std::int16_t *samples, std::uint32_t frames) {
     SDL_PutAudioStreamData(g_audio_stream, samples, static_cast<int>(frames * 2u * sizeof(std::int16_t)));
 }
 
+void load_settings(const std::filesystem::path &path, hell2k::WtfConfig &cfg) {
+    std::ifstream in(path);
+    if (!in.is_open()) return;
+    std::string line;
+    while (std::getline(in, line)) {
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = line.substr(0, eq);
+        const std::string val = line.substr(eq + 1);
+        if (key == "render_scale") {
+            try { cfg.render_scale = std::clamp(std::stoi(val), 1, 4); } catch (...) {}
+        } else if (key == "skip_intro") {
+            cfg.skip_intro = (val == "1" || val == "true");
+        }
+    }
+}
+
+void save_settings(const std::filesystem::path &path, const hell2k::WtfConfig &cfg) {
+    std::error_code ec;
+    if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
+    std::ofstream out(path, std::ios::trunc);
+    if (!out.is_open()) return;
+    out << "render_scale=" << std::clamp(cfg.render_scale, 1, 4) << "\n";
+    out << "skip_intro=" << (cfg.skip_intro ? 1 : 0) << "\n";
+}
+
 std::uint32_t poll_input(pspweb::Kernel &kernel, SDL_Gamepad *pad, std::uint32_t extra_buttons,
-                         hell2k::WtfHooks &hooks, const psprecomp::GuestMemory &mem) {
+                         hell2k::WtfHooks &hooks, psprecomp::GuestMemory &mem) {
     std::uint32_t buttons = 0u;
     int lx = 128, ly = 128;
 
@@ -197,7 +224,7 @@ bool resolve_desktop_disc(const fs::path &exe_dir, std::string &disc_root, bool 
     err = "Could not find WTF: Work Time Fun (USA, ULUS-10172) game files.\n\n"
           "Place your legal .iso (or extracted disc folder) in:\n"
           "  - game/\n"
-          "  - or the same folder as hell2k_sdl3.exe\n\n"
+          "  - or the same folder as hell2k.exe\n\n"
           "Then relaunch hell2k.";
     return false;
 }
@@ -260,17 +287,19 @@ int main(int argc, char **argv) {
 
     bool disc_explicit = false;
     bool ms_explicit = false;
+    bool scale_explicit = false;
+    bool skip_explicit = false;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--disc" && i + 1 < argc) { disc_root = argv[++i]; disc_explicit = true; }
         else if (arg == "--ms" && i + 1 < argc) { memstick_root = argv[++i]; ms_explicit = true; }
         else if (arg == "--max-frames" && i + 1 < argc) max_frames = std::stoi(argv[++i]);
-        else if (arg == "--skip-intro") wtf_cfg.skip_intro = true;
-        else if (arg == "--no-skip-intro") wtf_cfg.skip_intro = false;
+        else if (arg == "--skip-intro") { wtf_cfg.skip_intro = true; skip_explicit = true; }
+        else if (arg == "--no-skip-intro") { wtf_cfg.skip_intro = false; skip_explicit = true; }
         else if (arg == "--debug") wtf_cfg.debug_mode = true;
         else if (arg == "--show-fps") wtf_cfg.show_fps = true;
         else if (arg == "--no-fps") wtf_cfg.show_fps = false;
-        else if (arg == "--scale" && i + 1 < argc) wtf_cfg.render_scale = std::clamp(std::stoi(argv[++i]), 1, 4);
+        else if (arg == "--scale" && i + 1 < argc) { wtf_cfg.render_scale = std::clamp(std::stoi(argv[++i]), 1, 4); scale_explicit = true; }
         else if (arg[0] != '-') module_path = arg;
     }
 
@@ -287,7 +316,16 @@ int main(int argc, char **argv) {
             memstick_root = (exe_dir / "saves" / "ms0").string();
         }
     }
+    const std::filesystem::path settings_path = std::filesystem::path(memstick_root).parent_path() / "hell2k_settings.cfg";
+#else
+    const std::filesystem::path settings_path = std::filesystem::path(base) / "hell2k_settings.cfg";
 #endif
+    {
+        hell2k::WtfConfig persisted = wtf_cfg;
+        load_settings(settings_path, persisted);
+        if (!scale_explicit) wtf_cfg.render_scale = persisted.render_scale;
+        if (!skip_explicit) wtf_cfg.skip_intro = persisted.skip_intro;
+    }
     std::string debug_memstick_root = memstick_root + "_debug";
     // Keep Debug Mode saves completely isolated from normal saves (never synced).
     if (wtf_cfg.debug_mode && !ms_explicit) {
@@ -416,6 +454,9 @@ int main(int argc, char **argv) {
         pspweb::Kernel kernel(rt);
         hell2k::WtfHooks wtf_hooks;
         wtf_hooks.set_config(wtf_cfg);
+        // Hold the boot kAutoLoad junk-machine screen for ~2.5 s (150 frames) when not skipping
+        // intro so the "Work Time Fun!" voice clip finishes cleanly under our top status banner.
+        kernel.set_savedata_boot_hold_frames(wtf_cfg.skip_intro ? 0 : 150);
         kernel.set_savedata_observer([&](std::uint32_t addr, std::uint32_t size, bool is_load) {
             wtf_hooks.on_savedata_access(rt.memory(), addr, size, is_load);
         });
@@ -438,6 +479,9 @@ int main(int argc, char **argv) {
         kernel.boot(elf.runtime_entry(load_base), mod->gp, "disc0:/PSP_GAME/SYSDIR/BOOT.BIN");
 
         std::vector<std::uint8_t> rgba(static_cast<std::size_t>(kPspWidth * kPspHeight * 4));
+        std::vector<std::uint8_t> banner_rgba;
+        int banner_w = 0, banner_h = 0;
+        bool banner_was_active = false;
         bool running = true;
         int frames_done = 0;
         int fps_frames = 0;
@@ -492,6 +536,14 @@ int main(int argc, char **argv) {
             const bool skipping_intro = wtf_hooks.step_intro_skip(last_user_buttons, injected_buttons);
             g_mute_audio.store(skipping_intro, std::memory_order_relaxed);
             last_user_buttons = poll_input(kernel, pad, injected_buttons, wtf_hooks, rt.memory());
+            if (wtf_hooks.consume_config_changed()) {
+                wtf_cfg = wtf_hooks.config();
+                if (use_gles && ge_gl) {
+                    ge_gl->set_render_scale(std::clamp(wtf_cfg.render_scale, 1, ge_gl->max_render_scale()));
+                    ge_gl->invalidate_textures();
+                }
+                save_settings(settings_path, wtf_cfg);
+            }
             if (wtf_hooks.feed_konami_buttons(last_user_buttons, in_main_menu)) {
                 activate_debug_mode("Konami Code");
             }
@@ -515,6 +567,18 @@ int main(int argc, char **argv) {
                 if (g_active_overlay_id != ov) g_active_overlay_id = ov;
             }
 
+            int banner_tick = 0;
+            const bool banner_active = kernel.is_savedata_banner_active(banner_tick);
+            if (banner_active) {
+                hell2k::WtfHooks::render_savedata_banner(banner_tick, banner_rgba, banner_w, banner_h);
+                if (use_gles && ge_gl) {
+                    ge_gl->set_top_banner(banner_rgba.data(), banner_w, banner_h);
+                }
+            } else if (banner_was_active) {
+                if (use_gles && ge_gl) ge_gl->set_top_banner(nullptr, 0, 0);
+            }
+            banner_was_active = banner_active;
+
             if (use_gles && ge_gl) {
                 ge_gl->next_frame();
                 if (!skipping_intro || (frames_done % 15) == 0) {
@@ -526,6 +590,17 @@ int main(int argc, char **argv) {
                 }
             } else if (renderer && texture && (!skipping_intro || (frames_done % 15) == 0)) {
                 kernel.read_framebuffer(rgba.data());
+                if (banner_active && banner_w == kPspWidth && banner_h > 0 && banner_h <= kPspHeight) {
+                    for (int i = 0; i < banner_w * banner_h; ++i) {
+                        const std::uint8_t sa = banner_rgba[static_cast<std::size_t>(i * 4 + 3)];
+                        if (sa == 0u) continue;
+                        const int inv = 255 - sa;
+                        for (int c = 0; c < 3; ++c) {
+                            const std::size_t idx = static_cast<std::size_t>(i * 4 + c);
+                            rgba[idx] = static_cast<std::uint8_t>((banner_rgba[idx] * sa + rgba[idx] * inv) / 255);
+                        }
+                    }
+                }
                 SDL_UpdateTexture(texture, nullptr, rgba.data(), kPspWidth * 4);
                 SDL_RenderClear(renderer);
                 SDL_RenderTexture(renderer, texture, nullptr, nullptr);

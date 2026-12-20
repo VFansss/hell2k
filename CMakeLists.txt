@@ -152,6 +152,11 @@ function(hell2k_add_runner target_name is_interp)
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/coi-serviceworker.js"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/iso_bridge.js"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/webcodecs_video.js"
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/favicon.ico"
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/favicon.svg"
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/apple-touch-icon.png"
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/icon-192.png"
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/icon-512.png"
                 "$<TARGET_FILE_DIR:${target_name}>"
         )
     endif()
@@ -220,7 +225,12 @@ else()
             # org.libsdl.app.SDLActivity loads "SDL3" and "main" by default.
             set_target_properties(hell2k_sdl3 PROPERTIES OUTPUT_NAME "main")
         else()
-            add_executable(hell2k_sdl3 ${_hell2k_sdl3_sources})
+            if(WIN32)
+                add_executable(hell2k_sdl3 WIN32 ${_hell2k_sdl3_sources} packaging/windows/hell2k.rc)
+            else()
+                add_executable(hell2k_sdl3 ${_hell2k_sdl3_sources})
+            endif()
+            set_target_properties(hell2k_sdl3 PROPERTIES OUTPUT_NAME "hell2k")
             if(WIN32)
                 add_custom_command(TARGET hell2k_sdl3 POST_BUILD
                     COMMAND ${CMAKE_COMMAND} -E copy_if_different

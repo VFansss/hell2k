@@ -594,7 +594,10 @@ def cmd_build(args: argparse.Namespace) -> int:
                 raise ToolError(f"Missing extracted disc at {boot_bin}. Run `py build.py extract` first.")
             priv_dir = BUILD_DIR / "win-x64-private"
             priv_dir.mkdir(parents=True, exist_ok=True)
-            for name in ("hell2k_sdl3.exe", "SDL3.dll"):
+            stale_exe = priv_dir / "hell2k_sdl3.exe"
+            if stale_exe.is_file():
+                stale_exe.unlink()
+            for name in ("hell2k.exe", "SDL3.dll"):
                 src = BUILD_DIR / "win-x64" / name
                 if src.is_file():
                     shutil.copy2(src, priv_dir / name)
@@ -748,7 +751,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def cmd_run(args: argparse.Namespace) -> int:
     exe_suffix = ".exe" if os.name == "nt" else ""
     base = BUILD_DIR / ("win-x64-private" if args.private else "win-x64")
-    exe = base / f"hell2k_sdl3{exe_suffix}"
+    exe = base / f"hell2k{exe_suffix}"
     if not exe.is_file():
         raise ToolError(f"{exe} not found. Build it first with 'py build.py build win-x64'.")
     cmd = [str(exe)]

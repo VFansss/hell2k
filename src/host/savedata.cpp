@@ -448,6 +448,9 @@ struct Savedata {
     bool waiting = false;
     std::vector<Slot> slots;
     std::unique_ptr<Store> store;
+    int hold_frames = 0;
+    int hold_tick = 0;
+    bool boot_hold_used = false;
 };
 
 Savedata &state(std::shared_ptr<void> &slot) {
@@ -514,7 +517,13 @@ void Kernel::install_savedata() {
         const std::uint32_t p = ctx.gpr[4], mode = m.load32(p + kMode);
         const std::string name = s.text(p + kSaveName, 20);
         std::cerr << "[savedata] mode " << mode << " " << s.game(p) << name << " file " << s.text(p + kFileName, 13) << "\n";
-        sd = Savedata{1u, p, mode, false, {}, std::move(sd.store)};
+        const bool prev_boot_hold_used = sd.boot_hold_used;
+        sd = Savedata{1u, p, mode, false, {}, std::move(sd.store), 0, 0, prev_boot_hold_used};
+        if (mode == kAutoLoad && !sd.boot_hold_used && savedata_boot_hold_frames_ > 0) {
+            sd.hold_frames = savedata_boot_hold_frames_;
+            sd.hold_tick = 0;
+            sd.boot_hold_used = true;
+        }
         std::uint32_t result = 0u;
         bool changed = false;
         switch (mode) {
@@ -594,9 +603,16 @@ void Kernel::install_savedata() {
     });
     add(0x8874DBE0u, "sceUtilitySavedataGetStatus", [&sd](Ctx &) {
         const std::uint32_t status = sd.status;
-        if (sd.status == 1u) sd.status = 2u;
-        else if (sd.status == 2u && !sd.waiting) sd.status = 3u;
-        else if (sd.status == 4u) sd.status = 0u;
+        if (sd.status == 1u) {
+            sd.status = 2u;
+        } else if (sd.status == 2u && sd.hold_frames > 0) {
+            --sd.hold_frames;
+            ++sd.hold_tick;
+        } else if (sd.status == 2u && !sd.waiting) {
+            sd.status = 3u;
+        } else if (sd.status == 4u) {
+            sd.status = 0u;
+        }
         return status;
     });
     add(0xD4B95FFBu, "sceUtilitySavedataUpdate", [](Ctx &) { return 0u; });
@@ -604,6 +620,16 @@ void Kernel::install_savedata() {
         sd.status = 4u;
         return 0u;
     });
+}
+
+bool Kernel::is_savedata_banner_active(int &tick_out) const noexcept {
+    if (!savedata_) return false;
+    const auto *sd = static_cast<const Savedata *>(savedata_.get());
+    if (sd->status == 2u && sd->hold_frames > 0) {
+        tick_out = sd->hold_tick;
+        return true;
+    }
+    return false;
 }
 
 void Kernel::savedata_choose(int index) {

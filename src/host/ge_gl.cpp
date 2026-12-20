@@ -1617,8 +1617,46 @@ void GeGl::present(std::uint32_t fb_address, std::uint32_t stride, std::uint32_t
     glUniform2f(u_present_rect_, rect_w, rect_h);
     glUniform2f(u_present_origin_, origin_x, origin_y);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (banner_texture_ != 0u && banner_w_ > 0 && banner_h_ > 0) {
+        const int bh = std::max(1, (vp_h * banner_h_) / static_cast<int>(height));
+        glViewport(vp_x, vp_y + vp_h - bh, vp_w, bh);
+        glEnable(GL_BLEND);
+        glBlendEquation(GL_FUNC_ADD);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glBindTexture(GL_TEXTURE_2D, banner_texture_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glUniform2f(u_present_rect_, 1.0f, 1.0f);
+        glUniform2f(u_present_origin_, 0.0f, 0.0f);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glDisable(GL_BLEND);
+    }
     glBindVertexArray(0);
     reset_cache();
+}
+
+void GeGl::invalidate_textures() {
+    for (auto &[k, t] : textures_) {
+        if (t.id != 0u) glDeleteTextures(1, &t.id);
+    }
+    textures_.clear();
+}
+
+void GeGl::set_top_banner(const std::uint8_t *rgba, int width, int height) {
+    if (!rgba || width <= 0 || height <= 0) {
+        banner_w_ = 0;
+        banner_h_ = 0;
+        return;
+    }
+    if (banner_texture_ == 0u) {
+        glGenTextures(1, &banner_texture_);
+    }
+    glBindTexture(GL_TEXTURE_2D, banner_texture_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    banner_w_ = width;
+    banner_h_ = height;
 }
 
 void GeGl::report_targets() const {

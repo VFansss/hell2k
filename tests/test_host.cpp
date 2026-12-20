@@ -289,23 +289,45 @@ void test_wtf_hooks() {
     CHECK(m.load32(save_buf + 0x20u) == 0xFFFFFFFFu && m.load32(save_buf + 0x30u) == 0xFFFFFFFFu,
           "debug mode unlocks all jobs and tools bitmasks");
 
-    // Single-slot System menu: stays in System submenu, auto-moves cursor onto Change Profile (8),
-    // blocks Up/Down/Save/Erase/AutoSave while keeping "System -> Change Profile" intact.
+    // Custom System submenu: Row 0 (anim 6) cycles RES 1X..4X, Row 1 (anim 7) toggles SKIP: OFF/ON,
+    // Row 2 (anim 8) enters Change Profile, Row 3 (anim 9) is blocked.
     constexpr std::uint32_t fake_model = 0x09003000u;
     m.store8(hell2k::kStartMenuAddress + 52u, 1u);
     m.store8(hell2k::kStartMenuAddress + 64u, 1u);
     m.store32(hell2k::kStartMenuAddress + 56u, fake_model);
-    m.store32(fake_model + 112u, 6u); // Save
-    std::uint32_t btns = 0x4010u; // Cross + Up
-    CHECK(hooks.filter_system_menu_input(m, btns), "system menu filter active on Save row");
-    CHECK((btns & 0x4000u) == 0u && (btns & 0x0040u) != 0u, "steps down toward Change Profile and blocks Cross");
-    m.store32(fake_model + 112u, 8u); // Change Profile
-    btns = 0x4050u; // Cross + Up + Down
+    m.store32(fake_model + 112u, 6u); // Row 0: RES nX
+    const int scale_before = hooks.config().render_scale;
+    std::uint32_t btns = 0x4000u; // Cross rising edge
+    CHECK(hooks.filter_system_menu_input(m, btns), "system menu filter active on RES row");
+    CHECK(btns == 0u, "Cross consumed by RES row instead of triggering PSP Save");
+    CHECK(hooks.consume_config_changed() && hooks.config().render_scale == ((scale_before % 4) + 1),
+          "Cross on RES row cycles render_scale 1..4");
+    btns = 0u;
+    (void)hooks.filter_system_menu_input(m, btns); // release Cross
+    m.store32(fake_model + 112u, 7u); // Row 1: SKIP: ON/OFF
+    const bool skip_before = hooks.config().skip_intro;
+    btns = 0x4000u;
+    CHECK(hooks.filter_system_menu_input(m, btns) && btns == 0u, "Cross consumed by SKIP row");
+    CHECK(hooks.consume_config_changed() && hooks.config().skip_intro == !skip_before,
+          "Cross on SKIP row toggles skip_intro");
+    m.store32(fake_model + 112u, 8u); // Row 2: Change Profile
+    btns = 0x4040u; // Cross + Down
     CHECK(hooks.filter_system_menu_input(m, btns), "system menu filter active on Change Profile row");
-    CHECK(btns == 0x4000u, "allows Cross on Change Profile while blocking Up/Down");
+    CHECK(btns == 0x4000u, "allows Cross on Change Profile while blocking Down into blank Row 3");
+    m.store32(fake_model + 112u, 9u); // Row 3: blank
+    btns = 0x4000u;
+    CHECK(hooks.filter_system_menu_input(m, btns) && (btns & 0x0010u) != 0u && (btns & 0x4000u) == 0u,
+          "steps back Up from blank Row 3 and blocks Cross");
     m.store32(hell2k::kStartMenuAddress + 4u, 5u);
     CHECK(hooks.step_system_menu_shortcut(m) && m.load32(hell2k::kStartMenuAddress + 4u) == 0u,
           "blocks Save result code from triggering");
+
+    // Boot savedata banner rendering produces a 480x22 RGBA8888 strip.
+    std::vector<std::uint8_t> banner;
+    int bw = 0, bh = 0;
+    hell2k::WtfHooks::render_savedata_banner(15, banner, bw, bh);
+    CHECK(bw == 480 && bh == 22 && banner.size() == 480u * 22u * 4u,
+          "render_savedata_banner produces 480x22 RGBA8888 strip");
 
     // Secret Debug Mode triggers: Konami Code & "debugpower" (only in main menu).
     const std::uint32_t konami[10] = {0x10u, 0x10u, 0x40u, 0x40u, 0x80u, 0x20u, 0x80u, 0x20u, 0x2000u, 0x4000u};

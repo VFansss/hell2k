@@ -187,7 +187,7 @@ public class LauncherActivity extends Activity {
         optsHeader.setPadding(0, dp(16), 0, dp(6));
         card.addView(optsHeader);
 
-        card.addView(makeToggle("Skip intro logos (D3 / Sony)", PREF_SKIP_INTRO, true, prefs));
+        card.addView(makeToggle("Skip intro logos (D3 / Sony)", PREF_SKIP_INTRO, false, prefs));
         card.addView(makeToggle("Show FPS counter", PREF_SHOW_FPS, true, prefs));
         card.addView(makeToggle("2x HD resolution (960x544)", PREF_HD_SCALE, false, prefs));
         card.addView(makeToggle("Debug mode (isolated save, unlocks all)", PREF_DEBUG_MODE, false, prefs));

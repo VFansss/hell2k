@@ -119,6 +119,10 @@ public:
     // Draws the displayed framebuffer into `out_fbo` (0 = the canvas).
     void present(std::uint32_t fb_address, std::uint32_t stride, std::uint32_t format,
                  GLuint out_fbo, int out_width, int out_height);
+    // Clears cached GL textures (used when live RAM textures are patched by host hooks).
+    void invalidate_textures();
+    // Optional top-bar RGBA8888 overlay (pass nullptr or 0 size to clear).
+    void set_top_banner(const std::uint8_t *rgba, int width, int height);
     void next_frame() { ++frame_; }
     // Internal resolution as a multiple of the PSP's (1 = native 480x272).
     // Changing it writes GPU-only pixels back to VRAM and rebuilds every
@@ -271,6 +275,8 @@ private:
     psprecomp::GuestMemory &memory_;
     GLuint program_{}, present_program_{};
     GLuint vao_{}, vbo_{}, present_vao_{}, scratch_texture_{}, blank_texture_{};
+    GLuint banner_texture_{};
+    int banner_w_{0}, banner_h_{0};
     // Each draw gets its own small index buffer from a rotating pool: some
     // browsers re-validate a whole index buffer after any change to it.
     std::vector<GLuint> index_buffers_;

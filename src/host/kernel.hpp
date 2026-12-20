@@ -252,6 +252,10 @@ public:
     void set_audio_sink(AudioSink sink) { audio_sink_ = sink; }
     using SavedataObserver = std::function<void(std::uint32_t addr, std::uint32_t size, bool is_load)>;
     void set_savedata_observer(SavedataObserver obs) { savedata_observer_ = std::move(obs); }
+    // Holds the initial boot AutoLoad status=2 (Visible) for N frames (~150 = 2.5s) so the
+    // "Work Time Fun!" title voice clip finishes cleanly on the junk-machine screen.
+    void set_savedata_boot_hold_frames(int frames) noexcept { savedata_boot_hold_frames_ = frames; }
+    [[nodiscard]] bool is_savedata_banner_active(int &tick_out) const noexcept;
     void savedata_choose(int index);
     [[nodiscard]] bool interrupt_pending() const noexcept { return ge_event_pending_.load(std::memory_order_relaxed); }
 
@@ -579,6 +583,7 @@ private:
     bool halted_{};
     std::string halt_reason_;
     SavedataObserver savedata_observer_;
+    int savedata_boot_hold_frames_{0};
 };
 
 } // namespace pspweb
