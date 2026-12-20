@@ -49,6 +49,7 @@
 
 ## Table of Contents
 
+- [Legal & Copyright (Zero Game Code Policy)](#legal--copyright-zero-game-code-policy)
 - [How to Play](#how-to-play)
   - [Play in Your Browser](#play-in-your-browser)
   - [Desktop & Android](#desktop--android)
@@ -58,6 +59,18 @@
 - [Building from Source](#building-from-source)
 - [Credits, Third-Party Libraries & Licensing](#credits-third-party-libraries--licensing)
 - [Documentation](#documentation)
+
+---
+
+## Legal & Copyright (Zero Game Code Policy)
+
+**hell2k does not contain, host, or distribute any copyrighted material.** Like open-source emulators (PPSSPP, Dolphin, RetroArch) and clean-room engine reimplementations, this project is designed from day one to stay 100% legally clean:
+
+- **0 bytes of game data:** No ISOs, `BOOT.BIN`, `EBOOT.BIN`, `.prx`, `.pkb`/`.pkh`, `.pmf` movies, audio, textures, saves, or decryption keys exist anywhere in this repository, GitHub Pages, or GitHub Releases.
+- **0 bytes of translated game code in public builds:** Unlike third-party websites that publish pre-compiled AOT `.wasm` or `.exe` binaries translated from commercial games, **every public build** (GitHub Pages `web-zero` and public releases) is compiled in **Pure Interpreter mode (`HELL2K_PURE_INTERPRETER=ON`)** — containing only our own open-source runtime, GE renderer, HLE, and MIPS interpreter.
+- **Client-side Bring Your Own ISO (BYO-ISO):** You supply your own legally obtained *WTF: Work Time Fun* (`ULUS-10172` v1.01) ISO. In the browser, it is read locally on your device and is **never uploaded** to any server.
+- **Local-only AOT Static Recompilation:** If you want full native AOT performance (`BOOT.BIN` + all 50 minigame overlays), `py build.py recomp` generates C++ **strictly on your own machine** inside gitignored `work/` and `build/` folders for personal use only.
+- **Automated CI enforcement:** Every test run and CI workflow executes [`tools/publish_check.py`](tools/publish_check.py) over all tracked files, blocking game extensions, PSP/ELF/PMF/RPK/GIM magic headers, and generated recompiler C++.
 
 ---
 
@@ -100,7 +113,7 @@ See [`COMPATIBILITY.md`](COMPATIBILITY.md) for the live per-job and per-tool pla
 | Mode | Target | How it works |
 | :--- | :--- | :--- |
 | **Zero-Build Web Player** (`web-zero`) | Browser (GitHub Pages) | Publishes only the ~1.2 MB WebAssembly runtime (`0 bytes` of game data). Interprets the main PSP executable and dynamic overlays directly from the ISO you supply in the browser. |
-| **Static Recompilation** (Native / `web-aot` / Android AOT) | Local builds | Translates `BOOT.BIN` ahead of time into C++20 units via `PSPRecomp`. Dynamic minigame overlays (`0x09F19200`) and any unlowered paths seamlessly fall back to the built-in MIPS Allegrex interpreter. |
+| **Static Recompilation** (Native / `web-aot` / Android AOT) | Local BYO-ISO builds only | Translates `BOOT.BIN` **and all 50 minigame/tool overlays (`0x09F19200`)** ahead of time into native C++20 via `PSPRecomp` for maximum 60 FPS performance. Any unlowered path seamlessly falls back to the built-in basic-block MIPS Allegrex interpreter. Generated files stay strictly local (never committed or published). |
 | **Headless Runner** (`native`) | CI & regression tests | Runs without a window or GPU using the software GE renderer for automated boot, graphics, HLE, and savegame verification. |
 
 ---
