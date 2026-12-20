@@ -42,7 +42,7 @@ export function dailyChallengeForDate(isoDate: string): { date: string; seed: nu
     h ^= isoDate.charCodeAt(i);
     h = Math.imul(h, 16777619) >>> 0;
   }
-  const minigameId = MINIGAME_POOL[h % MINIGAME_POOL.length];
+  const minigameId = MINIGAME_POOL[h % MINIGAME_POOL.length] ?? "b00";
   return { date: isoDate, seed: h, minigameId };
 }
 
@@ -82,7 +82,7 @@ export async function handleRequest(req: Request, store: ServerStore): Promise<R
   }
 
   const lbMatch = path.match(/^\/api\/leaderboard\/([a-z0-9_-]{1,24})$/i);
-  if (lbMatch) {
+  if (lbMatch && lbMatch[1]) {
     const game = lbMatch[1].toLowerCase();
     if (req.method === "GET") {
       return json({ minigameId: game, entries: store.leaderboards.get(game) ?? [] });
@@ -130,7 +130,7 @@ export async function handleRequest(req: Request, store: ServerStore): Promise<R
   }
 
   const roomMatch = path.match(/^\/api\/rooms\/([A-Z0-9]{4})$/i);
-  if (roomMatch) {
+  if (roomMatch && roomMatch[1]) {
     const code = roomMatch[1].toUpperCase();
     const room = store.rooms.get(code);
     if (!room) return json({ error: "Room not found" }, 404);

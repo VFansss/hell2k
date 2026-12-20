@@ -1,15 +1,25 @@
-import { createStore, handleRequest } from "../core/api";
+// CLI entrypoint for local development and self-hosting on Bun.
 
-const host = process.env.HOST || "127.0.0.1";
-const port = Number(process.env.PORT || 8787);
-const store = createStore();
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { mapServerConfig, type RawServerConfig } from '../core/config';
+import { startServer } from './server';
 
-const server = Bun.serve({
-  hostname: host,
-  port,
-  fetch(req) {
-    return handleRequest(req, store);
-  },
+const configPath = process.env.HELL2K_CONFIG ?? resolve(import.meta.dir, '../../config.json');
+const raw = JSON.parse(readFileSync(configPath, 'utf8')) as RawServerConfig;
+const config = mapServerConfig(raw);
+
+const running = startServer({
+  config,
+  host: process.env.HOST ?? '127.0.0.1',
+  port: Number(process.env.PORT ?? 8787),
+  dbPath: process.env.HELL2K_DB ?? resolve(import.meta.dir, '../../monitor.sqlite'),
+  monitorToken: process.env.MONITOR_TOKEN || undefined,
+  trustProxy: process.env.TRUST_PROXY === '1',
+  tickMs: process.env.TICK_MS ? Number(process.env.TICK_MS) : undefined,
 });
 
-console.log(`hell2k server listening on http://${server.hostname}:${server.port}`);
+console.log(`hell2k-server listening on ${running.url}`);
+if (process.env.MONITOR_TOKEN) {
+  console.log(`monitor dashboard enabled at ${running.url}/monitor`);
+}
