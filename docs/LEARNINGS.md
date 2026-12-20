@@ -180,10 +180,15 @@ Because public GitHub Releases and GitHub Pages builds must stay `HELL2K_PURE_IN
   - *Expected speedup:* **5×–10×** over the basic-block interpreter (near-AOT 60 FPS on public Android APKs and public Desktop executables).
   - *Scope:* Emit native `x86_64` / `ARM64` code in RWX/W^X executable memory for the ~35 hottest MIPS ALU/mem/FPU/branch opcodes inside basic blocks, with automatic fallback to `interpreter.cpp` for VFPU/syscalls/rare ops (zero regression risk).
   - *Estimated effort:* 2–4 days (including `W^X` / `mprotect` + ARM64 I-cache invalidation).
-- **Tier 3 — Dynamic WebAssembly JIT (`MIPS → .wasm`) for Public GitHub Pages (`web-zero`):**
-  - *Expected speedup:* **4×–8×** over the WASM interpreter (60 FPS on Firefox and mobile Chrome).
-  - *Scope:* Promote hot MIPS basic blocks (e.g., >100 executions) by emitting minimal valid WebAssembly bytecode in memory and instantiating via `new WebAssembly.Module(bytes)` so V8/SpiderMonkey JIT-compiles them to native host machine code directly on the user's device.
-  - *Estimated effort:* 1–2 weeks.
+- **Tier 3 — Dynamic WebAssembly JIT (`MIPS → .wasm`) for Public GitHub Pages (`web-zero`) *(Highest-leverage generic improvement for the entire PSPRecomp ecosystem)*:**
+  - *Expected speedup:* **4×–8×** over the WASM interpreter (near-AOT 60 FPS on Edge, Firefox, and mobile Chrome with **0 bytes of game code** published).
+  - *Cross-project value:* 100% generic (`psprecomp_core`, zero WTF-specific code) — works out-of-the-box for WTF, *Smart Bomb*, *God of War*, *Coded Arms*, *MHFU*, and any future `PSPRecomp` title.
+  - *Deterministic architecture (~600–900 LOC C++):*
+    - Single portable target (WASM bytecode — no `x86_64`/`ARM64` split, no `W^X`/`mprotect`/`MAP_JIT`/I-cache flush).
+    - Promote hot MIPS basic blocks (e.g., >64–128 executions) into small `.wasm` modules importing Emscripten's shared linear `WebAssembly.Memory` (direct native-speed access to `ctx.gpr`, `ctx.fpr`, and PSP RAM).
+    - Compile asynchronously via `WebAssembly.compile(bytes)` while the basic-block interpreter keeps running (zero stutter), and fall back to the interpreter automatically on any `WebAssembly.validate()` failure or unhandled opcode (VFPU/syscall/import).
+    - Start with the ~30–35 hottest MIPS integer/memory/scalar-FPU opcodes (>90% of CPU time), verified bit-for-bit against the reference interpreter in automated Node.js tests (`py build.py test`).
+  - *Estimated effort:* 1–2 weeks (best tackled on a dedicated feature branch).
 
 
 ---
