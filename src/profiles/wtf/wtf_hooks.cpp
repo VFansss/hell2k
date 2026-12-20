@@ -45,6 +45,58 @@ bool is_real_tbb_name(const std::uint8_t *body, std::uint32_t body_sz, std::uint
     return true;
 }
 
+bool patch_tbb_table(psprecomp::GuestMemory &mem, std::uint32_t table_addr, std::uint32_t max_bytes,
+                     std::uint32_t debug_money, bool require_known_schema) noexcept {
+    if (max_bytes < 48u) return false;
+    const std::uint8_t *body = mem.raw_pointer(table_addr, max_bytes);
+    if (body == nullptr || std::memcmp(body + 4u, "151\0", 4u) != 0) return false;
+    const std::uint32_t base_ptr = read_le32(body + 0u);
+    const std::uint32_t ncols = read_le32(body + 16u);
+    if (ncols < 2u || ncols > 64u) return false;
+    const std::uint32_t str_off = 20u + ncols * 16u;
+    if (str_off + 4u > max_bytes) return false;
+
+    int col_name = -1, col_money = -1, col_getyear = -1;
+    for (std::uint32_t c = 0u; c < ncols; ++c) {
+        char cn[13]{};
+        std::memcpy(cn, body + 20u + c * 16u + 4u, 12u);
+        if (std::strcmp(cn, "name") == 0) col_name = static_cast<int>(c);
+        else if (std::strcmp(cn, "money") == 0) col_money = static_cast<int>(c);
+        else if (std::strcmp(cn, "getyear") == 0) col_getyear = static_cast<int>(c);
+    }
+    if (col_money < 0 && !(col_name >= 0 && col_getyear >= 0)) return false;
+
+    const std::uint32_t str_sz = read_le32(body + str_off);
+    if (str_sz > 256u * 1024u) return false;
+    const std::uint32_t str_base = base_ptr + str_off + 4u;
+    const std::uint32_t data_hdr = (str_off + 4u + str_sz + 3u) & ~3u;
+    if (data_hdr + 20u > max_bytes) return false;
+    const std::uint32_t nrows = read_le32(body + data_hdr + 16u);
+    if (nrows == 0u || nrows > 256u) return false;
+    const std::uint32_t rows_off = data_hdr + 20u;
+    const std::uint32_t stride = ncols * 4u;
+    if (rows_off + nrows * stride > max_bytes) return false;
+
+    bool patched = false;
+    if (col_money >= 0 && (!require_known_schema || nrows <= 4u)) {
+        const std::uint32_t cell = table_addr + rows_off + static_cast<std::uint32_t>(col_money) * 4u;
+        mem.store32(cell, debug_money);
+        patched = true;
+    }
+    if (col_name >= 0 && col_getyear >= 0 && (!require_known_schema || (nrows >= 8u && nrows <= 128u))) {
+        for (std::uint32_t r = 0u; r < nrows; ++r) {
+            const std::uint32_t rbase = rows_off + r * stride;
+            const std::uint32_t nptr = read_le32(body + rbase + static_cast<std::uint32_t>(col_name) * 4u);
+            const std::uint32_t gy = read_le32(body + rbase + static_cast<std::uint32_t>(col_getyear) * 4u);
+            if (gy == 0u && is_real_tbb_name(body, max_bytes, base_ptr, str_base, nptr)) {
+                mem.store32(table_addr + rbase + static_cast<std::uint32_t>(col_getyear) * 4u, 20260101u);
+                patched = true;
+            }
+        }
+    }
+    return patched;
+}
+
 bool patch_bh2000_buffer(psprecomp::GuestMemory &mem, std::uint32_t addr, std::uint32_t size,
                          std::uint32_t debug_money) noexcept {
     if (size < 64u) return false;
@@ -64,50 +116,26 @@ bool patch_bh2000_buffer(psprecomp::GuestMemory &mem, std::uint32_t addr, std::u
         if (body_off + sz1 > size) break;
 
         const std::string name(sec_name);
-        if ((name == "main_db" || name == "beit_db" || name == "dougu_db") &&
-            sz1 >= 32u && std::memcmp(raw + body_off + 4u, "151\0", 4u) == 0) {
-            const std::uint8_t *body = raw + body_off;
-            const std::uint32_t base_ptr = read_le32(body + 0u);
-            const std::uint32_t ncols = read_le32(body + 16u);
-            const std::uint32_t str_off = 20u + ncols * 16u;
-            if (ncols > 0u && ncols < 128u && str_off + 4u <= sz1) {
-                int col_name = -1, col_money = -1, col_getyear = -1;
-                for (std::uint32_t c = 0u; c < ncols; ++c) {
-                    char cn[13]{};
-                    std::memcpy(cn, body + 20u + c * 16u + 4u, 12u);
-                    if (std::strcmp(cn, "name") == 0) col_name = static_cast<int>(c);
-                    else if (std::strcmp(cn, "money") == 0) col_money = static_cast<int>(c);
-                    else if (std::strcmp(cn, "getyear") == 0) col_getyear = static_cast<int>(c);
-                }
-                const std::uint32_t str_sz = read_le32(body + str_off);
-                const std::uint32_t str_base = base_ptr + str_off + 4u;
-                const std::uint32_t data_hdr = (str_off + 4u + str_sz + 3u) & ~3u;
-                if (data_hdr + 20u <= sz1) {
-                    const std::uint32_t nrows = read_le32(body + data_hdr + 16u);
-                    const std::uint32_t rows_off = data_hdr + 20u;
-                    const std::uint32_t stride = ncols * 4u;
-                    if (rows_off + nrows * stride <= sz1) {
-                        if (name == "main_db" && nrows > 0u && col_money >= 0) {
-                            const std::uint32_t cell = addr + body_off + rows_off + static_cast<std::uint32_t>(col_money) * 4u;
-                            mem.store32(cell, debug_money);
-                            patched = true;
-                        } else if ((name == "beit_db" || name == "dougu_db") && col_name >= 0 && col_getyear >= 0) {
-                            for (std::uint32_t r = 0u; r < nrows; ++r) {
-                                const std::uint32_t rbase = rows_off + r * stride;
-                                const std::uint32_t nptr = read_le32(body + rbase + static_cast<std::uint32_t>(col_name) * 4u);
-                                const std::uint32_t gy = read_le32(body + rbase + static_cast<std::uint32_t>(col_getyear) * 4u);
-                                if (gy == 0u && is_real_tbb_name(body, sz1, base_ptr, str_base, nptr)) {
-                                    mem.store32(addr + body_off + rbase + static_cast<std::uint32_t>(col_getyear) * 4u,
-                                                20260101u);
-                                    patched = true;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        if (name == "main_db" || name == "beit_db" || name == "dougu_db") {
+            patched |= patch_tbb_table(mem, addr + body_off, sz1, debug_money, false);
         }
         pos = (body_off + sz1 + 15u) & ~15u;
+    }
+    return patched;
+}
+
+bool patch_live_ram_tbb_tables(psprecomp::GuestMemory &mem, std::uint32_t debug_money) noexcept {
+    constexpr std::uint32_t kStart = 0x08A00000u;
+    constexpr std::uint32_t kSize = 0x01500000u; // up to 0x09F00000 (below overlay region)
+    const std::uint8_t *base = mem.raw_pointer(kStart, kSize);
+    if (base == nullptr) return false;
+    bool patched = false;
+    for (std::uint32_t off = 4u; off + 44u < kSize; off += 4u) {
+        if (base[off] == '1' && base[off + 1u] == '5' && base[off + 2u] == '1' && base[off + 3u] == '\0') {
+            const std::uint32_t table_off = off - 4u;
+            const std::uint32_t avail = std::min<std::uint32_t>(kSize - table_off, 128u * 1024u);
+            patched |= patch_tbb_table(mem, kStart + table_off, avail, debug_money, true);
+        }
     }
     return patched;
 }
@@ -413,8 +441,10 @@ bool WtfHooks::feed_debug_char(char ch, bool in_main_menu) noexcept {
 }
 
 bool WtfHooks::apply_debug_patches(psprecomp::GuestMemory &mem) noexcept {
-    if (!config_.debug_mode || savedata_addr_ == 0u || savedata_size_ == 0u) return false;
-    bool patched = patch_bh2000_buffer(mem, savedata_addr_, savedata_size_, save_offsets_.debug_money_value);
+    if (!config_.debug_mode) return false;
+    bool patched = patch_live_ram_tbb_tables(mem, save_offsets_.debug_money_value);
+    if (savedata_addr_ == 0u || savedata_size_ == 0u) return patched;
+    patched |= patch_bh2000_buffer(mem, savedata_addr_, savedata_size_, save_offsets_.debug_money_value);
     if (save_offsets_.money_offset != 0u && save_offsets_.money_offset + 4u <= savedata_size_) {
         patched |= write_u32(mem, savedata_addr_ + save_offsets_.money_offset, save_offsets_.debug_money_value);
     }

@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -58,6 +59,31 @@ void dispatch_interp_import(psprecomp::Runtime &rt, psprecomp::AllegrexContext &
     } else {
         rt.stop("Unknown import stub at " + psprecomp::hex32(ctx.pc));
     }
+}
+
+void play_debug_chime() {
+    if (!g_audio_stream) return;
+    // Crisp 4-note ascending retro arpeggio (C5 -> E5 -> G5 -> C6) played directly to SDL audio
+    // so Debug Mode activation has unmistakable immediate feedback.
+    constexpr int kRate = 44100;
+    constexpr double kNotes[4] = {523.25, 659.25, 783.99, 1046.50};
+    constexpr int kNoteSamples = kRate * 85 / 1000; // 85 ms per note (~340 ms total)
+    std::vector<std::int16_t> pcm(static_cast<std::size_t>(4 * kNoteSamples * 2), 0);
+    for (int n = 0; n < 4; ++n) {
+        const double freq = kNotes[n];
+        for (int i = 0; i < kNoteSamples; ++i) {
+            const double t = static_cast<double>(i) / static_cast<double>(kRate);
+            const double env = (i < 160) ? (static_cast<double>(i) / 160.0)
+                                         : std::exp(-5.0 * static_cast<double>(i) / static_cast<double>(kNoteSamples));
+            const double s = std::sin(2.0 * 3.141592653589793 * freq * t) * 0.7 +
+                             std::sin(4.0 * 3.141592653589793 * freq * t) * 0.3;
+            const auto sample = static_cast<std::int16_t>(std::clamp(s * env * 12000.0, -32767.0, 32767.0));
+            const std::size_t idx = static_cast<std::size_t>((n * kNoteSamples + i) * 2);
+            pcm[idx] = sample;
+            pcm[idx + 1u] = sample;
+        }
+    }
+    SDL_PutAudioStreamData(g_audio_stream, pcm.data(), static_cast<int>(pcm.size() * sizeof(std::int16_t)));
 }
 
 void sdl_audio_sink(const std::int16_t *samples, std::uint32_t frames) {
@@ -497,6 +523,12 @@ int main(int argc, char **argv) {
                 kernel.set_roots(disc_root, debug_memstick_root);
             }
             (void)wtf_hooks.apply_debug_patches(rt.memory());
+            play_debug_chime();
+#ifndef __ANDROID__
+            if (window) {
+                SDL_SetWindowTitle(window, "hell2k — WTF: Work Time Fun [DEBUG]");
+            }
+#endif
             std::cerr << "[hell2k-sdl3] DEBUG MODE activated via " << trigger
                       << " (isolated save: " << (ms_explicit ? memstick_root : debug_memstick_root) << ")\n";
         };
