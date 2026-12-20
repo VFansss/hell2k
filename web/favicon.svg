@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="hell2k (h2k) LED matrix logo">
+  <defs>
+    <clipPath id="iconClip">
+      <rect x="0" y="0" width="256" height="256" rx="34"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#iconClip)">
+    <!-- Symmetric grey metallic housing plate -->
+    <rect x="0" y="0" width="256" height="256" fill="#BBBBBB"/>
+    <rect x="0" y="28.8" width="256" height="4" fill="#A6A6A6"/>
+
+    <!-- Top metallic beveled rail -->
+    <rect x="0" y="44.8" width="256" height="22.0" fill="#C2C2C2"/>
+    <rect x="0" y="51.8" width="256" height="8" fill="#9CA29C"/>
+    <rect x="0" y="59.8" width="256" height="7" fill="#73757B"/>
+
+    <!-- Deep dark-green LED matrix panel (full width, zero black bands) -->
+    <rect x="0" y="66.8" width="256" height="122.5" fill="#001800"/>
+
+    <!-- Unlit 5x6 square LED cells (very dim for high contrast) -->
+    <g shape-rendering="crispEdges">
+      <rect x="35.5" y="92.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="48.0" y="92.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="60.5" y="92.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="73.0" y="92.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="35.5" y="105.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="48.0" y="105.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="60.5" y="105.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="73.0" y="105.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="73.0" y="117.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="35.5" y="130.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="48.0" y="130.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="60.5" y="130.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="35.5" y="142.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="48.0" y="142.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="60.5" y="142.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="35.5" y="155.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="48.0" y="155.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="60.5" y="155.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="99.0" y="92.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="149.0" y="92.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="111.5" y="105.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="124.0" y="105.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="136.5" y="105.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="99.0" y="117.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="111.5" y="117.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="124.0" y="117.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="149.0" y="117.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="99.0" y="130.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="111.5" y="130.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="136.5" y="130.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="149.0" y="130.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="99.0" y="142.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="124.0" y="142.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="136.5" y="142.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="149.0" y="142.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="187.5" y="92.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="200.0" y="92.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="212.5" y="92.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="225.0" y="92.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="187.5" y="105.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="200.0" y="105.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="212.5" y="105.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="225.0" y="105.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="187.5" y="117.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="200.0" y="117.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="225.0" y="117.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="212.5" y="130.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="225.0" y="130.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="187.5" y="142.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="200.0" y="142.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="225.0" y="142.8" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="187.5" y="155.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="200.0" y="155.2" width="8.0" height="8.0" fill="#064400"/>
+      <rect x="212.5" y="155.2" width="8.0" height="8.0" fill="#064400"/>
+    </g>
+
+    <!-- Lit 5x6 square LED cells ("h2k") -->
+    <g shape-rendering="crispEdges">
+      <rect x="23.0" y="92.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="23.0" y="105.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="23.0" y="117.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="35.5" y="117.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="48.0" y="117.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="60.5" y="117.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="23.0" y="130.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="73.0" y="130.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="23.0" y="142.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="73.0" y="142.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="23.0" y="155.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="73.0" y="155.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="111.5" y="92.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="124.0" y="92.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="136.5" y="92.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="99.0" y="105.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="149.0" y="105.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="136.5" y="117.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="124.0" y="130.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="111.5" y="142.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="99.0" y="155.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="111.5" y="155.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="124.0" y="155.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="136.5" y="155.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="149.0" y="155.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="175.0" y="92.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="175.0" y="105.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="175.0" y="117.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="212.5" y="117.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="175.0" y="130.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="187.5" y="130.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="200.0" y="130.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="175.0" y="142.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="212.5" y="142.8" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="175.0" y="155.2" width="8.0" height="8.0" fill="#00FF00"/>
+      <rect x="225.0" y="155.2" width="8.0" height="8.0" fill="#00FF00"/>
+    </g>
+
+    <!-- Bottom metallic beveled rail (mirrored bevel) -->
+    <rect x="0" y="189.2" width="256" height="7" fill="#73757B"/>
+    <rect x="0" y="196.2" width="256" height="8" fill="#9CA29C"/>
+    <rect x="0" y="204.2" width="256" height="7" fill="#C2C2C2"/>
+
+    <!-- Symmetric bottom housing plate -->
+    <rect x="0" y="211.2" width="256" height="44.8" fill="#BBBBBB"/>
+    <rect x="0" y="223.2" width="256" height="4" fill="#A6A6A6"/>
+  </g>
+
+  <!-- Subtle outer rim so the icon reads cleanly on both light and dark taskbars -->
+  <rect x="2" y="2" width="252" height="252" rx="32" fill="none" stroke="#5A5E62" stroke-width="4"/>
+</svg>

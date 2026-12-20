@@ -6,6 +6,7 @@
 
     <application
         android:label="hell2k"
+        android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"
         android:isGame="true"
         android:hardwareAccelerated="true"
