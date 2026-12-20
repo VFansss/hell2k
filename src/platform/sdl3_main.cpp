@@ -53,8 +53,8 @@ void dispatch_interp_import(psprecomp::Runtime &rt, psprecomp::AllegrexContext &
 
 void sdl_audio_sink(const std::int16_t *samples, std::uint32_t frames) {
     if (!g_audio_stream || frames == 0u) return;
-    // Keep audio latency bounded (~120 ms max queued).
-    if (SDL_GetAudioStreamQueued(g_audio_stream) < 44100 * 4 / 8) {
+    // Allow up to ~250 ms queued so brief overlay-load / shader stalls do not underrun.
+    if (SDL_GetAudioStreamQueued(g_audio_stream) < 44100 * 4 / 4) {
         SDL_PutAudioStreamData(g_audio_stream, samples, static_cast<int>(frames * 2u * sizeof(std::int16_t)));
     }
 }
@@ -177,7 +177,8 @@ int main(int argc, char **argv) {
     if (window) {
         gl_ctx = SDL_GL_CreateContext(window);
         if (gl_ctx) {
-            SDL_GL_SetSwapInterval(1);
+            // Avoid double-blocking VSync + software sleep on 90/120 Hz Android displays.
+            SDL_GL_SetSwapInterval(0);
             use_gles = true;
         } else {
             SDL_DestroyWindow(window);
@@ -245,7 +246,12 @@ int main(int argc, char **argv) {
         if (use_gles) {
             ge_gl = std::make_unique<pspweb::GeGl>(rt.memory());
             if (ge_gl->init()) {
+#ifdef __ANDROID__
+                // 1x native PSP (480x272) keeps VRAM readbacks 4x faster on mobile GPUs.
+                ge_gl->set_render_scale(1);
+#else
                 ge_gl->set_render_scale(std::min(2, ge_gl->max_render_scale()));
+#endif
                 kernel.ge().set_gl(ge_gl.get());
             } else {
                 ge_gl.reset();
@@ -272,7 +278,12 @@ int main(int argc, char **argv) {
             }
             if (!running || g_request_exit.load(std::memory_order_relaxed)) break;
             poll_input(kernel, pad);
-            if (!kernel.frame(16.0)) {
+#ifdef __ANDROID__
+            constexpr double kFrameBudgetMs = 24.0;
+#else
+            constexpr double kFrameBudgetMs = 16.0;
+#endif
+            if (!kernel.frame(kFrameBudgetMs)) {
                 std::cerr << "[hell2k-sdl3] guest halted: " << kernel.halt_reason() << "\n";
                 break;
             }

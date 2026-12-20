@@ -144,6 +144,9 @@ Measured natively on Windows with **Emscripten 7.0.1 + Ninja** and **Microsoft E
   - `android/app/build.gradle.kts` reuses `build/native-sdl3/_deps/sdl3-src` when present (`-DFETCHCONTENT_SOURCE_DIR_SDL3=...`) to avoid re-cloning SDL3 locally.
   - Default Android data paths use `SDL_GetAndroidExternalStoragePath()` (`<ext>/disc` and `<ext>/ms0`).
   - Verified clean build of `android/app/build/outputs/apk/debug/app-debug.apk` (**13.35 MB**, zero game data, contains `lib/arm64-v8a/libSDL3.so` + `lib/arm64-v8a/libmain.so`).
+  - **Android Debug `-O0` trap & GLES3:** Gradle `assembleDebug` defaulted to `-O0` (~1 FPS in MIPS interpreter) and `ge_gl_stub.cpp` (CPU software rasterizer). Fixed by adding `-O3 -DNDEBUG` to `cFlags`/`cppFlags`, enabling `ge_gl.cpp` + `GLESv3` on `ANDROID`, setting `SDL_GL_SetSwapInterval(0)` (avoiding double VSync + sleep on 90/120 Hz phones), 1× native GLES3 scale, 250 ms audio queue, and 24 ms frame budget.
+  - **VRAM-tail texture drop (white backgrounds like Counting People):** `Ge::bind_texture()` called `memory_.raw_pointer(address, texture_bytes(fmt, buf_w, 512))` for POW2 512×512 backgrounds (272 visible rows) placed near the end of 2 MiB VRAM, returning `nullptr` and causing `build_gl_state()` to set `st.texture = false` (white untextured quad). Fixed by clamping `avail_bytes` to the end of VRAM/RAM instead of dropping the texture (`test_ge_vram_tail_texture_not_dropped`).
+
 
 
 

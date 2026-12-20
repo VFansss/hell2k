@@ -1286,18 +1286,36 @@ void Ge::bind_texture() {
 
     const bool in_vram = (address & 0x0F000000u) == 0x04000000u;
     const std::uint32_t bytes = texture_bytes(format, buf_width, std::max(height, 1u));
+    // PSP games routinely place a 480x272 background (POW2 height=512) near the end of
+    // the 2 MiB VRAM or RAM so that the visible rows fit while the unused tail rows
+    // extend past the segment boundary. Clamp the contiguous span instead of dropping
+    // the texture (which would otherwise render as an untextured white quad).
+    std::uint32_t avail_bytes = bytes;
+    const std::uint8_t *source = memory_.raw_pointer(address, bytes);
+    if (source == nullptr) {
+        if (in_vram) {
+            const std::uint32_t voff = address & 0x1FFFFFu;
+            avail_bytes = std::min(bytes, 0x200000u - voff);
+        } else {
+            const std::uint32_t phys = address & 0x1FFFFFFFu;
+            constexpr std::uint32_t kRamStart = 0x08000000u;
+            constexpr std::uint32_t kRamEnd = 0x0A000000u;
+            avail_bytes = (phys >= kRamStart && phys < kRamEnd) ? std::min(bytes, kRamEnd - phys) : 0u;
+        }
+        if (avail_bytes == 0u) return;
+        source = memory_.raw_pointer(address, avail_bytes);
+        if (source == nullptr) return;
+    }
     // GL drawing does not write VRAM; pull in GPU pixels this texture covers.
-    if (gl_ != nullptr && in_vram) gl_->prepare_vram_read(address, bytes); // may touch_vram()
-    const std::uint64_t stamp = in_vram ? vram_stamp(address, bytes) : 0u;
+    if (gl_ != nullptr && in_vram) gl_->prepare_vram_read(address, avail_bytes); // may touch_vram()
+    const std::uint64_t stamp = in_vram ? vram_stamp(address, avail_bytes) : 0u;
     auto found = textures_.find(key);
     if (found != textures_.end() && found->second.frame == texture_epoch_ &&
         (!in_vram || found->second.vram_generation == stamp)) {
         texture_ = &found->second;
         return;
     }
-    const std::uint8_t *source = memory_.raw_pointer(address, bytes);
-    if (source == nullptr) return; // fall back to direct sampling
-    const std::uint64_t hash = hash_bytes(source, bytes);
+    const std::uint64_t hash = hash_bytes(source, avail_bytes);
     if (found != textures_.end() && found->second.source_hash == hash) {
         found->second.frame = texture_epoch_;
         found->second.vram_generation = stamp;
@@ -1311,8 +1329,14 @@ void Ge::bind_texture() {
     }
     CachedTexture &cached = found->second;
     if (gl_ != nullptr) gl_->flush(); // pending GPU draws must not see the new contents
-    cached.texels.resize(static_cast<std::size_t>(width) * height);
-    for (std::uint32_t y = 0; y < height; ++y)
+    cached.texels.assign(static_cast<std::size_t>(width) * height, 0u);
+    // Compute how many rows are safely readable when clamped at the end of RAM.
+    std::uint32_t max_rows = height;
+    if (!in_vram && avail_bytes < bytes && bytes > 0u) {
+        const std::uint32_t row_bytes = std::max(1u, bytes / std::max(height, 1u));
+        max_rows = std::min(height, avail_bytes / row_bytes);
+    }
+    for (std::uint32_t y = 0; y < max_rows; ++y)
         for (std::uint32_t x = 0; x < width; ++x)
             cached.texels[y * width + x] = fetch_texel(static_cast<int>(x), static_cast<int>(y));
     cached.source_hash = hash;

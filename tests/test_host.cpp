@@ -314,6 +314,55 @@ void test_ge_texflush_invalidates_ram_texture() {
     CHECK(m.load32(fb_addr) == 0xFF00FF00u, "second draw after kTexFlush renders updated green texture");
 }
 
+void test_ge_vram_tail_texture_not_dropped() {
+    psprecomp::Runtime rt;
+    auto &m = rt.memory();
+    pspweb::Ge ge(m);
+
+    // Place a 512x512 RGBA8888 texture (1 MiB nominal) at 0x04180000 (only 512 KiB left in 2 MiB VRAM).
+    // Previously raw_pointer(address, 1 MiB) returned nullptr and dropped the texture to white.
+    constexpr std::uint32_t fb_addr = 0x04000000u;
+    constexpr std::uint32_t tex_addr = 0x04180000u;
+    constexpr std::uint32_t vtx_addr = 0x09010000u;
+    constexpr std::uint32_t list_addr = 0x09020000u;
+
+    for (std::uint32_t y = 0; y < 8u; ++y)
+        for (std::uint32_t x = 0; x < 8u; ++x)
+            m.store32(tex_addr + (y * 512u + x) * 4u, 0xFFFF0000u); // blue
+
+    m.store16(vtx_addr + 0u, 0u); m.store16(vtx_addr + 2u, 0u);
+    m.store16(vtx_addr + 4u, 0u); m.store16(vtx_addr + 6u, 0u); m.store16(vtx_addr + 8u, 0u);
+    m.store16(vtx_addr + 10u, 4u); m.store16(vtx_addr + 12u, 4u);
+    m.store16(vtx_addr + 14u, 4u); m.store16(vtx_addr + 16u, 4u); m.store16(vtx_addr + 18u, 0u);
+
+    std::uint32_t p = list_addr;
+    auto emit = [&](std::uint32_t cmd, std::uint32_t data) {
+        m.store32(p, (cmd << 24u) | (data & 0xFFFFFFu));
+        p += 4u;
+    };
+    emit(0x9Cu, fb_addr & 0xFFFFFFu);
+    emit(0x9Du, ((fb_addr >> 8u) & 0xFF0000u) | 64u);
+    emit(0xD2u, 3u);
+    emit(0xD4u, 0u);
+    emit(0xD5u, (63u << 10u) | 63u);
+    emit(0x1Eu, 1u);
+    emit(0xC3u, 3u);
+    emit(0xC9u, 0x103u);
+    emit(0xA0u, tex_addr & 0xFFFFFFu);
+    emit(0xA8u, ((tex_addr >> 8u) & 0x0F0000u) | 512u);
+    emit(0xB8u, (9u << 8u) | 9u); // 512x512
+    emit(0xCBu, 0u);
+    emit(0x12u, (1u << 23u) | (2u << 7u) | 2u);
+    emit(0x10u, (vtx_addr >> 8u) & 0x0F0000u);
+    emit(0x01u, vtx_addr & 0xFFFFFFu);
+    emit(0x04u, (6u << 16u) | 2u);
+    emit(0x0Fu, 0u);
+    emit(0x0Cu, 0u);
+    ge.run_list(list_addr, 0u);
+
+    CHECK(m.load32(fb_addr) == 0xFFFF0000u, "VRAM-tail 512x512 texture renders blue instead of dropping to white");
+}
+
 } // namespace
 
 int main() {
@@ -325,6 +374,7 @@ int main() {
     test_psmf_demuxer();
     test_wtf_hooks();
     test_ge_texflush_invalidates_ram_texture();
+    test_ge_vram_tail_texture_not_dropped();
 
     std::cout << "hell2k_tests: " << g_passed << " passed, " << g_failed << " failed\n";
     return g_failed == 0 ? 0 : 1;
