@@ -34,6 +34,7 @@ public class GameActivity extends SDLActivity {
     private static native void nativeRequestExit();
     private static native int nativeGetFps();
     private static native String nativeGetActiveOverlay();
+    private static native boolean nativeHasGamepad();
 
     private final Runnable hudPoller = new Runnable() {
         @Override
@@ -44,6 +45,7 @@ public class GameActivity extends SDLActivity {
                     if (showFps) {
                         overlayView.setFps(nativeGetFps());
                     }
+                    overlayView.setGamepadConnected(nativeHasGamepad());
                     String ov = nativeGetActiveOverlay();
                     if (ov == null) ov = "";
                     if (!ov.equals(lastOverlayId)) {

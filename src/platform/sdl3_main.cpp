@@ -45,6 +45,7 @@ std::atomic<int> g_touch_ly{128};
 std::atomic<bool> g_request_exit{false};
 std::atomic<bool> g_mute_audio{false};
 std::atomic<int> g_last_fps{0};
+std::atomic<bool> g_gamepad_connected{false};
 std::mutex g_overlay_mutex;
 std::string g_active_overlay_id;
 
@@ -151,6 +152,10 @@ JNIEXPORT jstring JNICALL Java_org_hell2k_app_GameActivity_nativeGetActiveOverla
     std::lock_guard<std::mutex> lock(g_overlay_mutex);
     return env->NewStringUTF(g_active_overlay_id.c_str());
 }
+
+JNIEXPORT jboolean JNICALL Java_org_hell2k_app_GameActivity_nativeHasGamepad(JNIEnv *, jclass) {
+    return g_gamepad_connected.load(std::memory_order_relaxed) ? JNI_TRUE : JNI_FALSE;
+}
 }
 #endif
 
@@ -251,6 +256,7 @@ int main(int argc, char **argv) {
         if (pad_count > 0) pad = SDL_OpenGamepad(ids[0]);
         SDL_free(ids);
     }
+    g_gamepad_connected.store(pad != nullptr, std::memory_order_relaxed);
 
     try {
         std::filesystem::create_directories(memstick_root);
@@ -318,6 +324,21 @@ int main(int argc, char **argv) {
             while (SDL_PollEvent(&ev)) {
                 if (ev.type == SDL_EVENT_QUIT) running = false;
                 if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_ESCAPE) running = false;
+                if (ev.type == SDL_EVENT_GAMEPAD_ADDED) {
+                    if (!pad) pad = SDL_OpenGamepad(ev.gdevice.which);
+                    g_gamepad_connected.store(pad != nullptr, std::memory_order_relaxed);
+                } else if (ev.type == SDL_EVENT_GAMEPAD_REMOVED) {
+                    if (pad && SDL_GetGamepadID(pad) == ev.gdevice.which) {
+                        SDL_CloseGamepad(pad);
+                        pad = nullptr;
+                        int cnt = 0;
+                        if (SDL_JoystickID *ids = SDL_GetGamepads(&cnt)) {
+                            if (cnt > 0) pad = SDL_OpenGamepad(ids[0]);
+                            SDL_free(ids);
+                        }
+                    }
+                    g_gamepad_connected.store(pad != nullptr, std::memory_order_relaxed);
+                }
             }
             if (!running || g_request_exit.load(std::memory_order_relaxed)) break;
 

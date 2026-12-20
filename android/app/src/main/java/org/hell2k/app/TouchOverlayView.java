@@ -54,6 +54,7 @@ public final class TouchOverlayView extends View {
 
     private PadMode padMode = PadMode.AUTO;
     private ControlProfile activeProfile = new ControlProfile();
+    private boolean gamepadConnected = false;
     private boolean showFps = true;
     private int currentFps = 0;
     private int currentButtons = 0;
@@ -113,7 +114,21 @@ public final class TouchOverlayView extends View {
         invalidate();
     }
 
-    private boolean isPadVisible() { return padMode != PadMode.OFF; }
+    public void setGamepadConnected(boolean connected) {
+        if (this.gamepadConnected != connected) {
+            this.gamepadConnected = connected;
+            if (connected && padMode == PadMode.AUTO && (currentButtons != 0 || currentLx != 128 || currentLy != 128)) {
+                currentButtons = 0;
+                currentLx = 128;
+                currentLy = 128;
+                analogPointerId = -1;
+                if (listener != null) listener.onInputChanged(0, 128, 128);
+            }
+            invalidate();
+        }
+    }
+
+    private boolean isPadVisible() { return padMode != PadMode.OFF && !(gamepadConnected && padMode == PadMode.AUTO); }
     private boolean isFull() { return padMode == PadMode.FULL; }
     private boolean isDpadEnabled() { return isFull() || activeProfile.dpad; }
     private boolean isAnalogEnabled() { return isFull() || activeProfile.analog; }
@@ -181,13 +196,31 @@ public final class TouchOverlayView extends View {
         super.onDraw(c);
         float corner = 16f * dp;
 
-        // Always draw top bar pills (PAD mode toggle, optional FPS badge, MENU/close).
-        String padLabel = padMode == PadMode.AUTO ? "AUTO" : (padMode == PadMode.FULL ? "FULL" : "PAD");
-        drawPill(c, padToggleRect, corner, padLabel, false, fillPaint, 11f * dp);
+        // Top bar: when a physical gamepad is connected (in AUTO mode), hide all virtual controls
+        // and keep only a subtle semi-transparent MENU button (plus optional FPS badge).
+        boolean minimalGamepadHud = gamepadConnected && padMode == PadMode.AUTO;
+        if (!minimalGamepadHud) {
+            String padLabel = padMode == PadMode.AUTO ? "AUTO" : (padMode == PadMode.FULL ? "FULL" : "PAD");
+            drawPill(c, padToggleRect, corner, padLabel, false, fillPaint, 11f * dp);
+        }
         if (showFps) {
             drawPill(c, fpsRect, corner, currentFps > 0 ? (currentFps + " FPS") : "-- FPS", false, fillPaint, 11f * dp);
         }
-        drawPill(c, menuRect, corner, "MENU  \u2715", false, menuFillPaint, 12f * dp);
+        if (minimalGamepadHud) {
+            Paint subtleBg = new Paint(menuFillPaint);
+            subtleBg.setAlpha(65);
+            Paint subtleStroke = new Paint(strokePaint);
+            subtleStroke.setAlpha(95);
+            c.drawRoundRect(menuRect, corner, corner, subtleBg);
+            c.drawRoundRect(menuRect, corner, corner, subtleStroke);
+            textPaint.setTextSize(12f * dp);
+            textPaint.setColor(Color.argb(145, 255, 255, 255));
+            Paint.FontMetrics fm = textPaint.getFontMetrics();
+            float y = menuRect.centerY() - (fm.ascent + fm.descent) * 0.5f;
+            c.drawText("MENU  \u2715", menuRect.centerX(), y, textPaint);
+        } else {
+            drawPill(c, menuRect, corner, "MENU  \u2715", false, menuFillPaint, 12f * dp);
+        }
 
         if (!isPadVisible()) return;
 
@@ -271,7 +304,7 @@ public final class TouchOverlayView extends View {
                 if (listener != null) listener.onMenuRequested();
                 return true;
             }
-            if (padToggleRect.contains(x, y)) {
+            if (!(gamepadConnected && padMode == PadMode.AUTO) && padToggleRect.contains(x, y)) {
                 padMode = (padMode == PadMode.AUTO) ? PadMode.FULL
                         : (padMode == PadMode.FULL ? PadMode.OFF : PadMode.AUTO);
                 if (!isPadVisible() && (currentButtons != 0 || currentLx != 128 || currentLy != 128)) {
