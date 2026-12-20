@@ -187,7 +187,7 @@ public class GameActivity extends SDLActivity {
         args.add("--disc");
         args.add(GameFiles.discDir(this).getAbsolutePath());
         args.add("--ms");
-        args.add(GameFiles.ms0Dir(this).getAbsolutePath());
+        args.add(GameFiles.ms0Dir(this, debugMode).getAbsolutePath());
         args.add(skipIntro ? "--skip-intro" : "--no-skip-intro");
         args.add(fpsOn ? "--show-fps" : "--no-fps");
         args.add("--scale");

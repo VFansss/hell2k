@@ -184,10 +184,11 @@ int main(int argc, char **argv) {
     wtf_cfg.render_scale = 2;
 #endif
 
+    bool ms_explicit = false;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--disc" && i + 1 < argc) disc_root = argv[++i];
-        else if (arg == "--ms" && i + 1 < argc) memstick_root = argv[++i];
+        else if (arg == "--ms" && i + 1 < argc) { memstick_root = argv[++i]; ms_explicit = true; }
         else if (arg == "--max-frames" && i + 1 < argc) max_frames = std::stoi(argv[++i]);
         else if (arg == "--skip-intro") wtf_cfg.skip_intro = true;
         else if (arg == "--no-skip-intro") wtf_cfg.skip_intro = false;
@@ -196,6 +197,10 @@ int main(int argc, char **argv) {
         else if (arg == "--no-fps") wtf_cfg.show_fps = false;
         else if (arg == "--scale" && i + 1 < argc) wtf_cfg.render_scale = std::clamp(std::stoi(argv[++i]), 1, 4);
         else if (arg[0] != '-') module_path = arg;
+    }
+    // Keep Debug Mode saves completely isolated from normal saves (never synced).
+    if (wtf_cfg.debug_mode && !ms_explicit) {
+        memstick_root += "_debug";
     }
     if (module_path.empty()) {
         module_path = disc_root + "/PSP_GAME/SYSDIR/BOOT.BIN";

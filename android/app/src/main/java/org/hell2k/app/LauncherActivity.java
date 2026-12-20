@@ -65,6 +65,9 @@ public class LauncherActivity extends Activity {
 
         buildUi();
         refreshState(backFromGame);
+        if (!GameFiles.isReady(this) && GameFiles.hasBundledDisc(this)) {
+            unpackBundledDisc();
+        }
     }
 
     @Override
@@ -187,7 +190,7 @@ public class LauncherActivity extends Activity {
         card.addView(makeToggle("Skip intro logos (D3 / Sony)", PREF_SKIP_INTRO, true, prefs));
         card.addView(makeToggle("Show FPS counter", PREF_SHOW_FPS, true, prefs));
         card.addView(makeToggle("2x HD resolution (960x544)", PREF_HD_SCALE, false, prefs));
-        card.addView(makeToggle("Debug mode (unlocks & diagnostics)", PREF_DEBUG_MODE, false, prefs));
+        card.addView(makeToggle("Debug mode (isolated save, unlocks all)", PREF_DEBUG_MODE, false, prefs));
 
         TextView footer = new TextView(this);
         footer.setText("hell2k v" + BuildConfig.VERSION_NAME + "  \u2022  In-game: tap MENU (top-right) to return here, PAD (top-left) to toggle touch controls.");
@@ -207,8 +210,12 @@ public class LauncherActivity extends Activity {
         cb.setTextColor(Color.rgb(225, 232, 248));
         cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         cb.setChecked(prefs.getBoolean(key, defVal));
-        cb.setOnCheckedChangeListener((buttonView, isChecked) ->
-                prefs.edit().putBoolean(key, isChecked).apply());
+        cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            prefs.edit().putBoolean(key, isChecked).apply();
+            if (PREF_DEBUG_MODE.equals(key)) {
+                refreshState(false);
+            }
+        });
         return cb;
     }
 
@@ -233,15 +240,23 @@ public class LauncherActivity extends Activity {
         if (ready) {
             String name = GameFiles.sourceName(this);
             readyFileView.setText("Ready: " + (name != null ? name : "Work Time Fun (imported)"));
-            SaveSummary recap = SaveSummary.load(GameFiles.ms0Dir(this));
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            boolean debugMode = prefs.getBoolean(PREF_DEBUG_MODE, false);
+            SaveSummary recap = SaveSummary.load(GameFiles.ms0Dir(this, debugMode));
             if (recap != null) {
-                saveRecapView.setText(String.format(Locale.US,
+                String prefix = debugMode ? "[DEBUG SAVE \u2014 isolated, never synced]\n" : "";
+                saveRecapView.setText(prefix + String.format(Locale.US,
                         "Player: %s   \u2022   $%,d\nJobs: %d/%d   \u2022   Tools: %d/%d   \u2022   Trinkets: %d/%d",
                         recap.playerName.isEmpty() ? "Wtf Jr." : recap.playerName,
                         recap.money,
                         recap.jobsUnlocked, recap.jobsTotal,
                         recap.toolsUnlocked, recap.toolsTotal,
                         recap.trinketsOwned, recap.trinketsTotal));
+                saveRecapView.setTextColor(debugMode ? Color.rgb(255, 215, 130) : Color.rgb(215, 224, 245));
+                saveRecapView.setVisibility(View.VISIBLE);
+            } else if (debugMode) {
+                saveRecapView.setText("[DEBUG SAVE \u2014 isolated, never synced]\nNo debug save yet (main save is untouched).");
+                saveRecapView.setTextColor(Color.rgb(255, 215, 130));
                 saveRecapView.setVisibility(View.VISIBLE);
             } else {
                 saveRecapView.setVisibility(View.GONE);
@@ -274,6 +289,37 @@ public class LauncherActivity extends Activity {
             return;
         }
         importIso(data.getData());
+    }
+
+    private void unpackBundledDisc() {
+        setBusy(true);
+        progressBar.setProgress(0);
+        statusView.setTextColor(Color.rgb(170, 210, 255));
+        statusView.setText("Preparing bundled game data...");
+
+        io.execute(() -> {
+            try {
+                GameFiles.importBundledDisc(getApplicationContext(), (done, total, bytesDone, totalBytes, current) -> {
+                    int pct = total > 0 ? (done * 100) / total : 0;
+                    String msg = String.format(Locale.US, "Unpacking %d/%d (%d%%) \u2014 %s", done, total, pct, current);
+                    main.post(() -> {
+                        progressBar.setProgress(pct);
+                        statusView.setText(msg);
+                    });
+                });
+                main.post(() -> {
+                    setBusy(false);
+                    refreshState(false);
+                    startGame();
+                });
+            } catch (Exception e) {
+                final String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                main.post(() -> {
+                    setBusy(false);
+                    setError("Bundled unpack failed: " + err);
+                });
+            }
+        });
     }
 
     private void importIso(Uri uri) {
