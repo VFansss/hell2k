@@ -45,6 +45,7 @@ public:
         intro_frames_remaining_ = cfg.skip_intro ? kIntroSkipFrames : 0;
         intro_frame_counter_ = 0;
     }
+    void set_debug_mode(bool enabled) noexcept { config_.debug_mode = enabled; }
     [[nodiscard]] const WtfConfig &config() const noexcept { return config_; }
 
     void set_save_offsets(const WtfSaveOffsets &offsets) noexcept { save_offsets_ = offsets; }
@@ -66,6 +67,12 @@ public:
     // moving onto or triggering the hidden single-slot options).
     bool filter_system_menu_input(const psprecomp::GuestMemory &mem, std::uint32_t &buttons) noexcept;
     bool step_system_menu_shortcut(psprecomp::GuestMemory &mem) noexcept;
+
+    // Secret Debug Mode triggers (active in main menu / HOME when no minigame overlay is loaded):
+    // - Konami code on pad/keyboard: Up, Up, Down, Down, Left, Right, Left, Right, Circle, Cross
+    // - Typing "debugpower" on desktop keyboard
+    bool feed_konami_buttons(std::uint32_t user_buttons, bool in_main_menu) noexcept;
+    bool feed_debug_char(char ch, bool in_main_menu) noexcept;
 
     // Applies debug money & unlock-all patches to the tracked SaveData buffer when debug_mode is on.
     bool apply_debug_patches(psprecomp::GuestMemory &mem) noexcept;
@@ -91,6 +98,9 @@ private:
     int intro_frames_remaining_{0};
     int intro_frame_counter_{0};
     int sys_menu_pulse_{0};
+    std::uint32_t prev_konami_buttons_{0u};
+    std::size_t konami_pos_{0u};
+    std::size_t debug_word_pos_{0u};
     std::uint32_t savedata_addr_{0u};
     std::uint32_t savedata_size_{0u};
     std::uint64_t last_overlay_hash_{0u};

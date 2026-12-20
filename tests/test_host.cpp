@@ -306,6 +306,21 @@ void test_wtf_hooks() {
     m.store32(hell2k::kStartMenuAddress + 4u, 5u);
     CHECK(hooks.step_system_menu_shortcut(m) && m.load32(hell2k::kStartMenuAddress + 4u) == 0u,
           "blocks Save result code from triggering");
+
+    // Secret Debug Mode triggers: Konami Code & "debugpower" (only in main menu).
+    const std::uint32_t konami[10] = {0x10u, 0x10u, 0x40u, 0x40u, 0x80u, 0x20u, 0x80u, 0x20u, 0x2000u, 0x4000u};
+    bool konami_hit = false;
+    for (std::uint32_t b : konami) {
+        konami_hit |= hooks.feed_konami_buttons(b, true);
+        (void)hooks.feed_konami_buttons(0u, true);
+    }
+    CHECK(konami_hit, "Konami code triggers debug mode in main menu");
+    bool word_hit = false;
+    for (char c : std::string("debugpower")) {
+        word_hit |= hooks.feed_debug_char(c, true);
+    }
+    CHECK(word_hit, "typing 'debugpower' triggers debug mode in main menu");
+    CHECK(!hooks.feed_debug_char('d', false), "debug word ignored inside minigame overlay");
 }
 
 void test_ge_texflush_invalidates_ram_texture() {

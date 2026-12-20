@@ -288,9 +288,10 @@ int main(int argc, char **argv) {
         }
     }
 #endif
+    std::string debug_memstick_root = memstick_root + "_debug";
     // Keep Debug Mode saves completely isolated from normal saves (never synced).
     if (wtf_cfg.debug_mode && !ms_explicit) {
-        memstick_root += "_debug";
+        memstick_root = debug_memstick_root;
     }
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
@@ -444,11 +445,31 @@ int main(int argc, char **argv) {
         auto next_frame = fps_window_start;
         std::uint32_t last_user_buttons = 0u;
 
+        auto activate_debug_mode = [&](const char *trigger) {
+            if (wtf_cfg.debug_mode) return;
+            wtf_cfg.debug_mode = true;
+            wtf_hooks.set_debug_mode(true);
+            if (!ms_explicit) {
+                kernel.set_roots(disc_root, debug_memstick_root);
+            }
+            (void)wtf_hooks.apply_debug_patches(rt.memory());
+            std::cerr << "[hell2k-sdl3] DEBUG MODE activated via " << trigger
+                      << " (isolated save: " << (ms_explicit ? memstick_root : debug_memstick_root) << ")\n";
+        };
+
         while (running && !g_request_exit.load(std::memory_order_relaxed)) {
+            const bool in_main_menu = g_active_overlay_id.empty();
             SDL_Event ev;
             while (SDL_PollEvent(&ev)) {
                 if (ev.type == SDL_EVENT_QUIT) running = false;
                 if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_ESCAPE) running = false;
+                if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat &&
+                    ev.key.key >= SDLK_A && ev.key.key <= SDLK_Z) {
+                    const char ch = static_cast<char>('a' + (ev.key.key - SDLK_A));
+                    if (wtf_hooks.feed_debug_char(ch, in_main_menu)) {
+                        activate_debug_mode("keyboard 'debugpower'");
+                    }
+                }
                 if (ev.type == SDL_EVENT_GAMEPAD_ADDED) {
                     if (!pad) pad = SDL_OpenGamepad(ev.gdevice.which);
                     g_gamepad_connected.store(pad != nullptr, std::memory_order_relaxed);
@@ -471,6 +492,9 @@ int main(int argc, char **argv) {
             const bool skipping_intro = wtf_hooks.step_intro_skip(last_user_buttons, injected_buttons);
             g_mute_audio.store(skipping_intro, std::memory_order_relaxed);
             last_user_buttons = poll_input(kernel, pad, injected_buttons, wtf_hooks, rt.memory());
+            if (wtf_hooks.feed_konami_buttons(last_user_buttons, in_main_menu)) {
+                activate_debug_mode("Konami Code");
+            }
 
 #ifdef __ANDROID__
             constexpr double kFrameBudgetMs = 24.0;
@@ -517,7 +541,8 @@ int main(int argc, char **argv) {
                 g_last_fps.store(fps, std::memory_order_relaxed);
 #ifndef __ANDROID__
                 if (wtf_cfg.show_fps && window) {
-                    const std::string title = "hell2k — WTF: Work Time Fun (" + std::to_string(fps) + " FPS)";
+                    const std::string title = std::string("hell2k — WTF: Work Time Fun (") + std::to_string(fps) +
+                                              " FPS)" + (wtf_cfg.debug_mode ? " [DEBUG]" : "");
                     SDL_SetWindowTitle(window, title.c_str());
                 }
 #endif

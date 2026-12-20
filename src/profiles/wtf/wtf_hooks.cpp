@@ -10,8 +10,16 @@ namespace hell2k {
 
 namespace {
 constexpr std::uint32_t kPspUp = 0x0010u;
+constexpr std::uint32_t kPspRight = 0x0020u;
 constexpr std::uint32_t kPspDown = 0x0040u;
+constexpr std::uint32_t kPspLeft = 0x0080u;
+constexpr std::uint32_t kPspCircle = 0x2000u;
 constexpr std::uint32_t kPspCross = 0x4000u;
+
+constexpr std::uint32_t kKonamiSeq[10] = {
+    kPspUp, kPspUp, kPspDown, kPspDown, kPspLeft, kPspRight, kPspLeft, kPspRight, kPspCircle, kPspCross,
+};
+constexpr const char *kDebugWord = "debugpower";
 
 std::uint32_t read_le32(const std::uint8_t *p) noexcept {
     std::uint32_t v = 0u;
@@ -189,6 +197,47 @@ bool WtfHooks::step_system_menu_shortcut(psprecomp::GuestMemory &mem) noexcept {
         clamped = true;
     }
     return clamped;
+}
+
+bool WtfHooks::feed_konami_buttons(std::uint32_t user_buttons, bool in_main_menu) noexcept {
+    const std::uint32_t pressed = user_buttons & ~prev_konami_buttons_;
+    prev_konami_buttons_ = user_buttons;
+    if (!in_main_menu) {
+        konami_pos_ = 0u;
+        return false;
+    }
+    constexpr std::uint32_t kTrackedMask = kPspUp | kPspDown | kPspLeft | kPspRight | kPspCircle | kPspCross;
+    const std::uint32_t relevant = pressed & kTrackedMask;
+    if (relevant == 0u) return false;
+    if (relevant == kKonamiSeq[konami_pos_]) {
+        ++konami_pos_;
+        if (konami_pos_ >= 10u) {
+            konami_pos_ = 0u;
+            return true;
+        }
+        return false;
+    }
+    konami_pos_ = (relevant == kKonamiSeq[0]) ? 1u : 0u;
+    return false;
+}
+
+bool WtfHooks::feed_debug_char(char ch, bool in_main_menu) noexcept {
+    if (!in_main_menu) {
+        debug_word_pos_ = 0u;
+        return false;
+    }
+    if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    if (ch < 'a' || ch > 'z') return false;
+    if (ch == kDebugWord[debug_word_pos_]) {
+        ++debug_word_pos_;
+        if (kDebugWord[debug_word_pos_] == '\0') {
+            debug_word_pos_ = 0u;
+            return true;
+        }
+        return false;
+    }
+    debug_word_pos_ = (ch == kDebugWord[0]) ? 1u : 0u;
+    return false;
 }
 
 bool WtfHooks::apply_debug_patches(psprecomp::GuestMemory &mem) noexcept {
