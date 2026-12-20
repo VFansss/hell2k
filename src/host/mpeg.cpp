@@ -146,13 +146,14 @@ void Kernel::install_mpeg() {
     auto demux_state = std::make_shared<MpegDemuxState>();
 
     auto pull_packs = [&m, demux_state](std::uint32_t mpeg) {
-        if (mpeg == 0u) return;
+        if (mpeg == 0u || !m.contains(mpeg, 4u)) return;
         const std::uint32_t handle = m.load32(mpeg);
-        const std::uint32_t rb = handle != 0u ? m.load32(handle + 16u) : 0u;
-        if (rb == 0u) return;
-        const std::uint32_t avail = m.load32(rb + kRbPacketsAvail);
-        if (avail == 0u) return;
+        if (handle == 0u || !m.contains(handle + 16u, 4u)) return;
+        const std::uint32_t rb = m.load32(handle + 16u);
+        if (rb == 0u || !m.contains(rb, 40u)) return;
         const std::uint32_t total = std::max(m.load32(rb + kRbPackets), 1u);
+        const std::uint32_t avail = std::min(m.load32(rb + kRbPacketsAvail), total);
+        if (avail == 0u) return;
         const std::uint32_t read_idx = m.load32(rb + kRbPacketsRead);
         const std::uint32_t data_base = m.load32(rb + kRbData);
         std::vector<std::uint8_t> raw;

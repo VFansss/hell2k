@@ -42,6 +42,9 @@ public final class TouchOverlayView extends View {
     private boolean showFps = true;
     private int currentFps = 0;
     private int currentButtons = 0;
+    private int currentLx = 128;
+    private int currentLy = 128;
+    private int analogPointerId = -1;
 
     // Layout geometry (recomputed on size change).
     private final RectF menuRect = new RectF();
@@ -53,6 +56,7 @@ public final class TouchOverlayView extends View {
     private final RectF startRect = new RectF();
 
     private float dpadCx, dpadCy, dpadRadius;
+    private float analogCx, analogCy, analogRadius, analogThumbR;
     private float faceCx, faceCy, faceOrbit, faceBtnR;
 
     public TouchOverlayView(Context context, Listener listener) {
@@ -111,9 +115,15 @@ public final class TouchOverlayView extends View {
         rRect.set(w - margin - shoulderW, shoulderY, w - margin, shoulderY + shoulderH);
 
         float unit = Math.min(w, h);
-        dpadRadius = Math.max(54f * dp, Math.min(76f * dp, unit * 0.21f));
-        dpadCx = margin + dpadRadius + 12f * dp;
+        dpadRadius = Math.max(52f * dp, Math.min(72f * dp, unit * 0.20f));
+        dpadCx = margin + dpadRadius + 10f * dp;
         dpadCy = h - margin - dpadRadius - 12f * dp;
+
+        // Compact PSP Analog Stick placed to the bottom-right of the D-pad (essential for Eye Spy, etc.).
+        analogRadius = Math.max(30f * dp, Math.min(40f * dp, unit * 0.11f));
+        analogThumbR = analogRadius * 0.44f;
+        analogCx = dpadCx + dpadRadius + analogRadius + 14f * dp;
+        analogCy = h - margin - analogRadius - 8f * dp;
 
         faceBtnR = Math.max(24f * dp, Math.min(32f * dp, unit * 0.088f));
         faceOrbit = faceBtnR * 1.55f;
@@ -157,6 +167,14 @@ public final class TouchOverlayView extends View {
         drawDpadArm(c, dpadCx - armW * 0.5f, dpadCy + armW * 0.45f, dpadCx + armW * 0.5f, dpadCy + armLen, (currentButtons & BTN_DOWN) != 0, "\u25BC");
         drawDpadArm(c, dpadCx - armLen, dpadCy - armW * 0.5f, dpadCx - armW * 0.45f, dpadCy + armW * 0.5f, (currentButtons & BTN_LEFT) != 0, "\u25C0");
         drawDpadArm(c, dpadCx + armW * 0.45f, dpadCy - armW * 0.5f, dpadCx + armLen, dpadCy + armW * 0.5f, (currentButtons & BTN_RIGHT) != 0, "\u25B6");
+
+        // Mini PSP Analog Stick (bottom-right of D-Pad)
+        c.drawCircle(analogCx, analogCy, analogRadius, fillPaint);
+        c.drawCircle(analogCx, analogCy, analogRadius, strokePaint);
+        float nubX = analogCx + ((currentLx - 128) / 128f) * (analogRadius - analogThumbR * 0.6f);
+        float nubY = analogCy + ((currentLy - 128) / 128f) * (analogRadius - analogThumbR * 0.6f);
+        c.drawCircle(nubX, nubY, analogThumbR, analogPointerId >= 0 ? activeFillPaint : fillPaint);
+        c.drawCircle(nubX, nubY, analogThumbR, strokePaint);
 
         // PSP Face Buttons (Triangle, Circle, Cross, Square)
         drawFaceButton(c, faceCx, faceCy - faceOrbit, "\u25B3", Color.rgb(90, 220, 150), (currentButtons & BTN_TRIANGLE) != 0);
@@ -210,12 +228,24 @@ public final class TouchOverlayView extends View {
             }
             if (padToggleRect.contains(x, y)) {
                 padVisible = !padVisible;
-                if (!padVisible && currentButtons != 0) {
+                if (!padVisible && (currentButtons != 0 || currentLx != 128 || currentLy != 128)) {
                     currentButtons = 0;
+                    currentLx = 128;
+                    currentLy = 128;
+                    analogPointerId = -1;
                     if (listener != null) listener.onInputChanged(0, 128, 128);
                 }
                 invalidate();
                 return true;
+            }
+            // Capture analog pointer if touch starts inside the mini analog stick.
+            if (padVisible && analogPointerId < 0) {
+                float adx = x - analogCx;
+                float ady = y - analogCy;
+                float hitA = analogRadius * 1.35f;
+                if (adx * adx + ady * ady <= hitA * hitA) {
+                    analogPointerId = event.getPointerId(actionIndex);
+                }
             }
         }
 
@@ -223,7 +253,16 @@ public final class TouchOverlayView extends View {
             return false;
         }
 
+        if (action == MotionEvent.ACTION_CANCEL) {
+            analogPointerId = -1;
+        } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP)
+                && event.getPointerId(actionIndex) == analogPointerId) {
+            analogPointerId = -1;
+        }
+
         int buttons = 0;
+        int lx = 128;
+        int ly = 128;
         boolean hitAny = false;
         int count = event.getPointerCount();
         for (int i = 0; i < count; i++) {
@@ -236,6 +275,21 @@ public final class TouchOverlayView extends View {
             float x = event.getX(i);
             float y = event.getY(i);
 
+            if (event.getPointerId(i) == analogPointerId) {
+                hitAny = true;
+                float dx = x - analogCx;
+                float dy = y - analogCy;
+                float dist = (float) Math.hypot(dx, dy);
+                float maxDist = Math.max(1f, analogRadius);
+                if (dist > maxDist) {
+                    dx = (dx / dist) * maxDist;
+                    dy = (dy / dist) * maxDist;
+                }
+                lx = Math.max(0, Math.min(255, Math.round(128f + (dx / maxDist) * 127f)));
+                ly = Math.max(0, Math.min(255, Math.round(128f + (dy / maxDist) * 127f)));
+                continue;
+            }
+
             if (lRect.contains(x, y)) { buttons |= BTN_L; hitAny = true; continue; }
             if (rRect.contains(x, y)) { buttons |= BTN_R; hitAny = true; continue; }
             if (selectRect.contains(x, y)) { buttons |= BTN_SELECT; hitAny = true; continue; }
@@ -245,7 +299,7 @@ public final class TouchOverlayView extends View {
             float dx = x - dpadCx;
             float dy = y - dpadCy;
             float dist2 = dx * dx + dy * dy;
-            float maxR = dpadRadius * 1.25f;
+            float maxR = dpadRadius * 1.18f;
             if (dist2 <= maxR * maxR) {
                 hitAny = true;
                 float deadzone = dpadRadius * 0.22f;
@@ -268,12 +322,15 @@ public final class TouchOverlayView extends View {
             if (distSq(x, y, faceCx - faceOrbit, faceCy) <= hitR2) { buttons |= BTN_SQUARE; hitAny = true; }
         }
 
-        if (buttons != currentButtons) {
+        if (buttons != currentButtons || lx != currentLx || ly != currentLy) {
             currentButtons = buttons;
-            if (listener != null) listener.onInputChanged(currentButtons, 128, 128);
+            currentLx = lx;
+            currentLy = ly;
+            if (listener != null) listener.onInputChanged(currentButtons, currentLx, currentLy);
             invalidate();
         }
-        return hitAny || currentButtons != 0 || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL;
+        return hitAny || currentButtons != 0 || analogPointerId >= 0
+                || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL;
     }
 
     private static float distSq(float x1, float y1, float x2, float y2) {

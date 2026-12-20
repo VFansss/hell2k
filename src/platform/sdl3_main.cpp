@@ -56,10 +56,21 @@ void dispatch_interp_import(psprecomp::Runtime &rt, psprecomp::AllegrexContext &
 
 void sdl_audio_sink(const std::int16_t *samples, std::uint32_t frames) {
     if (!g_audio_stream || frames == 0u || g_mute_audio.load(std::memory_order_relaxed)) return;
-    // Allow up to ~250 ms queued so brief overlay-load / shader stalls do not underrun.
-    if (SDL_GetAudioStreamQueued(g_audio_stream) < 44100 * 4 / 4) {
-        SDL_PutAudioStreamData(g_audio_stream, samples, static_cast<int>(frames * 2u * sizeof(std::int16_t)));
+    // Adaptive low-latency audio pacing (~50 ms target, ~120 ms hard cap):
+    // smoothly nudges playback ratio (+/-2%) instead of dropping chunks so audio never crackles or drifts.
+    const int queued = SDL_GetAudioStreamQueued(g_audio_stream);
+    constexpr int kBytesPerSec = 44100 * 4;
+    if (queued > kBytesPerSec / 8) { // > 125 ms: hard safety cap
+        return;
     }
+    if (queued > kBytesPerSec / 14) { // > ~71 ms: gently speed up to shed latency
+        SDL_SetAudioStreamFrequencyRatio(g_audio_stream, 1.02f);
+    } else if (queued < kBytesPerSec / 40) { // < 25 ms: gently slow down to prevent underrun
+        SDL_SetAudioStreamFrequencyRatio(g_audio_stream, 0.985f);
+    } else {
+        SDL_SetAudioStreamFrequencyRatio(g_audio_stream, 1.0f);
+    }
+    SDL_PutAudioStreamData(g_audio_stream, samples, static_cast<int>(frames * 2u * sizeof(std::int16_t)));
 }
 
 std::uint32_t poll_input(pspweb::Kernel &kernel, SDL_Gamepad *pad, std::uint32_t extra_buttons) {
@@ -362,11 +373,13 @@ int main(int argc, char **argv) {
             if (skipping_intro) {
                 next_frame = now;
             } else {
-                next_frame += std::chrono::microseconds(16683);
+                // Exact 59.940 Hz PSP vblank cadence using SDL3 nanosecond-precise sleep
+                // (avoids millisecond truncation to 16ms = 62.5 FPS which caused audio buffer overflow crackles).
+                next_frame += std::chrono::nanoseconds(16683333);
                 if (next_frame > now) {
-                    SDL_Delay(static_cast<std::uint32_t>(
-                        std::chrono::duration_cast<std::chrono::milliseconds>(next_frame - now).count()));
-                } else {
+                    const auto wait_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(next_frame - now).count();
+                    if (wait_ns > 0) SDL_DelayPrecise(static_cast<Uint64>(wait_ns));
+                } else if (now - next_frame > std::chrono::milliseconds(50)) {
                     next_frame = now;
                 }
             }
