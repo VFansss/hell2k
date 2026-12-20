@@ -181,6 +181,7 @@ std::array<std::uint8_t, 7> glyph5x7(char c) noexcept {
     if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
     switch (c) {
     case 'A': return {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11};
+    case 'C': return {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E};
     case 'D': return {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E};
     case 'E': return {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F};
     case 'F': return {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10};
@@ -195,6 +196,7 @@ std::array<std::uint8_t, 7> glyph5x7(char c) noexcept {
     case 'T': return {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04};
     case 'V': return {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04};
     case 'X': return {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11};
+    case 'Y': return {0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04};
     case '1': return {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E};
     case '2': return {0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F};
     case '3': return {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E};
@@ -239,7 +241,7 @@ void clear_swizzled_4bpp_rect(std::uint8_t *pixels, int x0, int y0, int x1, int 
 }
 
 void stamp_system_menu_labels(std::uint8_t *pixels, const WtfConfig &cfg) noexcept {
-    clear_swizzled_4bpp_rect(pixels, 40, 0, 124, 8);   // Row 3 ("Auto Save") -> blank
+    clear_swizzled_4bpp_rect(pixels, 40, 0, 124, 8);   // Row 3 ("Auto Save") -> "SAVE SYNC"
     clear_swizzled_4bpp_rect(pixels, 59, 45, 97, 53);  // Row 0 ("Save") -> "RES nX"
     clear_swizzled_4bpp_rect(pixels, 0, 54, 90, 62);   // Row 1 ("Erase Data") -> "SKIP: ON/OFF"
 
@@ -247,6 +249,7 @@ void stamp_system_menu_labels(std::uint8_t *pixels, const WtfConfig &cfg) noexce
     std::snprintf(res_buf, sizeof(res_buf), "RES %dX", std::clamp(cfg.render_scale, 1, 4));
     draw_text_swizzled_4bpp(pixels, 60, 45, res_buf, 15u);
     draw_text_swizzled_4bpp(pixels, 1, 54, cfg.skip_intro ? "SKIP: ON" : "SKIP: OFF", 15u);
+    draw_text_swizzled_4bpp(pixels, 42, 0, "SAVE SYNC", 15u);
 }
 
 // Finds all live copies of the 152x80 4bpp swizzled Start Menu texture (m99_tx010_001_start)
@@ -294,16 +297,18 @@ bool WtfHooks::filter_system_menu_input(psprecomp::GuestMemory &mem, std::uint32
     const std::uint32_t anim = mem.load32(model_ptr + 112u);
 
     if (anim == 9u) {
-        // Row 3 is hidden/reserved: bounce back up to Row 2 (Change Profile).
-        buttons &= ~(kPspDown | kPspCross);
-        if ((++sys_menu_pulse_ & 1) != 0) buttons |= kPspUp;
+        // Row 3 ("SAVE SYNC"): intercept Cross to open cross-platform Memory Card Sync menu
+        // without ever entering the PSP Auto Save submenu.
+        if ((newly_pressed & kPspCross) != 0u) {
+            save_sync_requested_ = true;
+        }
+        buttons &= ~kPspCross;
         return true;
     }
     sys_menu_pulse_ = 0;
     if (anim == 8u) {
-        // Block moving down onto the hidden Row 3.
-        buttons &= ~kPspDown;
-        return true;
+        // Row 2 ("Change Profile"): allow both Cross and navigating down to Row 3 ("SAVE SYNC").
+        return false;
     }
     if (anim == 6u || anim == 7u) {
         // Intercept Cross on Row 0 (RES) and Row 1 (SKIP) so Save / Erase Data never trigger.

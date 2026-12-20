@@ -67,13 +67,18 @@ public:
     //   Row 0 (anim 6): RES 1X..4X (cycles render scale live)
     //   Row 1 (anim 7): SKIP: OFF / ON (toggles skip_intro live)
     //   Row 2 (anim 8): Change Profile (native Enter Profile screen)
-    //   Row 3 (anim 9): hidden / locked
+    //   Row 3 (anim 9): SAVE SYNC (opens cross-platform E2EE Memory Card menu)
     bool filter_system_menu_input(psprecomp::GuestMemory &mem, std::uint32_t &buttons) noexcept;
     bool step_system_menu_shortcut(psprecomp::GuestMemory &mem) noexcept;
     bool consume_config_changed() noexcept {
         const bool c = config_changed_;
         config_changed_ = false;
         return c;
+    }
+    bool consume_save_sync_requested() noexcept {
+        const bool r = save_sync_requested_;
+        save_sync_requested_ = false;
+        return r;
     }
 
     // Renders a clean-room WTF-styled top bar ("READING SAVEDATA...") into an RGBA8888 buffer.
@@ -111,6 +116,7 @@ private:
     int sys_menu_pulse_{0};
     bool masked_start_tex_{false};
     bool config_changed_{false};
+    bool save_sync_requested_{false};
     std::vector<std::uint32_t> start_tex_addrs_;
     std::uint32_t prev_sys_buttons_{0u};
     std::uint32_t prev_konami_buttons_{0u};

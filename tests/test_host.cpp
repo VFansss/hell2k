@@ -2,6 +2,7 @@
 // Runs on Windows / macOS / Linux without game assets.
 
 #include "kernel.hpp"
+#include "memory_card_sync.hpp"
 #include "psmf_demuxer.hpp"
 #include "wtf_hooks.hpp"
 #include "psprecomp/interpreter.hpp"
@@ -312,12 +313,16 @@ void test_wtf_hooks() {
           "Cross on SKIP row toggles skip_intro");
     m.store32(fake_model + 112u, 8u); // Row 2: Change Profile
     btns = 0x4040u; // Cross + Down
-    CHECK(hooks.filter_system_menu_input(m, btns), "system menu filter active on Change Profile row");
-    CHECK(btns == 0x4000u, "allows Cross on Change Profile while blocking Down into blank Row 3");
-    m.store32(fake_model + 112u, 9u); // Row 3: blank
+    CHECK(!hooks.filter_system_menu_input(m, btns) && btns == 0x4040u,
+          "allows Cross on Change Profile and navigating Down to SAVE SYNC Row 3");
+    btns = 0u;
+    (void)hooks.filter_system_menu_input(m, btns); // release Cross
+    m.store32(fake_model + 112u, 9u); // Row 3: SAVE SYNC
     btns = 0x4000u;
-    CHECK(hooks.filter_system_menu_input(m, btns) && (btns & 0x0010u) != 0u && (btns & 0x4000u) == 0u,
-          "steps back Up from blank Row 3 and blocks Cross");
+    CHECK(hooks.filter_system_menu_input(m, btns) && btns == 0u,
+          "consumes Cross on SAVE SYNC Row 3 instead of opening PSP Auto Save");
+    CHECK(hooks.consume_save_sync_requested(), "Cross on Row 3 triggers save sync request");
+    CHECK(!hooks.consume_save_sync_requested(), "save sync request is consumed once");
     m.store32(hell2k::kStartMenuAddress + 4u, 5u);
     CHECK(hooks.step_system_menu_shortcut(m) && m.load32(hell2k::kStartMenuAddress + 4u) == 0u,
           "blocks Save result code from triggering");
@@ -486,6 +491,27 @@ void test_aot_not_lowered_fallback_to_interpreter() {
           "AOT not-lowered fallback executes vcrs.t and returns cleanly");
 }
 
+void test_memory_card_sync() {
+    // SHA-256 known vector: sha256("abc")
+    const std::string abc = "abc";
+    CHECK(hell2k::sha256_hex(reinterpret_cast<const std::uint8_t *>(abc.data()), abc.size()) ==
+              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+          "portable SHA-256 matches FIPS 180-4 test vector");
+
+    // Base64 roundtrip
+    const std::vector<std::uint8_t> raw = {0x04u, 0x11u, 0x22u, 0xFEu, 0xFFu};
+    const std::string b64 = hell2k::base64_encode(raw.data(), raw.size());
+    const auto dec = hell2k::base64_decode(b64);
+    CHECK(dec.has_value() && *dec == raw, "base64 encode/decode roundtrip");
+
+    // Short code formatting
+    CHECK(hell2k::format_short_code("k7m-4qp") == "K7M-4QP", "formats 6-char pairing code");
+
+    // Native CNG BCrypt ECDH P-256 + HKDF-SHA256 + AES-256-GCM self-test (Windows)
+    std::string crypto_err;
+    CHECK(hell2k::native_e2ee_self_test(crypto_err), "native E2EE ECDH/HKDF/AES-GCM roundtrip");
+}
+
 } // namespace
 
 int main() {
@@ -496,6 +522,7 @@ int main() {
     test_vfpu_vcrs_interpreter();
     test_psmf_demuxer();
     test_wtf_hooks();
+    test_memory_card_sync();
     test_ge_texflush_invalidates_ram_texture();
     test_ge_vram_tail_texture_not_dropped();
     test_aot_not_lowered_fallback_to_interpreter();

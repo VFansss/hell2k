@@ -557,6 +557,13 @@ int main(int argc, char **argv) {
                     g_session.kernel->ge().invalidate_textures();
                     if (g_session.gl) g_session.gl->invalidate_textures();
                 }
+                if (g_session.wtf_hooks.consume_save_sync_requested()) {
+#ifdef __EMSCRIPTEN__
+                    EM_ASM({
+                        if (window.hell2kOpenMemoryCard) window.hell2kOpenMemoryCard();
+                    });
+#endif
+                }
             }
             g_session.kernel->set_pad(buttons, static_cast<std::uint8_t>(lx), static_cast<std::uint8_t>(ly));
             if (!step(50.0)) break;
