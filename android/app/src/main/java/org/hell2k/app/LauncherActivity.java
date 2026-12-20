@@ -48,6 +48,7 @@ public class LauncherActivity extends Activity {
 
     private TextView statusView;
     private TextView readyFileView;
+    private TextView saveRecapView;
     private ProgressBar progressBar;
     private Button playButton;
     private Button pickButton;
@@ -128,8 +129,23 @@ public class LauncherActivity extends Activity {
         readyFileView = new TextView(this);
         readyFileView.setTextColor(Color.rgb(130, 230, 165));
         readyFileView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        readyFileView.setPadding(0, 0, 0, dp(12));
+        readyFileView.setPadding(0, 0, 0, dp(8));
         card.addView(readyFileView);
+
+        saveRecapView = new TextView(this);
+        saveRecapView.setTextColor(Color.rgb(215, 224, 245));
+        saveRecapView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        saveRecapView.setPadding(dp(12), dp(10), dp(12), dp(10));
+        GradientDrawable recapBg = new GradientDrawable();
+        recapBg.setColor(Color.rgb(18, 22, 34));
+        recapBg.setCornerRadius(dp(10));
+        recapBg.setStroke(dp(1), Color.rgb(46, 56, 82));
+        saveRecapView.setBackground(recapBg);
+        LinearLayout.LayoutParams recapLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        recapLp.bottomMargin = dp(12);
+        saveRecapView.setVisibility(View.GONE);
+        card.addView(saveRecapView, recapLp);
 
         playButton = makeButton("PLAY", Color.rgb(46, 160, 90), Color.WHITE);
         playButton.setOnClickListener(v -> startGame());
@@ -217,6 +233,19 @@ public class LauncherActivity extends Activity {
         if (ready) {
             String name = GameFiles.sourceName(this);
             readyFileView.setText("Ready: " + (name != null ? name : "Work Time Fun (imported)"));
+            SaveSummary recap = SaveSummary.load(GameFiles.ms0Dir(this));
+            if (recap != null) {
+                saveRecapView.setText(String.format(Locale.US,
+                        "Player: %s   \u2022   $%,d\nJobs: %d/%d   \u2022   Tools: %d/%d   \u2022   Trinkets: %d/%d",
+                        recap.playerName.isEmpty() ? "Wtf Jr." : recap.playerName,
+                        recap.money,
+                        recap.jobsUnlocked, recap.jobsTotal,
+                        recap.toolsUnlocked, recap.toolsTotal,
+                        recap.trinketsOwned, recap.trinketsTotal));
+                saveRecapView.setVisibility(View.VISIBLE);
+            } else {
+                saveRecapView.setVisibility(View.GONE);
+            }
             pickButton.setText("Change .ISO");
             statusView.setText(backFromGame ? "Game closed. Tap PLAY to resume or select another ISO." : "");
             statusView.setTextColor(Color.rgb(180, 192, 215));

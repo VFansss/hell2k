@@ -259,11 +259,11 @@ void test_wtf_hooks() {
     CHECK(hooks.is_skipping_intro(), "intro skip active when enabled");
     std::uint32_t injected = 0u;
     bool saw_pulse = false;
-    for (int i = 0; i < 24; ++i) {
+    for (int i = 0; i < 900; ++i) {
         CHECK(hooks.step_intro_skip(0u, injected), "step_intro_skip returns true during skip window");
         if (injected != 0u) saw_pulse = true;
     }
-    CHECK(saw_pulse, "intro skip pulses Start/Cross to dismiss splash screens");
+    CHECK(saw_pulse, "intro skip pulses Cross to dismiss autosave cat screen");
     CHECK(!hooks.step_intro_skip(0x4000u, injected), "user button press cancels intro skip immediately");
     CHECK(!hooks.is_skipping_intro(), "intro skip stays cancelled after user press");
 

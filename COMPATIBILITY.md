@@ -12,68 +12,73 @@ Status legend:
 
 | Area | Status | Notes |
 |---|---|---|
-| Boot & Title Screen | **OK** | Boots cleanly on Web, Windows SDL3, and Android AOT |
+| Boot & Title Screen | **OK** | Intro skip calibrated to frame ~1020 (skips D3, Sony, autosave cat straight to white WTF title) |
 | Main Menu / Job Board / Capsule Machine | **OK** | Smooth on Edge WebGL2 and Android AOT |
 | Emails / Inbox | **Needs work** | Minor slowdown reported on Web; verify on Android AOT |
-| Saves (`sceUtilitySavedata`) | **Untested** | Portable ms0 save path wired; needs full save/reload test |
+| Saves (`ULUS10172DATA00/BH2000.BIN`) | **OK** | Full format documented in [SAVEDATA.md](SAVEDATA.md); Android launcher recap & Debug Mode wired |
 | FMV Cutscenes (37 `.pmf` files) | **Needs work** | Demuxer + WebCodecs wired on Web; native/Android H.264 decode TBD |
 | Ad-Hoc / Game Sharing (`sceNetAdhoc*`) | **Stubbed** | Offline stubs return clean errors so game never hangs |
 
 ---
 
-## Minigames & Overlays (50 `b*_ol_rel.bin` at `0x09F19200`)
+## Jobs / Minigames (40 Playable Jobs from `beit_db`)
 
-| ID | Overlay | Game / Mode | Status | Notes |
+| ID | Overlay | Game Name | Status | Notes |
 |---|---|---|---|---|
-| `b00` | `b00_ol_rel.bin` | Baseball Superstar | **OK** | Verified playable on Android AOT after `1b1a141` (`vcrs.t` fallback) |
-| `b01` | `b01_ol_rel.bin` | *(TBD)* | Untested | Uses `stream/b01_erkonig.sgb` |
+| `b00` | `b00_ol_rel.bin` | Baseball Superstar | **OK** | Verified playable on Android AOT (`1b1a141` `vcrs.t` fallback) |
+| `b01` | `b01_ol_rel.bin` | The Elf King | Untested | Uses `stream/b01_erkonig.sgb` |
 | `b02` | `b02_ol_rel.bin` | Lumberjack | **OK** | Verified playable |
-| `b03` | `b03_ol_rel.bin` | *(TBD)* | Untested | |
-| `b04` | `b04_ol_rel.bin` | Pendemonium (Pen Capper) | **Needs work** | Gameplay OK; music plays slow on minigame title menu (Play / How To / Exit) |
-| `b05` | `b05_ol_rel.bin` | *(TBD)* | Untested | |
-| `b06` | `b06_ol_rel.bin` | *(TBD)* | Untested | |
-| `b07` | `b07_ol_rel.bin` | *(TBD)* | Untested | |
-| `b08` | `b08_ol_rel.bin` | *(TBD)* | Untested | |
-| `b09` | `b09_ol_rel.bin` | *(TBD)* | Untested | |
-| `b10` | `b10_ol_rel.bin` | *(TBD)* | Untested | |
-| `b11` | `b11_ol_rel.bin` | *(TBD)* | Untested | |
-| `b12` | `b12_ol_rel.bin` | *(TBD)* | Untested | |
-| `b13` | `b13_ol_rel.bin` | *(TBD)* | Untested | |
-| `b14` | `b14_ol_rel.bin` | *(TBD)* | Untested | |
-| `b15` | `b15_ol_rel.bin` | *(TBD)* | Untested | |
-| `b16` | `b16_ol_rel.bin` | *(TBD)* | Untested | |
-| `b17` | `b17_ol_rel.bin` | *(TBD)* | Untested | |
-| `b18` | `b18_ol_rel.bin` | *(TBD)* | Untested | |
-| `b19` | `b19_ol_rel.bin` | *(TBD)* | Untested | |
-| `b20` | `b20_ol_rel.bin` | *(TBD)* | Untested | |
-| `b21` | `b21_ol_rel.bin` | *(TBD)* | Untested | |
-| `b22` | `b22_ol_rel.bin` | *(TBD)* | Untested | |
-| `b23` | `b23_ol_rel.bin` | *(TBD)* | Untested | |
-| `b25` | `b25_ol_rel.bin` | *(TBD)* | Untested | |
-| `b26` | `b26_ol_rel.bin` | *(TBD)* | Untested | |
-| `b27` | `b27_ol_rel.bin` | *(TBD)* | Untested | |
-| `b28` | `b28_ol_rel.bin` | *(TBD)* | Untested | |
-| `b29` | `b29_ol_rel.bin` | *(TBD)* | Untested | |
-| `b30` | `b30_ol_rel.bin` | *(TBD)* | Untested | |
-| `b31` | `b31_ol_rel.bin` | *(TBD)* | Untested | |
-| `b32` | `b32_ol_rel.bin` | *(TBD)* | Untested | |
-| `b36` | `b36_ol_rel.bin` | *(TBD)* | Untested | |
-| `b50` | `b50_ol_rel.bin` | *(TBD)* | Untested | |
-| `b51` | `b51_ol_rel.bin` | *(TBD)* | Untested | |
-| `b70` | `b70_ol_rel.bin` | *(TBD)* | Untested | |
-| `b71` | `b71_ol_rel.bin` | *(TBD)* | Untested | |
-| `b72` | `b72_ol_rel.bin` | *(TBD)* | Untested | |
-| `b73` | `b73_ol_rel.bin` | *(TBD)* | Untested | |
-| `b74` | `b74_ol_rel.bin` | *(TBD)* | Untested | |
-| `b75` | `b75_ol_rel.bin` | *(TBD)* | Untested | |
-| `b76` | `b76_ol_rel.bin` | *(TBD)* | Untested | |
-| `b77` | `b77_ol_rel.bin` | *(TBD)* | Untested | |
-| `b78` | `b78_ol_rel.bin` | *(TBD)* | Untested | |
-| `b79` | `b79_ol_rel.bin` | *(TBD)* | Untested | |
+| `b03` | `b03_ol_rel.bin` | Copycat | Untested | |
+| `b04` | `b04_ol_rel.bin` | Pendemonium | **Needs work** | Gameplay OK; music slow on minigame title menu (Play / How To / Exit) |
+| `b05` | `b05_ol_rel.bin` | Traffic Counter | **OK** | White background fixed (`6cb45fb` VRAM-tail texture clamp) |
+| `b06` | `b06_ol_rel.bin` | Private Number | Untested | |
+| `b07` | `b07_ol_rel.bin` | Three Count | Untested | |
+| `b08` | `b08_ol_rel.bin` | Ready to Order? | Untested | |
+| `b09` | `b09_ol_rel.bin` | Mad Dribblin' | Untested | |
+| `b10` | `b10_ol_rel.bin` | Happy Bullet | Untested | |
+| `b11` | `b11_ol_rel.bin` | Chick Sorting | **OK** | Verified smooth with clean audio on Android AOT |
+| `b12` | `b12_ol_rel.bin` | Mushroom Xing | Untested | Starter job |
+| `b13` | `b13_ol_rel.bin` | Ghost Psychic | Untested | |
+| `b14` | `b14_ol_rel.bin` | Cliff Race 2000 | Untested | |
+| `b15` | `b15_ol_rel.bin` | RPS World Championship | Untested | |
+| `b16` | `b16_ol_rel.bin` | Caddy's Quest | Untested | |
+| `b17` | `b17_ol_rel.bin` | Hell Pottery | Untested | |
+| `b18` | `b18_ol_rel.bin` | Space Blaster | Untested | |
+| `b19` | `b19_ol_rel.bin` | Pollinator | Untested | |
+| `b20` | `b20_ol_rel.bin` | William Hell | Untested | |
+| `b21` | `b21_ol_rel.bin` | Animal Investigation Corps | Untested | |
+| `b22` | `b22_ol_rel.bin` | Demonstration Round Up | Untested | |
+| `b23` | `b23_ol_rel.bin` | Drunken Mayor | Untested | |
+| `b25` | `b25_ol_rel.bin` | Karate Superstar | Untested | |
+| `b26` | `b26_ol_rel.bin` | Hand Bell Delight | Untested | |
+| `b27` | `b27_ol_rel.bin` | The Net | Untested | |
+| `b28` | `b28_ol_rel.bin` | Run Like Heck | Untested | |
+| `b29` | `b29_ol_rel.bin` | 4 Fingers | Untested | |
+| `b30` | `b30_ol_rel.bin` | Buddha's Quest | Untested | |
+| `b31` | `b31_ol_rel.bin` | Bouncer Bash | Untested | |
+| `b32` | `b32_ol_rel.bin` | Perfect Nanny | Untested | |
+| `b36` | `b36_ol_rel.bin` | Candy Shop | Untested | |
+| `b50` | `b50_ol_rel.bin` | Private Number Deluxe | Untested | |
+| `b51` | `b51_ol_rel.bin` | Private Number Executive | Untested | |
 | `b80` | `b80_ol_rel.bin` | Lumberjack Challenge | Untested | Uses `stream/b80_makiwari_amb.sgb` |
-| `b81` | `b81_ol_rel.bin` | Séance | Untested | |
-| `b83` | `b83_ol_rel.bin` | *(TBD)* | Untested | |
-| `b84` | `b84_ol_rel.bin` | *(TBD)* | Untested | |
-| `b86` | `b86_ol_rel.bin` | *(TBD)* | Untested | |
-| *(ID TBD)* | — | Counting People (Traffic Counter) | **OK** | White background fixed (`6cb45fb` VRAM-tail texture clamp) |
-| *(ID TBD)* | — | Chick Sorting (Chicks!) | **OK** | Verified smooth with clean audio on Android AOT |
+| `b81` | `b81_ol_rel.bin` | Sёance | Untested | Uses 30 `stream/b81_*.pmf` clips |
+| `b83` | `b83_ol_rel.bin` | 3 Legged Challenge | Untested | Uses `stream/b83_m01_kannushi.pmf` |
+| `b84` | `b84_ol_rel.bin` | Copycat 2 | Untested | |
+| `b86` | `b86_ol_rel.bin` | Cliff Race 2000 VS | Untested | |
+
+---
+
+## Tools (10 Tools from `dougu_db`)
+
+| ID | Tool Name | Status | Notes |
+|---|---|---|---|
+| `d00` | Eye Spy | Untested | |
+| `d01` | Handy Light | Untested | |
+| `d02` | World Clock | Untested | |
+| `d03` | Ramen Timer | Untested | |
+| `d04` | Chinese Astrologer | Untested | |
+| `d05` | Counter | Untested | |
+| `d06` | BINGO! | Untested | |
+| `d07` | Restaurant Bill Splitter | Untested | |
+| `d08` | King of the Castle Tool | Untested | |
+| `d09` | Matchmaker | Untested | |

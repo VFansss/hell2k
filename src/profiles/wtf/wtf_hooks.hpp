@@ -33,7 +33,8 @@ struct WtfSaveOffsets {
 
 class WtfHooks {
 public:
-    static constexpr int kIntroSkipFrames = 420; // ~7s of D3/Sony/warning boot logos
+    // Calibrated on ULUS-10172 v1.01: D3 (0..380) + Sony (380..750) + autosave cat (750..950) -> white WTF title (~1020).
+    static constexpr int kIntroSkipFrames = 1020;
 
     void set_config(const WtfConfig &cfg) noexcept {
         config_ = cfg;
