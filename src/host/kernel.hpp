@@ -250,6 +250,8 @@ public:
     // Receives the mixed 44.1 kHz stereo output once per frame.
     using AudioSink = void (*)(const std::int16_t *samples, std::uint32_t frames);
     void set_audio_sink(AudioSink sink) { audio_sink_ = sink; }
+    using SavedataObserver = std::function<void(std::uint32_t addr, std::uint32_t size, bool is_load)>;
+    void set_savedata_observer(SavedataObserver obs) { savedata_observer_ = std::move(obs); }
     void savedata_choose(int index);
     [[nodiscard]] bool interrupt_pending() const noexcept { return ge_event_pending_.load(std::memory_order_relaxed); }
 
@@ -576,6 +578,7 @@ private:
     std::set<std::string> fallback_logged_;
     bool halted_{};
     std::string halt_reason_;
+    SavedataObserver savedata_observer_;
 };
 
 } // namespace pspweb

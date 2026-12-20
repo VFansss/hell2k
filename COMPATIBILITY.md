@@ -25,11 +25,11 @@ Status legend:
 
 | ID | Overlay | Game / Mode | Status | Notes |
 |---|---|---|---|---|
-| `b00` | `b00_ol_rel.bin` | Baseball Superstar | **Needs retest** | Fixed AOT `vcrs.t` (`0x0894DD4C`) crash in `1b1a141` — retest on Android AOT |
+| `b00` | `b00_ol_rel.bin` | Baseball Superstar | **OK** | Verified playable on Android AOT after `1b1a141` (`vcrs.t` fallback) |
 | `b01` | `b01_ol_rel.bin` | *(TBD)* | Untested | Uses `stream/b01_erkonig.sgb` |
 | `b02` | `b02_ol_rel.bin` | Lumberjack | **OK** | Verified playable |
 | `b03` | `b03_ol_rel.bin` | *(TBD)* | Untested | |
-| `b04` | `b04_ol_rel.bin` | Pendemonium (Pen Capper) | **Needs retest** | Slow/distorted music — deduplicated per-draw `kTexFlush` re-hashing; retest on Android AOT |
+| `b04` | `b04_ol_rel.bin` | Pendemonium (Pen Capper) | **Needs work** | Gameplay OK; music plays slow on minigame title menu (Play / How To / Exit) |
 | `b05` | `b05_ol_rel.bin` | *(TBD)* | Untested | |
 | `b06` | `b06_ol_rel.bin` | *(TBD)* | Untested | |
 | `b07` | `b07_ol_rel.bin` | *(TBD)* | Untested | |
@@ -76,3 +76,4 @@ Status legend:
 | `b84` | `b84_ol_rel.bin` | *(TBD)* | Untested | |
 | `b86` | `b86_ol_rel.bin` | *(TBD)* | Untested | |
 | *(ID TBD)* | — | Counting People (Traffic Counter) | **OK** | White background fixed (`6cb45fb` VRAM-tail texture clamp) |
+| *(ID TBD)* | — | Chick Sorting (Chicks!) | **OK** | Verified smooth with clean audio on Android AOT |

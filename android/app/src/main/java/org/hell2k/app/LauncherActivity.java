@@ -4,6 +4,7 @@ package org.hell2k.app;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -18,6 +19,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -34,6 +36,11 @@ import java.util.concurrent.Executors;
  */
 public class LauncherActivity extends Activity {
     public static final String ACTION_GAME_EXITED = "org.hell2k.app.action.GAME_EXITED";
+    public static final String PREFS_NAME = "hell2k_prefs";
+    public static final String PREF_SKIP_INTRO = "skip_intro";
+    public static final String PREF_SHOW_FPS = "show_fps";
+    public static final String PREF_HD_SCALE = "hd_scale";
+    public static final String PREF_DEBUG_MODE = "debug_mode";
     private static final int REQUEST_PICK_ISO = 1001;
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -151,16 +158,42 @@ public class LauncherActivity extends Activity {
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         card.addView(statusView);
 
+        // Improvements & Debug toggles (cleanly separated from game code via CLI flags).
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        TextView optsHeader = new TextView(this);
+        optsHeader.setText("Improvements & Debug");
+        optsHeader.setTextColor(Color.rgb(150, 175, 220));
+        optsHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        optsHeader.setTypeface(Typeface.DEFAULT_BOLD);
+        optsHeader.setPadding(0, dp(16), 0, dp(6));
+        card.addView(optsHeader);
+
+        card.addView(makeToggle("Skip intro logos (D3 / Sony)", PREF_SKIP_INTRO, true, prefs));
+        card.addView(makeToggle("Show FPS counter", PREF_SHOW_FPS, true, prefs));
+        card.addView(makeToggle("2x HD resolution (960x544)", PREF_HD_SCALE, false, prefs));
+        card.addView(makeToggle("Debug mode (unlocks & diagnostics)", PREF_DEBUG_MODE, false, prefs));
+
         TextView footer = new TextView(this);
         footer.setText("hell2k v" + BuildConfig.VERSION_NAME + "  \u2022  In-game: tap MENU (top-right) to return here, PAD (top-left) to toggle touch controls.");
         footer.setTextColor(Color.rgb(125, 134, 160));
         footer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        footer.setPadding(0, dp(18), 0, 0);
+        footer.setPadding(0, dp(16), 0, 0);
         card.addView(footer);
 
         root.addView(card, cardLp);
         scroll.addView(root);
         setContentView(scroll);
+    }
+
+    private CheckBox makeToggle(String label, String key, boolean defVal, SharedPreferences prefs) {
+        CheckBox cb = new CheckBox(this);
+        cb.setText(label);
+        cb.setTextColor(Color.rgb(225, 232, 248));
+        cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        cb.setChecked(prefs.getBoolean(key, defVal));
+        cb.setOnCheckedChangeListener((buttonView, isChecked) ->
+                prefs.edit().putBoolean(key, isChecked).apply());
+        return cb;
     }
 
     private Button makeButton(String text, int bgColor, int fgColor) {

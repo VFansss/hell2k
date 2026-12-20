@@ -583,6 +583,12 @@ void Kernel::install_savedata() {
             break;
         }
         m.store32(p + kResult, result);
+        if (savedata_observer_) {
+            const std::uint32_t buf = m.load32(p + kDataBuf);
+            const std::uint32_t sz = m.load32(p + kDataBufSize);
+            const bool is_load = (mode == kAutoLoad || mode == kLoad || mode == kListLoad);
+            if (buf != 0u && sz != 0u) savedata_observer_(buf, sz, is_load);
+        }
         if (changed && result == 0u) saves_changed();
         return 0u;
     });

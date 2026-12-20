@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Mode-agnostic RAM & PRNG hook bridge for WTF: Work Time Fun (ULUS-10172 / hell2k).
+// Mode-agnostic RAM, SaveData & Improvement hook bridge for WTF: Work Time Fun (ULUS-10172 / hell2k).
+// Keeps all game-specific enhancements isolated from recompiled code and generic PSPRecomp host layers.
 // Works identically in both Zero-Build Pure Interpreter and Static Recomp AOT modes.
 
 #pragma once
@@ -13,10 +14,53 @@ namespace hell2k {
 
 inline constexpr std::uint32_t kOverlayBaseAddress = 0x09F19200u;
 
+struct WtfConfig {
+    bool skip_intro = true;
+    bool debug_mode = false;
+    bool show_fps = true;
+    int render_scale = 1;
+};
+
+// Offsets inside the live ULUS10172 SaveData buffer (0 = unmapped/disabled).
+struct WtfSaveOffsets {
+    std::uint32_t money_offset = 0u;
+    std::uint32_t jobs_unlock_offset = 0u;
+    std::uint32_t jobs_unlock_bytes = 0u;
+    std::uint32_t tools_unlock_offset = 0u;
+    std::uint32_t tools_unlock_bytes = 0u;
+    std::uint32_t debug_money_value = 999999u;
+};
+
 class WtfHooks {
 public:
+    static constexpr int kIntroSkipFrames = 420; // ~7s of D3/Sony/warning boot logos
+
+    void set_config(const WtfConfig &cfg) noexcept {
+        config_ = cfg;
+        intro_frames_remaining_ = cfg.skip_intro ? kIntroSkipFrames : 0;
+        intro_frame_counter_ = 0;
+    }
+    [[nodiscard]] const WtfConfig &config() const noexcept { return config_; }
+
+    void set_save_offsets(const WtfSaveOffsets &offsets) noexcept { save_offsets_ = offsets; }
+    [[nodiscard]] const WtfSaveOffsets &save_offsets() const noexcept { return save_offsets_; }
+
     void set_daily_seed(std::optional<std::uint32_t> seed) noexcept { daily_seed_ = seed; }
     [[nodiscard]] std::optional<std::uint32_t> daily_seed() const noexcept { return daily_seed_; }
+
+    // Returns true while turbo-skipping the initial logo sequence.
+    // Pulses Start/Cross periodically and stops early if the user presses any button.
+    bool step_intro_skip(std::uint32_t user_buttons, std::uint32_t &injected_buttons) noexcept;
+    [[nodiscard]] bool is_skipping_intro() const noexcept { return intro_frames_remaining_ > 0; }
+
+    // Called cleanly by generic host savedata HLE whenever ULUS10172 loads/saves.
+    void on_savedata_access(psprecomp::GuestMemory &mem, std::uint32_t addr, std::uint32_t size, bool is_load) noexcept;
+
+    // Applies debug money & unlock-all patches to the tracked SaveData buffer when debug_mode is on.
+    bool apply_debug_patches(psprecomp::GuestMemory &mem) noexcept;
+
+    [[nodiscard]] std::uint32_t savedata_addr() const noexcept { return savedata_addr_; }
+    [[nodiscard]] std::uint32_t savedata_size() const noexcept { return savedata_size_; }
 
     // Computes FNV-1a 64-bit fingerprint of the currently loaded minigame overlay at 0x09F19200.
     // Returns 0 if no overlay code is present (e.g. main menu / zeroed region).
@@ -26,7 +70,13 @@ public:
     bool write_u32(psprecomp::GuestMemory &mem, std::uint32_t addr, std::uint32_t value) const noexcept;
 
 private:
+    WtfConfig config_{};
+    WtfSaveOffsets save_offsets_{};
     std::optional<std::uint32_t> daily_seed_;
+    int intro_frames_remaining_{0};
+    int intro_frame_counter_{0};
+    std::uint32_t savedata_addr_{0u};
+    std::uint32_t savedata_size_{0u};
 };
 
 } // namespace hell2k

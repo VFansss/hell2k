@@ -250,6 +250,37 @@ void test_wtf_hooks() {
     const std::uint64_t h1 = hooks.active_overlay_hash(m);
     CHECK(h1 != 0u, "loaded overlay produces non-zero fingerprint");
     CHECK(hooks.read_u32(m, hell2k::kOverlayBaseAddress) == 0x27BDFFE0u, "read_u32 round-trip");
+
+    // Intro skip state machine: pulses buttons and aborts early on user input.
+    hell2k::WtfConfig cfg;
+    cfg.skip_intro = true;
+    cfg.debug_mode = true;
+    hooks.set_config(cfg);
+    CHECK(hooks.is_skipping_intro(), "intro skip active when enabled");
+    std::uint32_t injected = 0u;
+    bool saw_pulse = false;
+    for (int i = 0; i < 24; ++i) {
+        CHECK(hooks.step_intro_skip(0u, injected), "step_intro_skip returns true during skip window");
+        if (injected != 0u) saw_pulse = true;
+    }
+    CHECK(saw_pulse, "intro skip pulses Start/Cross to dismiss splash screens");
+    CHECK(!hooks.step_intro_skip(0x4000u, injected), "user button press cancels intro skip immediately");
+    CHECK(!hooks.is_skipping_intro(), "intro skip stays cancelled after user press");
+
+    // SaveData observer + Debug Mode money & unlock patches.
+    hell2k::WtfSaveOffsets off;
+    off.money_offset = 0x10u;
+    off.jobs_unlock_offset = 0x20u;
+    off.jobs_unlock_bytes = 4u;
+    off.tools_unlock_offset = 0x30u;
+    off.tools_unlock_bytes = 4u;
+    hooks.set_save_offsets(off);
+    constexpr std::uint32_t save_buf = 0x09002000u;
+    hooks.on_savedata_access(m, save_buf, 0x100u, true);
+    CHECK(hooks.savedata_addr() == save_buf && hooks.savedata_size() == 0x100u, "SaveData buffer captured");
+    CHECK(m.load32(save_buf + 0x10u) == 999999u, "debug mode writes max money to SaveData buffer");
+    CHECK(m.load32(save_buf + 0x20u) == 0xFFFFFFFFu && m.load32(save_buf + 0x30u) == 0xFFFFFFFFu,
+          "debug mode unlocks all jobs and tools bitmasks");
 }
 
 void test_ge_texflush_invalidates_ram_texture() {

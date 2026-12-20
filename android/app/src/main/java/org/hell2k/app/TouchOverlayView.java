@@ -39,11 +39,14 @@ public final class TouchOverlayView extends View {
     private final Paint menuFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private boolean padVisible = true;
+    private boolean showFps = true;
+    private int currentFps = 0;
     private int currentButtons = 0;
 
     // Layout geometry (recomputed on size change).
     private final RectF menuRect = new RectF();
     private final RectF padToggleRect = new RectF();
+    private final RectF fpsRect = new RectF();
     private final RectF lRect = new RectF();
     private final RectF rRect = new RectF();
     private final RectF selectRect = new RectF();
@@ -75,6 +78,18 @@ public final class TouchOverlayView extends View {
         textPaint.setFakeBoldText(true);
     }
 
+    public void setShowFps(boolean show) {
+        this.showFps = show;
+        invalidate();
+    }
+
+    public void setFps(int fps) {
+        if (this.currentFps != fps) {
+            this.currentFps = fps;
+            if (showFps) invalidate();
+        }
+    }
+
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
@@ -83,8 +98,10 @@ public final class TouchOverlayView extends View {
         float pillH = 34f * dp;
         float menuW = 86f * dp;
         float toggleW = 64f * dp;
+        float fpsW = 72f * dp;
 
         padToggleRect.set(margin, topY, margin + toggleW, topY + pillH);
+        fpsRect.set((w - fpsW) * 0.5f, topY, (w + fpsW) * 0.5f, topY + pillH);
         menuRect.set(w - margin - menuW, topY, w - margin, topY + pillH);
 
         float shoulderW = 84f * dp;
@@ -116,8 +133,11 @@ public final class TouchOverlayView extends View {
         super.onDraw(c);
         float corner = 16f * dp;
 
-        // Always draw top bar pills (PAD toggle + MENU/close).
+        // Always draw top bar pills (PAD toggle, optional FPS badge, MENU/close).
         drawPill(c, padToggleRect, corner, padVisible ? "PAD ON" : "PAD", false, fillPaint, 11f * dp);
+        if (showFps) {
+            drawPill(c, fpsRect, corner, currentFps > 0 ? (currentFps + " FPS") : "-- FPS", false, fillPaint, 11f * dp);
+        }
         drawPill(c, menuRect, corner, "MENU  \u2715", false, menuFillPaint, 12f * dp);
 
         if (!padVisible) return;

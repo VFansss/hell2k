@@ -3,6 +3,7 @@
 
 #include "ge_gl.hpp"
 #include "kernel.hpp"
+#include "wtf_hooks.hpp"
 #include "psprecomp/common.hpp"
 #include "psprecomp/elf32.hpp"
 #include "psprecomp/interpreter.hpp"
@@ -41,6 +42,8 @@ std::atomic<std::uint32_t> g_touch_buttons{0u};
 std::atomic<int> g_touch_lx{128};
 std::atomic<int> g_touch_ly{128};
 std::atomic<bool> g_request_exit{false};
+std::atomic<bool> g_mute_audio{false};
+std::atomic<int> g_last_fps{0};
 
 void dispatch_interp_import(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
     const auto it = g_interp_imports.find(ctx.pc);
@@ -52,14 +55,14 @@ void dispatch_interp_import(psprecomp::Runtime &rt, psprecomp::AllegrexContext &
 }
 
 void sdl_audio_sink(const std::int16_t *samples, std::uint32_t frames) {
-    if (!g_audio_stream || frames == 0u) return;
+    if (!g_audio_stream || frames == 0u || g_mute_audio.load(std::memory_order_relaxed)) return;
     // Allow up to ~250 ms queued so brief overlay-load / shader stalls do not underrun.
     if (SDL_GetAudioStreamQueued(g_audio_stream) < 44100 * 4 / 4) {
         SDL_PutAudioStreamData(g_audio_stream, samples, static_cast<int>(frames * 2u * sizeof(std::int16_t)));
     }
 }
 
-void poll_input(pspweb::Kernel &kernel, SDL_Gamepad *pad) {
+std::uint32_t poll_input(pspweb::Kernel &kernel, SDL_Gamepad *pad, std::uint32_t extra_buttons) {
     std::uint32_t buttons = 0u;
     int lx = 128, ly = 128;
 
@@ -106,7 +109,9 @@ void poll_input(pspweb::Kernel &kernel, SDL_Gamepad *pad) {
     if (tlx != 128) lx = tlx;
     if (tly != 128) ly = tly;
 
-    kernel.set_pad(buttons, static_cast<std::uint8_t>(lx), static_cast<std::uint8_t>(ly));
+    const std::uint32_t user_buttons = buttons;
+    kernel.set_pad(buttons | extra_buttons, static_cast<std::uint8_t>(lx), static_cast<std::uint8_t>(ly));
+    return user_buttons;
 }
 
 } // namespace
@@ -122,6 +127,10 @@ JNIEXPORT void JNICALL Java_org_hell2k_app_GameActivity_nativeSetTouchInput(
 
 JNIEXPORT void JNICALL Java_org_hell2k_app_GameActivity_nativeRequestExit(JNIEnv *, jclass) {
     g_request_exit.store(true, std::memory_order_relaxed);
+}
+
+JNIEXPORT jint JNICALL Java_org_hell2k_app_GameActivity_nativeGetFps(JNIEnv *, jclass) {
+    return static_cast<jint>(g_last_fps.load(std::memory_order_relaxed));
 }
 }
 #endif
@@ -144,12 +153,24 @@ int main(int argc, char **argv) {
     std::string memstick_root = "work/ms0";
 #endif
     int max_frames = 0;
+    hell2k::WtfConfig wtf_cfg;
+#ifdef __ANDROID__
+    wtf_cfg.render_scale = 1;
+#else
+    wtf_cfg.render_scale = 2;
+#endif
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--disc" && i + 1 < argc) disc_root = argv[++i];
         else if (arg == "--ms" && i + 1 < argc) memstick_root = argv[++i];
         else if (arg == "--max-frames" && i + 1 < argc) max_frames = std::stoi(argv[++i]);
+        else if (arg == "--skip-intro") wtf_cfg.skip_intro = true;
+        else if (arg == "--no-skip-intro") wtf_cfg.skip_intro = false;
+        else if (arg == "--debug") wtf_cfg.debug_mode = true;
+        else if (arg == "--show-fps") wtf_cfg.show_fps = true;
+        else if (arg == "--no-fps") wtf_cfg.show_fps = false;
+        else if (arg == "--scale" && i + 1 < argc) wtf_cfg.render_scale = std::clamp(std::stoi(argv[++i]), 1, 4);
         else if (arg[0] != '-') module_path = arg;
     }
     if (module_path.empty()) {
@@ -242,16 +263,16 @@ int main(int argc, char **argv) {
         psprecomp::set_runtime_missing_code_handler(&psprecomp::interpret);
 
         pspweb::Kernel kernel(rt);
+        hell2k::WtfHooks wtf_hooks;
+        wtf_hooks.set_config(wtf_cfg);
+        kernel.set_savedata_observer([&](std::uint32_t addr, std::uint32_t size, bool is_load) {
+            wtf_hooks.on_savedata_access(rt.memory(), addr, size, is_load);
+        });
         std::unique_ptr<pspweb::GeGl> ge_gl;
         if (use_gles) {
             ge_gl = std::make_unique<pspweb::GeGl>(rt.memory());
             if (ge_gl->init()) {
-#ifdef __ANDROID__
-                // 1x native PSP (480x272) keeps VRAM readbacks 4x faster on mobile GPUs.
-                ge_gl->set_render_scale(1);
-#else
-                ge_gl->set_render_scale(std::min(2, ge_gl->max_render_scale()));
-#endif
+                ge_gl->set_render_scale(std::clamp(wtf_cfg.render_scale, 1, ge_gl->max_render_scale()));
                 kernel.ge().set_gl(ge_gl.get());
             } else {
                 ge_gl.reset();
@@ -268,7 +289,10 @@ int main(int argc, char **argv) {
         std::vector<std::uint8_t> rgba(static_cast<std::size_t>(kPspWidth * kPspHeight * 4));
         bool running = true;
         int frames_done = 0;
-        auto next_frame = std::chrono::steady_clock::now();
+        int fps_frames = 0;
+        auto fps_window_start = std::chrono::steady_clock::now();
+        auto next_frame = fps_window_start;
+        std::uint32_t last_user_buttons = 0u;
 
         while (running && !g_request_exit.load(std::memory_order_relaxed)) {
             SDL_Event ev;
@@ -277,24 +301,35 @@ int main(int argc, char **argv) {
                 if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_ESCAPE) running = false;
             }
             if (!running || g_request_exit.load(std::memory_order_relaxed)) break;
-            poll_input(kernel, pad);
+
+            std::uint32_t injected_buttons = 0u;
+            const bool skipping_intro = wtf_hooks.step_intro_skip(last_user_buttons, injected_buttons);
+            g_mute_audio.store(skipping_intro, std::memory_order_relaxed);
+            last_user_buttons = poll_input(kernel, pad, injected_buttons);
+
 #ifdef __ANDROID__
             constexpr double kFrameBudgetMs = 24.0;
 #else
             constexpr double kFrameBudgetMs = 16.0;
 #endif
-            if (!kernel.frame(kFrameBudgetMs)) {
+            if (!kernel.frame(skipping_intro ? 8.0 : kFrameBudgetMs)) {
                 std::cerr << "[hell2k-sdl3] guest halted: " << kernel.halt_reason() << "\n";
                 break;
             }
+            if (wtf_cfg.debug_mode && (frames_done % 60) == 0) {
+                (void)wtf_hooks.apply_debug_patches(rt.memory());
+            }
+
             if (use_gles && ge_gl) {
                 ge_gl->next_frame();
-                int draw_w = kPspWidth * 2, draw_h = kPspHeight * 2;
-                SDL_GetWindowSizeInPixels(window, &draw_w, &draw_h);
-                const auto &d = kernel.display();
-                ge_gl->present(d.framebuffer, d.stride, d.format, 0u, draw_w, draw_h);
-                SDL_GL_SwapWindow(window);
-            } else if (renderer && texture) {
+                if (!skipping_intro || (frames_done % 15) == 0) {
+                    int draw_w = kPspWidth * 2, draw_h = kPspHeight * 2;
+                    SDL_GetWindowSizeInPixels(window, &draw_w, &draw_h);
+                    const auto &d = kernel.display();
+                    ge_gl->present(d.framebuffer, d.stride, d.format, 0u, draw_w, draw_h);
+                    SDL_GL_SwapWindow(window);
+                }
+            } else if (renderer && texture && (!skipping_intro || (frames_done % 15) == 0)) {
                 kernel.read_framebuffer(rgba.data());
                 SDL_UpdateTexture(texture, nullptr, rgba.data(), kPspWidth * 4);
                 SDL_RenderClear(renderer);
@@ -303,18 +338,37 @@ int main(int argc, char **argv) {
             }
 
             ++frames_done;
+            ++fps_frames;
+            const auto now = std::chrono::steady_clock::now();
+            const auto fps_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - fps_window_start).count();
+            if (fps_ms >= 500) {
+                const int fps = static_cast<int>((fps_frames * 1000) / std::max<long long>(fps_ms, 1));
+                g_last_fps.store(fps, std::memory_order_relaxed);
+#ifndef __ANDROID__
+                if (wtf_cfg.show_fps && window) {
+                    const std::string title = "hell2k — WTF: Work Time Fun (" + std::to_string(fps) + " FPS)";
+                    SDL_SetWindowTitle(window, title.c_str());
+                }
+#endif
+                fps_frames = 0;
+                fps_window_start = now;
+            }
+
             if (max_frames > 0 && frames_done >= max_frames) {
                 running = false;
                 continue;
             }
 
-            next_frame += std::chrono::microseconds(16683);
-            const auto now = std::chrono::steady_clock::now();
-            if (next_frame > now) {
-                SDL_Delay(static_cast<std::uint32_t>(
-                    std::chrono::duration_cast<std::chrono::milliseconds>(next_frame - now).count()));
-            } else {
+            if (skipping_intro) {
                 next_frame = now;
+            } else {
+                next_frame += std::chrono::microseconds(16683);
+                if (next_frame > now) {
+                    SDL_Delay(static_cast<std::uint32_t>(
+                        std::chrono::duration_cast<std::chrono::milliseconds>(next_frame - now).count()));
+                } else {
+                    next_frame = now;
+                }
             }
         }
     } catch (const std::exception &e) {
