@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -44,6 +45,8 @@ std::atomic<int> g_touch_ly{128};
 std::atomic<bool> g_request_exit{false};
 std::atomic<bool> g_mute_audio{false};
 std::atomic<int> g_last_fps{0};
+std::mutex g_overlay_mutex;
+std::string g_active_overlay_id;
 
 void dispatch_interp_import(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
     const auto it = g_interp_imports.find(ctx.pc);
@@ -142,6 +145,11 @@ JNIEXPORT void JNICALL Java_org_hell2k_app_GameActivity_nativeRequestExit(JNIEnv
 
 JNIEXPORT jint JNICALL Java_org_hell2k_app_GameActivity_nativeGetFps(JNIEnv *, jclass) {
     return static_cast<jint>(g_last_fps.load(std::memory_order_relaxed));
+}
+
+JNIEXPORT jstring JNICALL Java_org_hell2k_app_GameActivity_nativeGetActiveOverlay(JNIEnv *env, jclass) {
+    std::lock_guard<std::mutex> lock(g_overlay_mutex);
+    return env->NewStringUTF(g_active_overlay_id.c_str());
 }
 }
 #endif
@@ -329,6 +337,11 @@ int main(int argc, char **argv) {
             }
             if (wtf_cfg.debug_mode && (frames_done % 60) == 0) {
                 (void)wtf_hooks.apply_debug_patches(rt.memory());
+            }
+            if ((frames_done % 15) == 0) {
+                const std::string &ov = wtf_hooks.detect_active_overlay_id(rt.memory());
+                std::lock_guard<std::mutex> lock(g_overlay_mutex);
+                if (g_active_overlay_id != ov) g_active_overlay_id = ov;
             }
 
             if (use_gles && ge_gl) {

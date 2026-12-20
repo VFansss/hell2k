@@ -178,6 +178,34 @@ std::uint64_t WtfHooks::active_overlay_hash(const psprecomp::GuestMemory &mem) c
     return any_nonzero ? hash : 0u;
 }
 
+const std::string &WtfHooks::detect_active_overlay_id(const psprecomp::GuestMemory &mem) noexcept {
+    const std::uint64_t h = active_overlay_hash(mem);
+    if (h == last_overlay_hash_) return active_overlay_id_;
+    last_overlay_hash_ = h;
+    active_overlay_id_.clear();
+    if (h == 0u) return active_overlay_id_;
+
+    // All 50 ULUS-10172 overlays embed ASCII identifiers like "hl_b70_" or "game/b04/" in .rodata.
+    constexpr std::uint32_t kScanBytes = 88u * 1024u;
+    const std::uint8_t *raw = mem.raw_pointer(kOverlayBaseAddress, kScanBytes);
+    if (raw == nullptr) return active_overlay_id_;
+    auto is_digit = [](std::uint8_t c) { return c >= '0' && c <= '9'; };
+    for (std::uint32_t i = 0u; i + 8u < kScanBytes; ++i) {
+        if (raw[i] == 'h' && raw[i + 1u] == 'l' && raw[i + 2u] == '_' && raw[i + 3u] == 'b' &&
+            is_digit(raw[i + 4u]) && is_digit(raw[i + 5u]) && raw[i + 6u] == '_') {
+            active_overlay_id_.assign(reinterpret_cast<const char *>(raw + i + 3u), 3u);
+            return active_overlay_id_;
+        }
+        if (raw[i] == 'g' && raw[i + 1u] == 'a' && raw[i + 2u] == 'm' && raw[i + 3u] == 'e' &&
+            raw[i + 4u] == '/' && raw[i + 5u] == 'b' && is_digit(raw[i + 6u]) && is_digit(raw[i + 7u]) &&
+            raw[i + 8u] == '/') {
+            active_overlay_id_.assign(reinterpret_cast<const char *>(raw + i + 5u), 3u);
+            return active_overlay_id_;
+        }
+    }
+    return active_overlay_id_;
+}
+
 std::optional<std::uint32_t> WtfHooks::read_u32(const psprecomp::GuestMemory &mem, std::uint32_t addr) const noexcept {
     if ((addr & 3u) != 0u || !mem.contains(addr, 4u)) return std::nullopt;
     return mem.load32(addr);

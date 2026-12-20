@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 
 namespace hell2k {
 
@@ -67,6 +68,10 @@ public:
     // Returns 0 if no overlay code is present (e.g. main menu / zeroed region).
     [[nodiscard]] std::uint64_t active_overlay_hash(const psprecomp::GuestMemory &mem) const noexcept;
 
+    // Detects the active minigame/tool overlay ID (e.g. "b70" for Eye Spy, "b04" for Pendemonium,
+    // or "" in main menu) by scanning the loaded overlay region only when its fingerprint changes.
+    [[nodiscard]] const std::string &detect_active_overlay_id(const psprecomp::GuestMemory &mem) noexcept;
+
     [[nodiscard]] std::optional<std::uint32_t> read_u32(const psprecomp::GuestMemory &mem, std::uint32_t addr) const noexcept;
     bool write_u32(psprecomp::GuestMemory &mem, std::uint32_t addr, std::uint32_t value) const noexcept;
 
@@ -78,6 +83,8 @@ private:
     int intro_frame_counter_{0};
     std::uint32_t savedata_addr_{0u};
     std::uint32_t savedata_size_{0u};
+    std::uint64_t last_overlay_hash_{0u};
+    std::string active_overlay_id_;
 };
 
 } // namespace hell2k

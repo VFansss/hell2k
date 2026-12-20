@@ -251,6 +251,13 @@ void test_wtf_hooks() {
     CHECK(h1 != 0u, "loaded overlay produces non-zero fingerprint");
     CHECK(hooks.read_u32(m, hell2k::kOverlayBaseAddress) == 0x27BDFFE0u, "read_u32 round-trip");
 
+    // Active overlay ID detection (e.g. Eye Spy "hl_b70_app.cpp" -> "b70")
+    const char *tag = "hl_b70_app.cpp";
+    for (std::uint32_t i = 0; tag[i] != '\0'; ++i) {
+        m.store8(hell2k::kOverlayBaseAddress + 0x400u + i, static_cast<std::uint8_t>(tag[i]));
+    }
+    CHECK(hooks.detect_active_overlay_id(m) == "b70", "detect_active_overlay_id identifies b70 (Eye Spy)");
+
     // Intro skip state machine: pulses buttons and aborts early on user input.
     hell2k::WtfConfig cfg;
     cfg.skip_intro = true;

@@ -89,6 +89,13 @@ android {
         buildConfig = true
     }
 
+    sourceSets {
+        getByName("main") {
+            // Package shared config/controls.json directly into APK assets (no duplication).
+            assets.srcDir(repoRoot.resolve("config"))
+        }
+    }
+
     lint {
         abortOnError = false
         disable += listOf("GradleDependency", "OldTargetApi", "NewerVersionAvailable")

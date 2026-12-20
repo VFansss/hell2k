@@ -24,6 +24,20 @@ public final class TouchOverlayView extends View {
     private static final int BTN_CROSS    = 0x4000;
     private static final int BTN_SQUARE   = 0x8000;
 
+    public static final class ControlProfile {
+        public boolean dpad = true;
+        public boolean analog = false;
+        public boolean l = true;
+        public boolean r = true;
+        public boolean cross = true;
+        public boolean circle = true;
+        public boolean square = true;
+        public boolean triangle = true;
+        public boolean startSelect = true;
+    }
+
+    private enum PadMode { AUTO, FULL, OFF }
+
     public interface Listener {
         void onInputChanged(int buttons, int lx, int ly);
         void onMenuRequested();
@@ -38,7 +52,8 @@ public final class TouchOverlayView extends View {
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint menuFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    private boolean padVisible = true;
+    private PadMode padMode = PadMode.AUTO;
+    private ControlProfile activeProfile = new ControlProfile();
     private boolean showFps = true;
     private int currentFps = 0;
     private int currentButtons = 0;
@@ -86,6 +101,29 @@ public final class TouchOverlayView extends View {
         this.showFps = show;
         invalidate();
     }
+
+    public void setControlProfile(ControlProfile profile) {
+        this.activeProfile = (profile != null) ? profile : new ControlProfile();
+        if (!isAnalogEnabled() && analogPointerId >= 0) {
+            analogPointerId = -1;
+            currentLx = 128;
+            currentLy = 128;
+            if (listener != null) listener.onInputChanged(currentButtons, 128, 128);
+        }
+        invalidate();
+    }
+
+    private boolean isPadVisible() { return padMode != PadMode.OFF; }
+    private boolean isFull() { return padMode == PadMode.FULL; }
+    private boolean isDpadEnabled() { return isFull() || activeProfile.dpad; }
+    private boolean isAnalogEnabled() { return isFull() || activeProfile.analog; }
+    private boolean isLEnabled() { return isFull() || activeProfile.l; }
+    private boolean isREnabled() { return isFull() || activeProfile.r; }
+    private boolean isCrossEnabled() { return isFull() || activeProfile.cross; }
+    private boolean isCircleEnabled() { return isFull() || activeProfile.circle; }
+    private boolean isSquareEnabled() { return isFull() || activeProfile.square; }
+    private boolean isTriangleEnabled() { return isFull() || activeProfile.triangle; }
+    private boolean isStartSelectEnabled() { return isFull() || activeProfile.startSelect; }
 
     public void setFps(int fps) {
         if (this.currentFps != fps) {
@@ -143,44 +181,51 @@ public final class TouchOverlayView extends View {
         super.onDraw(c);
         float corner = 16f * dp;
 
-        // Always draw top bar pills (PAD toggle, optional FPS badge, MENU/close).
-        drawPill(c, padToggleRect, corner, padVisible ? "PAD ON" : "PAD", false, fillPaint, 11f * dp);
+        // Always draw top bar pills (PAD mode toggle, optional FPS badge, MENU/close).
+        String padLabel = padMode == PadMode.AUTO ? "AUTO" : (padMode == PadMode.FULL ? "FULL" : "PAD");
+        drawPill(c, padToggleRect, corner, padLabel, false, fillPaint, 11f * dp);
         if (showFps) {
             drawPill(c, fpsRect, corner, currentFps > 0 ? (currentFps + " FPS") : "-- FPS", false, fillPaint, 11f * dp);
         }
         drawPill(c, menuRect, corner, "MENU  \u2715", false, menuFillPaint, 12f * dp);
 
-        if (!padVisible) return;
+        if (!isPadVisible()) return;
 
         // Shoulders + Start/Select
-        drawPill(c, lRect, 12f * dp, "L", (currentButtons & BTN_L) != 0, fillPaint, 14f * dp);
-        drawPill(c, rRect, 12f * dp, "R", (currentButtons & BTN_R) != 0, fillPaint, 14f * dp);
-        drawPill(c, selectRect, 14f * dp, "SELECT", (currentButtons & BTN_SELECT) != 0, fillPaint, 11f * dp);
-        drawPill(c, startRect, 14f * dp, "START", (currentButtons & BTN_START) != 0, fillPaint, 11f * dp);
+        if (isLEnabled()) drawPill(c, lRect, 12f * dp, "L", (currentButtons & BTN_L) != 0, fillPaint, 14f * dp);
+        if (isREnabled()) drawPill(c, rRect, 12f * dp, "R", (currentButtons & BTN_R) != 0, fillPaint, 14f * dp);
+        if (isStartSelectEnabled()) {
+            drawPill(c, selectRect, 14f * dp, "SELECT", (currentButtons & BTN_SELECT) != 0, fillPaint, 11f * dp);
+            drawPill(c, startRect, 14f * dp, "START", (currentButtons & BTN_START) != 0, fillPaint, 11f * dp);
+        }
 
         // D-Pad outer circle + directional arms
-        c.drawCircle(dpadCx, dpadCy, dpadRadius, fillPaint);
-        c.drawCircle(dpadCx, dpadCy, dpadRadius, strokePaint);
-        float armW = dpadRadius * 0.38f;
-        float armLen = dpadRadius * 0.86f;
-        drawDpadArm(c, dpadCx - armW * 0.5f, dpadCy - armLen, dpadCx + armW * 0.5f, dpadCy - armW * 0.45f, (currentButtons & BTN_UP) != 0, "\u25B2");
-        drawDpadArm(c, dpadCx - armW * 0.5f, dpadCy + armW * 0.45f, dpadCx + armW * 0.5f, dpadCy + armLen, (currentButtons & BTN_DOWN) != 0, "\u25BC");
-        drawDpadArm(c, dpadCx - armLen, dpadCy - armW * 0.5f, dpadCx - armW * 0.45f, dpadCy + armW * 0.5f, (currentButtons & BTN_LEFT) != 0, "\u25C0");
-        drawDpadArm(c, dpadCx + armW * 0.45f, dpadCy - armW * 0.5f, dpadCx + armLen, dpadCy + armW * 0.5f, (currentButtons & BTN_RIGHT) != 0, "\u25B6");
+        if (isDpadEnabled()) {
+            c.drawCircle(dpadCx, dpadCy, dpadRadius, fillPaint);
+            c.drawCircle(dpadCx, dpadCy, dpadRadius, strokePaint);
+            float armW = dpadRadius * 0.38f;
+            float armLen = dpadRadius * 0.86f;
+            drawDpadArm(c, dpadCx - armW * 0.5f, dpadCy - armLen, dpadCx + armW * 0.5f, dpadCy - armW * 0.45f, (currentButtons & BTN_UP) != 0, "\u25B2");
+            drawDpadArm(c, dpadCx - armW * 0.5f, dpadCy + armW * 0.45f, dpadCx + armW * 0.5f, dpadCy + armLen, (currentButtons & BTN_DOWN) != 0, "\u25BC");
+            drawDpadArm(c, dpadCx - armLen, dpadCy - armW * 0.5f, dpadCx - armW * 0.45f, dpadCy + armW * 0.5f, (currentButtons & BTN_LEFT) != 0, "\u25C0");
+            drawDpadArm(c, dpadCx + armW * 0.45f, dpadCy - armW * 0.5f, dpadCx + armLen, dpadCy + armW * 0.5f, (currentButtons & BTN_RIGHT) != 0, "\u25B6");
+        }
 
-        // Mini PSP Analog Stick (bottom-right of D-Pad)
-        c.drawCircle(analogCx, analogCy, analogRadius, fillPaint);
-        c.drawCircle(analogCx, analogCy, analogRadius, strokePaint);
-        float nubX = analogCx + ((currentLx - 128) / 128f) * (analogRadius - analogThumbR * 0.6f);
-        float nubY = analogCy + ((currentLy - 128) / 128f) * (analogRadius - analogThumbR * 0.6f);
-        c.drawCircle(nubX, nubY, analogThumbR, analogPointerId >= 0 ? activeFillPaint : fillPaint);
-        c.drawCircle(nubX, nubY, analogThumbR, strokePaint);
+        // Mini PSP Analog Stick (bottom-right of D-Pad; auto-shown in Eye Spy etc.)
+        if (isAnalogEnabled()) {
+            c.drawCircle(analogCx, analogCy, analogRadius, fillPaint);
+            c.drawCircle(analogCx, analogCy, analogRadius, strokePaint);
+            float nubX = analogCx + ((currentLx - 128) / 128f) * (analogRadius - analogThumbR * 0.6f);
+            float nubY = analogCy + ((currentLy - 128) / 128f) * (analogRadius - analogThumbR * 0.6f);
+            c.drawCircle(nubX, nubY, analogThumbR, analogPointerId >= 0 ? activeFillPaint : fillPaint);
+            c.drawCircle(nubX, nubY, analogThumbR, strokePaint);
+        }
 
         // PSP Face Buttons (Triangle, Circle, Cross, Square)
-        drawFaceButton(c, faceCx, faceCy - faceOrbit, "\u25B3", Color.rgb(90, 220, 150), (currentButtons & BTN_TRIANGLE) != 0);
-        drawFaceButton(c, faceCx + faceOrbit, faceCy, "\u25CB", Color.rgb(255, 110, 110), (currentButtons & BTN_CIRCLE) != 0);
-        drawFaceButton(c, faceCx, faceCy + faceOrbit, "\u00D7", Color.rgb(120, 180, 255), (currentButtons & BTN_CROSS) != 0);
-        drawFaceButton(c, faceCx - faceOrbit, faceCy, "\u25A1", Color.rgb(235, 130, 215), (currentButtons & BTN_SQUARE) != 0);
+        if (isTriangleEnabled()) drawFaceButton(c, faceCx, faceCy - faceOrbit, "\u25B3", Color.rgb(90, 220, 150), (currentButtons & BTN_TRIANGLE) != 0);
+        if (isCircleEnabled()) drawFaceButton(c, faceCx + faceOrbit, faceCy, "\u25CB", Color.rgb(255, 110, 110), (currentButtons & BTN_CIRCLE) != 0);
+        if (isCrossEnabled()) drawFaceButton(c, faceCx, faceCy + faceOrbit, "\u00D7", Color.rgb(120, 180, 255), (currentButtons & BTN_CROSS) != 0);
+        if (isSquareEnabled()) drawFaceButton(c, faceCx - faceOrbit, faceCy, "\u25A1", Color.rgb(235, 130, 215), (currentButtons & BTN_SQUARE) != 0);
     }
 
     private void drawPill(Canvas c, RectF r, float radius, String label, boolean active, Paint bg, float textSize) {
@@ -227,8 +272,9 @@ public final class TouchOverlayView extends View {
                 return true;
             }
             if (padToggleRect.contains(x, y)) {
-                padVisible = !padVisible;
-                if (!padVisible && (currentButtons != 0 || currentLx != 128 || currentLy != 128)) {
+                padMode = (padMode == PadMode.AUTO) ? PadMode.FULL
+                        : (padMode == PadMode.FULL ? PadMode.OFF : PadMode.AUTO);
+                if (!isPadVisible() && (currentButtons != 0 || currentLx != 128 || currentLy != 128)) {
                     currentButtons = 0;
                     currentLx = 128;
                     currentLy = 128;
@@ -239,7 +285,7 @@ public final class TouchOverlayView extends View {
                 return true;
             }
             // Capture analog pointer if touch starts inside the mini analog stick.
-            if (padVisible && analogPointerId < 0) {
+            if (isPadVisible() && isAnalogEnabled() && analogPointerId < 0) {
                 float adx = x - analogCx;
                 float ady = y - analogCy;
                 float hitA = analogRadius * 1.35f;
@@ -249,7 +295,7 @@ public final class TouchOverlayView extends View {
             }
         }
 
-        if (!padVisible) {
+        if (!isPadVisible()) {
             return false;
         }
 
@@ -290,36 +336,38 @@ public final class TouchOverlayView extends View {
                 continue;
             }
 
-            if (lRect.contains(x, y)) { buttons |= BTN_L; hitAny = true; continue; }
-            if (rRect.contains(x, y)) { buttons |= BTN_R; hitAny = true; continue; }
-            if (selectRect.contains(x, y)) { buttons |= BTN_SELECT; hitAny = true; continue; }
-            if (startRect.contains(x, y)) { buttons |= BTN_START; hitAny = true; continue; }
+            if (isLEnabled() && lRect.contains(x, y)) { buttons |= BTN_L; hitAny = true; continue; }
+            if (isREnabled() && rRect.contains(x, y)) { buttons |= BTN_R; hitAny = true; continue; }
+            if (isStartSelectEnabled() && selectRect.contains(x, y)) { buttons |= BTN_SELECT; hitAny = true; continue; }
+            if (isStartSelectEnabled() && startRect.contains(x, y)) { buttons |= BTN_START; hitAny = true; continue; }
 
             // D-Pad hit test (generous radius for comfortable thumb movement)
-            float dx = x - dpadCx;
-            float dy = y - dpadCy;
-            float dist2 = dx * dx + dy * dy;
-            float maxR = dpadRadius * 1.18f;
-            if (dist2 <= maxR * maxR) {
-                hitAny = true;
-                float deadzone = dpadRadius * 0.22f;
-                if (dist2 >= deadzone * deadzone) {
-                    double angle = Math.atan2(dy, dx); // -PI..PI
-                    if (angle > -Math.PI * 0.875 && angle < -Math.PI * 0.125) buttons |= BTN_UP;
-                    if (angle > Math.PI * 0.125 && angle < Math.PI * 0.875) buttons |= BTN_DOWN;
-                    if (angle > -Math.PI * 0.375 && angle < Math.PI * 0.375) buttons |= BTN_RIGHT;
-                    if (angle > Math.PI * 0.625 || angle < -Math.PI * 0.625) buttons |= BTN_LEFT;
+            if (isDpadEnabled()) {
+                float dx = x - dpadCx;
+                float dy = y - dpadCy;
+                float dist2 = dx * dx + dy * dy;
+                float maxR = dpadRadius * 1.18f;
+                if (dist2 <= maxR * maxR) {
+                    hitAny = true;
+                    float deadzone = dpadRadius * 0.22f;
+                    if (dist2 >= deadzone * deadzone) {
+                        double angle = Math.atan2(dy, dx); // -PI..PI
+                        if (angle > -Math.PI * 0.875 && angle < -Math.PI * 0.125) buttons |= BTN_UP;
+                        if (angle > Math.PI * 0.125 && angle < Math.PI * 0.875) buttons |= BTN_DOWN;
+                        if (angle > -Math.PI * 0.375 && angle < Math.PI * 0.375) buttons |= BTN_RIGHT;
+                        if (angle > Math.PI * 0.625 || angle < -Math.PI * 0.625) buttons |= BTN_LEFT;
+                    }
+                    continue;
                 }
-                continue;
             }
 
             // Face buttons hit test
             float hitR = faceBtnR * 1.35f;
             float hitR2 = hitR * hitR;
-            if (distSq(x, y, faceCx, faceCy - faceOrbit) <= hitR2) { buttons |= BTN_TRIANGLE; hitAny = true; }
-            if (distSq(x, y, faceCx + faceOrbit, faceCy) <= hitR2) { buttons |= BTN_CIRCLE; hitAny = true; }
-            if (distSq(x, y, faceCx, faceCy + faceOrbit) <= hitR2) { buttons |= BTN_CROSS; hitAny = true; }
-            if (distSq(x, y, faceCx - faceOrbit, faceCy) <= hitR2) { buttons |= BTN_SQUARE; hitAny = true; }
+            if (isTriangleEnabled() && distSq(x, y, faceCx, faceCy - faceOrbit) <= hitR2) { buttons |= BTN_TRIANGLE; hitAny = true; }
+            if (isCircleEnabled() && distSq(x, y, faceCx + faceOrbit, faceCy) <= hitR2) { buttons |= BTN_CIRCLE; hitAny = true; }
+            if (isCrossEnabled() && distSq(x, y, faceCx, faceCy + faceOrbit) <= hitR2) { buttons |= BTN_CROSS; hitAny = true; }
+            if (isSquareEnabled() && distSq(x, y, faceCx - faceOrbit, faceCy) <= hitR2) { buttons |= BTN_SQUARE; hitAny = true; }
         }
 
         if (buttons != currentButtons || lx != currentLx || ly != currentLy) {

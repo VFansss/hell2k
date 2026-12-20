@@ -9,34 +9,94 @@ import android.os.Looper;
 import android.view.ViewGroup;
 import android.widget.RelativeLayout;
 
+import org.json.JSONObject;
 import org.libsdl.app.SDLActivity;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 
 public class GameActivity extends SDLActivity {
     private boolean leavingToMenu = false;
-    private final Handler fpsHandler = new Handler(Looper.getMainLooper());
+    private final Handler hudHandler = new Handler(Looper.getMainLooper());
     private TouchOverlayView overlayView;
     private boolean showFps = true;
+    private String lastOverlayId = null;
+    private TouchOverlayView.ControlProfile defaultProfile = new TouchOverlayView.ControlProfile();
+    private final Map<String, TouchOverlayView.ControlProfile> overlayProfiles = new HashMap<>();
 
     private static native void nativeSetTouchInput(int buttons, int lx, int ly);
     private static native void nativeRequestExit();
     private static native int nativeGetFps();
+    private static native String nativeGetActiveOverlay();
 
-    private final Runnable fpsPoller = new Runnable() {
+    private final Runnable hudPoller = new Runnable() {
         @Override
         public void run() {
             if (isFinishing() || leavingToMenu) return;
-            if (overlayView != null && showFps) {
+            if (overlayView != null) {
                 try {
-                    overlayView.setFps(nativeGetFps());
+                    if (showFps) {
+                        overlayView.setFps(nativeGetFps());
+                    }
+                    String ov = nativeGetActiveOverlay();
+                    if (ov == null) ov = "";
+                    if (!ov.equals(lastOverlayId)) {
+                        lastOverlayId = ov;
+                        TouchOverlayView.ControlProfile prof = overlayProfiles.get(ov);
+                        overlayView.setControlProfile(prof != null ? prof : defaultProfile);
+                    }
                 } catch (UnsatisfiedLinkError ignored) {
                 }
             }
-            fpsHandler.postDelayed(this, 500);
+            hudHandler.postDelayed(this, 400);
         }
     };
+
+    private static TouchOverlayView.ControlProfile parseProfile(JSONObject obj, TouchOverlayView.ControlProfile base) {
+        TouchOverlayView.ControlProfile p = new TouchOverlayView.ControlProfile();
+        p.dpad = obj.optBoolean("dpad", base.dpad);
+        p.analog = obj.optBoolean("analog", base.analog);
+        p.l = obj.optBoolean("l", base.l);
+        p.r = obj.optBoolean("r", base.r);
+        p.cross = obj.optBoolean("cross", base.cross);
+        p.circle = obj.optBoolean("circle", base.circle);
+        p.square = obj.optBoolean("square", base.square);
+        p.triangle = obj.optBoolean("triangle", base.triangle);
+        p.startSelect = obj.optBoolean("start_select", base.startSelect);
+        return p;
+    }
+
+    private void loadControlProfiles() {
+        try (InputStream is = getAssets().open("controls.json")) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+            JSONObject root = new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+            JSONObject def = root.optJSONObject("default");
+            if (def != null) {
+                defaultProfile = parseProfile(def, defaultProfile);
+            }
+            JSONObject ovs = root.optJSONObject("overlays");
+            if (ovs != null) {
+                Iterator<String> keys = ovs.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    JSONObject o = ovs.optJSONObject(k);
+                    if (o != null) {
+                        overlayProfiles.put(k, parseProfile(o, defaultProfile));
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -49,6 +109,7 @@ public class GameActivity extends SDLActivity {
         }
         SharedPreferences prefs = getSharedPreferences(LauncherActivity.PREFS_NAME, MODE_PRIVATE);
         showFps = prefs.getBoolean(LauncherActivity.PREF_SHOW_FPS, true);
+        loadControlProfiles();
         super.onCreate(savedInstanceState);
 
         if (mLayout != null) {
@@ -67,21 +128,20 @@ public class GameActivity extends SDLActivity {
                 }
             });
             overlayView.setShowFps(showFps);
+            overlayView.setControlProfile(defaultProfile);
             RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
             );
             mLayout.addView(overlayView, lp);
             overlayView.bringToFront();
-            if (showFps) {
-                fpsHandler.postDelayed(fpsPoller, 500);
-            }
+            hudHandler.postDelayed(hudPoller, 400);
         }
     }
 
     @Override
     protected void onDestroy() {
-        fpsHandler.removeCallbacks(fpsPoller);
+        hudHandler.removeCallbacks(hudPoller);
         super.onDestroy();
     }
 

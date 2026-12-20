@@ -1,0 +1,99 @@
+{
+  "default": {
+    "dpad": true,
+    "analog": false,
+    "l": true,
+    "r": true,
+    "cross": true,
+    "circle": true,
+    "square": true,
+    "triangle": true,
+    "start_select": true
+  },
+  "overlays": {
+    "b00": {
+      "name": "Baseball Superstar",
+      "dpad": true,
+      "analog": false,
+      "l": false,
+      "r": false,
+      "cross": true,
+      "circle": true,
+      "square": false,
+      "triangle": false,
+      "start_select": true
+    },
+    "b02": {
+      "name": "Lumberjack",
+      "dpad": false,
+      "analog": false,
+      "l": false,
+      "r": false,
+      "cross": true,
+      "circle": true,
+      "square": false,
+      "triangle": false,
+      "start_select": true
+    },
+    "b04": {
+      "name": "Pendemonium",
+      "dpad": true,
+      "analog": false,
+      "l": false,
+      "r": false,
+      "cross": true,
+      "circle": true,
+      "square": false,
+      "triangle": false,
+      "start_select": true
+    },
+    "b05": {
+      "name": "Traffic Counter",
+      "dpad": true,
+      "analog": false,
+      "l": true,
+      "r": true,
+      "cross": true,
+      "circle": true,
+      "square": false,
+      "triangle": false,
+      "start_select": true
+    },
+    "b11": {
+      "name": "Chick Sorting",
+      "dpad": true,
+      "analog": false,
+      "l": false,
+      "r": false,
+      "cross": true,
+      "circle": true,
+      "square": true,
+      "triangle": false,
+      "start_select": true
+    },
+    "b70": {
+      "name": "Eye Spy",
+      "dpad": true,
+      "analog": true,
+      "l": true,
+      "r": true,
+      "cross": true,
+      "circle": true,
+      "square": true,
+      "triangle": true,
+      "start_select": true
+    },
+    "b75": {
+      "name": "Counter",
+      "dpad": true,
+      "analog": false,
+      "l": true,
+      "r": true,
+      "cross": true,
+      "circle": true,
+      "square": false,
+      "triangle": false,
+      "start_select": true
+    }
+  }
+}
