@@ -1,5 +1,5 @@
 diff --git a/src/interpreter.cpp b/src/interpreter.cpp
-index 8ac944d..23b7de9 100644
+index 8ac944d..61a57a7 100644
 --- a/src/interpreter.cpp
 +++ b/src/interpreter.cpp
 @@ -58,23 +58,6 @@ bool is_link(K kind) {
@@ -26,7 +26,7 @@ index 8ac944d..23b7de9 100644
  float half_to_float(std::uint32_t half) {
      const std::uint32_t sign = (half & 0x8000u) << 16u;
      const std::uint32_t exponent = (half >> 10u) & 0x1Fu;
-@@ -639,61 +622,415 @@ void run_dynamic_code(Runtime &rt, AllegrexContext &ctx) {
+@@ -639,61 +622,475 @@ void run_dynamic_code(Runtime &rt, AllegrexContext &ctx) {
      else interpret(rt, ctx);
  }
  
@@ -79,14 +79,20 @@ index 8ac944d..23b7de9 100644
 +    op.word = d.word;
 +    return op;
 +}
-+
+ 
+-inline const DecodedInstruction &cached_decode(std::uint32_t pc, std::uint32_t word) {
+-    auto &slot = g_decode_cache[(pc >> 2u) & 0xFFFFu];
+-    if (slot.word != word) {
+-        slot.decoded = decode_allegrex(word);
+-        slot.word = word;
 +inline std::uint32_t fast_load32(const std::uint8_t *ram, const GuestMemory &m, std::uint32_t addr) {
 +    const std::uint32_t off = addr - kMainRamBase;
 +    if (ram != nullptr && off <= kMainRamSize - 4u && (off & 3u) == 0u) {
 +        std::uint32_t v;
 +        std::memcpy(&v, ram + off, 4u);
 +        return v;
-+    }
+     }
+-    return slot.decoded;
 +    return m.load32(addr);
 +}
 +
@@ -286,6 +292,63 @@ index 8ac944d..23b7de9 100644
 +    case K::TruncWS:
 +        ctx.set_fpr_bits(op.shamt, ctx.fpu_float_to_word(ctx.fpr[op.rd], 1u));
 +        return true;
++    case K::CvtWS:
++        ctx.set_fpr_bits(op.shamt, ctx.fpu_float_to_word(ctx.fpr[op.rd], 4u));
++        return true;
++    case K::Seb:
++        if (op.rd != 0u) ctx.gpr[op.rd] = static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int8_t>(ctx.gpr[op.rt] & 0xFFu)));
++        return true;
++    case K::Seh:
++        if (op.rd != 0u) ctx.gpr[op.rd] = static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(ctx.gpr[op.rt] & 0xFFFFu)));
++        return true;
++    case K::Ext: {
++        const std::uint32_t pos = op.shamt;
++        const std::uint32_t size = op.rd + 1u;
++        const std::uint32_t mask = size >= 32u ? 0xFFFFFFFFu : ((1u << size) - 1u);
++        if (op.rt != 0u) ctx.gpr[op.rt] = (ctx.gpr[op.rs] >> pos) & mask;
++        return true;
++    }
++    case K::Ins: {
++        const std::uint32_t pos = op.shamt;
++        const std::uint32_t size = op.rd >= pos ? (op.rd - pos + 1u) : 1u;
++        const std::uint32_t mask = size >= 32u ? 0xFFFFFFFFu : ((1u << size) - 1u);
++        if (op.rt != 0u) ctx.gpr[op.rt] = (ctx.gpr[op.rt] & ~(mask << pos)) | ((ctx.gpr[op.rs] & mask) << pos);
++        return true;
++    }
++    case K::Max:
++        if (op.rd != 0u) ctx.gpr[op.rd] = static_cast<std::int32_t>(ctx.gpr[op.rs]) > static_cast<std::int32_t>(ctx.gpr[op.rt]) ? ctx.gpr[op.rs] : ctx.gpr[op.rt];
++        return true;
++    case K::Min:
++        if (op.rd != 0u) ctx.gpr[op.rd] = static_cast<std::int32_t>(ctx.gpr[op.rs]) < static_cast<std::int32_t>(ctx.gpr[op.rt]) ? ctx.gpr[op.rs] : ctx.gpr[op.rt];
++        return true;
++    case K::Mult: {
++        const std::int64_t p = static_cast<std::int64_t>(static_cast<std::int32_t>(ctx.gpr[op.rs])) *
++                               static_cast<std::int64_t>(static_cast<std::int32_t>(ctx.gpr[op.rt]));
++        ctx.lo = static_cast<std::uint32_t>(p & 0xFFFFFFFFll);
++        ctx.hi = static_cast<std::uint32_t>((static_cast<std::uint64_t>(p) >> 32u) & 0xFFFFFFFFull);
++        return true;
++    }
++    case K::Multu: {
++        const std::uint64_t p = static_cast<std::uint64_t>(ctx.gpr[op.rs]) * static_cast<std::uint64_t>(ctx.gpr[op.rt]);
++        ctx.lo = static_cast<std::uint32_t>(p & 0xFFFFFFFFull);
++        ctx.hi = static_cast<std::uint32_t>((p >> 32u) & 0xFFFFFFFFull);
++        return true;
++    }
++    case K::Mflo:
++        if (op.rd != 0u) ctx.gpr[op.rd] = ctx.lo;
++        return true;
++    case K::Mfhi:
++        if (op.rd != 0u) ctx.gpr[op.rd] = ctx.hi;
++        return true;
++    case K::FpuCompare: {
++        const float fs = ctx.fpr[op.rd], ft = ctx.fpr[op.rt];
++        const std::uint32_t cc = op.word & 0xFu;
++        const bool unordered = std::isnan(fs) || std::isnan(ft);
++        const bool eq = !unordered && fs == ft;
++        const bool lt = !unordered && fs < ft;
++        ctx.set_fpu_condition(((cc & 1u) != 0u && unordered) || ((cc & 2u) != 0u && eq) || ((cc & 4u) != 0u && lt));
++        return true;
++    }
 +    default: {
 +        const DecodedInstruction d = decode_allegrex(op.word);
 +        return execute(rt, ctx, d, pc);
@@ -321,12 +384,7 @@ index 8ac944d..23b7de9 100644
 +    bb.target_is_registered = false;
 +    bb.fallthrough_is_registered = false;
 +    bb.branch_target = 0u;
- 
--inline const DecodedInstruction &cached_decode(std::uint32_t pc, std::uint32_t word) {
--    auto &slot = g_decode_cache[(pc >> 2u) & 0xFFFFu];
--    if (slot.word != word) {
--        slot.decoded = decode_allegrex(word);
--        slot.word = word;
++
 +    std::uint32_t pc = start_pc;
 +    bb.first_word = fast_load32(ram, m, start_pc);
 +    while (bb.body_count < kMaxBbOps) {
@@ -362,8 +420,7 @@ index 8ac944d..23b7de9 100644
 +        bb.last_word = w;
 +        pc += 4u;
 +        if (d.kind == K::Syscall || d.kind == K::Cache) break;
-     }
--    return slot.decoded;
++    }
 +    bb.end_pc = pc;
 +    bb.fallthrough_is_registered = rt.has_function(pc);
  }
@@ -421,6 +478,7 @@ index 8ac944d..23b7de9 100644
 -            rt.unsupported(pc + 4u, slot.word, "control flow in delay slot");
 -            return;
 +
++    RUN_BB:
 +        std::uint32_t cur_pc = pc;
 +        for (std::uint16_t i = 0u; i < bb.body_count; ++i) {
 +            if (!execute_fast_op(rt, ctx, ram, m, bb.body[i], cur_pc)) return;
@@ -470,6 +528,8 @@ index 8ac944d..23b7de9 100644
 +            if (taken) {
 +                ctx.pc = bb.branch_target;
 +                if (bb.target_is_registered) return;
++                // Self-loop fast chaining: stay inside the current cached BasicBlock with zero lookup overhead.
++                if (bb.branch_target == pc && steps < kBudget) goto RUN_BB;
 +            } else {
 +                ctx.pc = cur_pc + 8u;
 +                if (bb.fallthrough_is_registered) return;
