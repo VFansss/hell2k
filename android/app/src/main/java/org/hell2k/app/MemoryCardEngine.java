@@ -74,6 +74,7 @@ public final class MemoryCardEngine {
 
     public interface Callback {
         void onStatus(String message, boolean isOk, boolean isError);
+        void onError(String message);
         void onCode(String formattedCode);
         void onVerifySas(String peerDevice, String sasCode);
         void onConnected(String peerDevice, boolean newlyPaired);
@@ -267,7 +268,8 @@ public final class MemoryCardEngine {
                 cb.onCode(formatShortCode(code));
                 openSocket(code, hostKey);
             } catch (Exception e) {
-                cb.onStatus("Error: " + e.getMessage(), false, true);
+                String msg = e.getMessage() != null ? e.getMessage() : "Could not create room";
+                cb.onError(msg);
                 cb.onDisconnected("failed");
             }
         });
@@ -276,7 +278,7 @@ public final class MemoryCardEngine {
     public void startJoinCode(String rawCode) {
         String clean = rawCode == null ? "" : rawCode.toUpperCase(Locale.US).replaceAll("[^A-Z0-9]", "");
         if (clean.length() != 6) {
-            cb.onStatus("Enter a 6-character code (e.g. K7M-4QP)", false, true);
+            cb.onError("Enter a 6-character code (e.g. K7M-4QP)");
             return;
         }
         disconnect();
@@ -290,7 +292,8 @@ public final class MemoryCardEngine {
                 role = "guest";
                 openSocket(clean, null);
             } catch (Exception e) {
-                cb.onStatus("Error: " + e.getMessage(), false, true);
+                String msg = e.getMessage() != null ? e.getMessage() : "Failed to join room";
+                cb.onError(msg);
                 cb.onDisconnected("failed");
             }
         });
@@ -315,7 +318,8 @@ public final class MemoryCardEngine {
                 myNonce = randomB64(16);
                 openSocket(code, hostKey.isEmpty() ? null : hostKey);
             } catch (Exception e) {
-                cb.onStatus("Error: " + e.getMessage(), false, true);
+                String msg = e.getMessage() != null ? e.getMessage() : "Rendezvous failed";
+                cb.onError(msg);
                 cb.onDisconnected("failed");
             }
         });
@@ -335,7 +339,7 @@ public final class MemoryCardEngine {
                 cb.onStatus("Waiting for other device to confirm " + pendingSas + "...", false, false);
                 maybeFinalizePairing();
             } catch (Exception e) {
-                cb.onStatus("Approval failed: " + e.getMessage(), false, true);
+                cb.onError("Approval failed: " + e.getMessage());
             }
         });
     }
@@ -379,7 +383,7 @@ public final class MemoryCardEngine {
                     payload = raw;
                 }
                 String b64 = Base64.encodeToString(payload, Base64.NO_WRAP);
-                int chunkChars = 90000;
+                int chunkChars = 44000;
                 if (b64.length() <= chunkChars) {
                     JSONObject msg = new JSONObject();
                     msg.put("kind", "save_data");
@@ -404,7 +408,7 @@ public final class MemoryCardEngine {
                 }
                 cb.onStatus("Sent encrypted save (" + Math.max(1, payload.length / 1024) + " KB)...", false, false);
             } catch (Exception e) {
-                cb.onStatus("Send failed: " + e.getMessage(), false, true);
+                cb.onError("Send failed: " + e.getMessage());
             }
         });
     }
@@ -417,7 +421,7 @@ public final class MemoryCardEngine {
                 msg.put("kind", "request_save");
                 sendEncrypted(msg);
             } catch (Exception e) {
-                cb.onStatus("Request failed: " + e.getMessage(), false, true);
+                cb.onError("Request failed: " + e.getMessage());
             }
         });
     }
@@ -445,9 +449,11 @@ public final class MemoryCardEngine {
     private void openSocket(String code, String hostKey) {
         String wsBase = getRelayUrl().replaceFirst("^http", "ws");
         String url = wsBase + "/rooms/" + code + "?v=1" + (hostKey != null ? ("&key=" + hostKey) : "");
+        final WssClient[] holder = new WssClient[1];
         WssClient client = new WssClient(url, new WssClient.Listener() {
             @Override
             public void onOpen() {
+                if (ws != holder[0]) return;
                 if ("host".equals(role)) {
                     cb.onStatus("paired".equals(mode)
                             ? "Waiting for " + activePairedPeer.name + " to open Memory Card..."
@@ -457,10 +463,11 @@ public final class MemoryCardEngine {
 
             @Override
             public void onMessage(String text) {
+                if (ws != holder[0]) return;
                 try {
                     handleRelayFrame(new JSONObject(text));
                 } catch (Exception e) {
-                    cb.onStatus("Protocol error: " + e.getMessage(), false, true);
+                    cb.onError("Protocol error: " + e.getMessage());
                     disconnect();
                     cb.onDisconnected("error");
                 }
@@ -468,19 +475,25 @@ public final class MemoryCardEngine {
 
             @Override
             public void onClose(String reason) {
+                if (ws != holder[0]) return;
                 ws = null;
                 secureReady = false;
+                if (reason != null && !reason.isEmpty() && !"closed".equals(reason) && !"host_left".equals(reason)) {
+                    cb.onError("Session ended: " + reason);
+                }
                 cb.onDisconnected(reason);
             }
 
             @Override
             public void onError(String error) {
+                if (ws != holder[0]) return;
                 ws = null;
                 secureReady = false;
-                cb.onStatus("Connection error: " + error, false, true);
+                cb.onError("Connection error: " + error);
                 cb.onDisconnected(error);
             }
         });
+        holder[0] = client;
         ws = client;
         client.connectAsync();
     }
@@ -488,8 +501,12 @@ public final class MemoryCardEngine {
     private void handleRelayFrame(JSONObject f) throws Exception {
         String r = f.optString("r", "");
         if ("closed".equals(r)) {
+            String reason = f.optString("reason", "closed");
             disconnect();
-            cb.onDisconnected(f.optString("reason", "closed"));
+            if (!"host_left".equals(reason) && !"closed".equals(reason)) {
+                cb.onError("Session ended: " + reason);
+            }
+            cb.onDisconnected(reason);
             return;
         }
         if ("hello".equals(r)) {

@@ -44,6 +44,19 @@ interface MemoryCardApi {
   decryptEnvelope(key: CryptoKey, env: { t: string; iv: string; ct: string }): Promise<unknown>;
   formatShortCode(code: string): string;
   normalizeShortCode(code: string): string;
+  formatMoney(cents: number): string;
+  formatMoneyDelta(diffCents: number): string;
+  computeSaveDelta(
+    localSum: { money?: number; jobsUnlocked?: number; trinketsOwnedUnique?: number; toolsUnlocked?: number } | null,
+    remoteSum: { money?: number; jobsUnlocked?: number; trinketsOwnedUnique?: number; toolsUnlocked?: number } | null,
+  ): {
+    money: number;
+    jobs: number;
+    trinkets: number;
+    tools: number;
+    isPureUpgrade: boolean;
+    regressions: string[];
+  } | null;
 }
 
 const g = globalThis as unknown as {
@@ -258,6 +271,32 @@ describe('web/memory_card.js E2EE crypto', () => {
   test('formats and normalizes 6-character codes', () => {
     expect(g.Hell2kMemoryCard.formatShortCode('k7m4qp')).toBe('K7M-4QP');
     expect(g.Hell2kMemoryCard.normalizeShortCode('k7m-4qp')).toBe('K7M4QP');
+  });
+
+  test('formats money in cents and computes save upgrade/regression deltas', () => {
+    expect(g.Hell2kMemoryCard.formatMoney(0)).toBe('$0.00');
+    expect(g.Hell2kMemoryCard.formatMoney(14)).toBe('$0.14');
+    expect(g.Hell2kMemoryCard.formatMoney(147)).toBe('$1.47');
+    expect(g.Hell2kMemoryCard.formatMoney(123456)).toBe('$1,234.56');
+    expect(g.Hell2kMemoryCard.formatMoneyDelta(147)).toBe('+$1.47');
+    expect(g.Hell2kMemoryCard.formatMoneyDelta(-50)).toBe('-$0.50');
+
+    const local = { money: 147, jobsUnlocked: 5, trinketsOwnedUnique: 12, toolsUnlocked: 2 };
+    const better = { money: 300, jobsUnlocked: 6, trinketsOwnedUnique: 12, toolsUnlocked: 2 };
+    const mixed = { money: 300, jobsUnlocked: 4, trinketsOwnedUnique: 15, toolsUnlocked: 2 };
+
+    const dUp = g.Hell2kMemoryCard.computeSaveDelta(local, better);
+    expect(dUp?.isPureUpgrade).toBe(true);
+    expect(dUp?.regressions).toEqual([]);
+    expect(dUp?.money).toBe(153);
+    expect(dUp?.jobs).toBe(1);
+
+    const dMixed = g.Hell2kMemoryCard.computeSaveDelta(local, mixed);
+    expect(dMixed?.isPureUpgrade).toBe(false);
+    expect(dMixed?.regressions).toEqual(['-1 jobs']);
+
+    const dEmpty = g.Hell2kMemoryCard.computeSaveDelta(null, local);
+    expect(dEmpty?.isPureUpgrade).toBe(true);
   });
 
   test('checkRelayHealth detects online and offline relay states', async () => {

@@ -507,6 +507,42 @@ void test_memory_card_sync() {
     // Short code formatting
     CHECK(hell2k::format_short_code("k7m-4qp") == "K7M-4QP", "formats 6-char pairing code");
 
+    // Money formatting (stored in cents: 147 -> $1.47, 14 -> $0.14)
+    CHECK(hell2k::format_money_cents(0) == "$0.00", "formats 0 cents as $0.00");
+    CHECK(hell2k::format_money_cents(14) == "$0.14", "formats 14 cents as $0.14");
+    CHECK(hell2k::format_money_cents(147) == "$1.47", "formats 147 cents as $1.47");
+    CHECK(hell2k::format_money_cents(123456) == "$1,234.56", "formats 123456 cents with comma");
+    CHECK(hell2k::format_money_delta(147) == "+$1.47", "formats positive money delta");
+    CHECK(hell2k::format_money_delta(-50) == "-$0.50", "formats negative money delta");
+
+    // Save delta pure upgrade vs regression detection
+    hell2k::SaveRecap loc{};
+    loc.valid = true;
+    loc.money = 147u;
+    loc.jobs_unlocked = 5;
+    loc.trinkets_owned_unique = 12;
+    loc.tools_unlocked = 2;
+    loc.sha256_hex = "aaa";
+
+    hell2k::SaveRecap newer = loc;
+    newer.money = 300u;
+    newer.jobs_unlocked = 6;
+    newer.sha256_hex = "bbb";
+    const auto d_up = hell2k::compute_save_delta(loc, newer);
+    CHECK(d_up.is_pure_upgrade && !d_up.has_regression && d_up.money == 153 && d_up.jobs == 1,
+          "detects pure upgrade save delta without regressions");
+
+    hell2k::SaveRecap reg = loc;
+    reg.money = 500u;
+    reg.jobs_unlocked = 4;
+    reg.sha256_hex = "ccc";
+    const auto d_reg = hell2k::compute_save_delta(loc, reg);
+    CHECK(!d_reg.is_pure_upgrade && d_reg.has_regression && d_reg.jobs == -1,
+          "flags save delta regression so UI asks confirmation");
+
+    const auto d_same = hell2k::compute_save_delta(loc, loc);
+    CHECK(d_same.identical && !d_same.is_pure_upgrade, "detects identical saves by SHA-256");
+
     // Native CNG BCrypt ECDH P-256 + HKDF-SHA256 + AES-256-GCM self-test (Windows)
     std::string crypto_err;
     CHECK(hell2k::native_e2ee_self_test(crypto_err), "native E2EE ECDH/HKDF/AES-GCM roundtrip");

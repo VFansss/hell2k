@@ -169,55 +169,75 @@
   body.immersive #export-saves, body.immersive #import-saves, body.immersive #memory-card-btn, body.immersive #note { display: none; }
 
   /* Memory Card Sync modal */
-  .mc-modal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.62); padding: 12px; }
+  .mc-modal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.68); padding: 12px; }
   .mc-modal[hidden] { display: none; }
   .mc-panel {
-    background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 12px;
-    width: min(760px, 100%); max-height: 92vh; overflow-y: auto; padding: 16px;
-    box-shadow: 0 14px 48px rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; gap: 12px;
+    background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 14px;
+    width: min(820px, 100%); max-height: 94vh; overflow-y: auto; padding: 16px;
+    box-shadow: 0 16px 52px rgba(0, 0, 0, 0.48); display: flex; flex-direction: column; gap: 12px;
   }
   .mc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .mc-head-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .mc-head h2 { margin: 0; font-size: 17px; }
-  .mc-health { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--muted); }
+  .mc-health { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--muted); }
   .mc-health.ok { color: var(--ok); border-color: var(--ok); }
   .mc-health.err { color: var(--err); border-color: var(--err); }
-  .mc-head button, .mc-panel button, .mc-panel input {
-    font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 6px 12px;
+  .mc-panel button, .mc-panel input {
+    font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px;
   }
   .mc-panel button { cursor: pointer; }
-  .mc-panel button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .mc-panel button:disabled { opacity: 0.42; cursor: not-allowed; }
   .mc-panel button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  .mc-status { font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--ctl); }
+  .mc-panel button.big { width: 100%; padding: 11px 16px; font-size: 15px; }
+  .mc-status { font-size: 13px; padding: 8px 11px; border-radius: 8px; background: var(--ctl); color: var(--text); }
   .mc-status.ok { color: var(--ok); }
-  .mc-status.err { color: var(--err); }
-  .mc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
-  .mc-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--bg); display: flex; flex-direction: column; gap: 6px; }
-  .mc-card-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
-  .mc-card-head b { color: var(--text); font-size: 13px; }
+  .mc-error-box {
+    font-size: 13px; font-weight: 600; padding: 10px 12px; border-radius: 9px;
+    border: 2px solid var(--err); background: rgba(194, 59, 59, 0.12); color: var(--err);
+  }
+  .mc-error-box[hidden] { display: none; }
+  .mc-cards-wrap { display: flex; flex-direction: column; gap: 10px; }
+  @media (min-aspect-ratio: 1/1) and (min-width: 560px) {
+    .mc-cards-wrap.mc-dual { flex-direction: row; overflow-x: auto; align-items: stretch; }
+    .mc-cards-wrap.mc-dual > .mc-card { flex: 1 0 310px; }
+  }
+  .mc-card { border: 1px solid var(--border); border-radius: 11px; padding: 13px; background: var(--bg); display: flex; flex-direction: column; gap: 7px; }
+  .mc-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .mc-card-head b { font-size: 14px; color: var(--accent); }
+  .mc-player-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
   .mc-player { font-size: 18px; font-weight: 700; }
+  .mc-money { font-size: 17px; font-weight: 700; color: var(--ok); font-variant-numeric: tabular-nums; }
   .mc-date { font-size: 12px; color: var(--muted); }
-  .mc-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 4px; }
-  .mc-stats > div { background: var(--panel); border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; }
-  .mc-stats span { display: block; font-size: 11px; color: var(--muted); }
-  .mc-stats b { font-size: 14px; font-variant-numeric: tabular-nums; }
-  .mc-hash { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; margin-top: 2px; }
-  .mc-none { color: var(--muted); font-size: 13px; padding: 14px 0; }
-  .mc-connect { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .mc-connect form { display: flex; gap: 6px; flex: 1; min-width: 220px; }
-  .mc-connect input { flex: 1; text-transform: uppercase; letter-spacing: 0.08em; font-family: ui-monospace, monospace; }
+  .mc-bars { display: flex; flex-direction: column; gap: 7px; margin-top: 2px; }
+  .mc-bar-row { display: flex; flex-direction: column; gap: 3px; }
+  .mc-bar-lbl { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .mc-bar-track { height: 7px; border-radius: 999px; background: var(--ctl); overflow: hidden; }
+  .mc-bar-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+  .mc-bar-jobs { background: #1cb5c8; }
+  .mc-bar-trinkets { background: #e8a838; }
+  .mc-bar-tools { background: #37b86e; }
+  .mc-delta { font-size: 11px; font-weight: 700; margin-left: 6px; padding: 1px 6px; border-radius: 999px; }
+  .mc-delta.pos { color: #167942; background: rgba(55, 184, 110, 0.18); }
+  .mc-delta.neg { color: #c23b3b; background: rgba(194, 59, 59, 0.18); }
+  @media (prefers-color-scheme: dark) {
+    .mc-delta.pos { color: #69e29b; }
+    .mc-delta.neg { color: #ff8585; }
+  }
+  .mc-delta-summary { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .mc-none { color: var(--muted); font-size: 13px; padding: 10px 0; }
+  .mc-stage { display: flex; flex-direction: column; gap: 10px; }
+  .mc-stage[hidden] { display: none; }
+  .mc-pair-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
   .mc-code-box, .mc-verify-box { border: 1px dashed var(--accent); border-radius: 10px; padding: 14px; text-align: center; background: var(--bg); }
   .mc-code-val, .mc-sas { font: 700 28px/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.14em; margin: 8px 0; color: var(--accent); }
-  .mc-verify-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
-  .mc-sync-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .mc-join-form { display: flex; gap: 6px; margin-top: 8px; }
+  .mc-join-form input { flex: 1; text-transform: uppercase; letter-spacing: 0.1em; font-family: ui-monospace, monospace; text-align: center; }
+  .mc-row-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
   .mc-peers { display: flex; flex-direction: column; gap: 6px; }
-  .mc-peer-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+  .mc-peer-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); }
   .mc-peer-btns { display: flex; gap: 6px; }
   .mc-backup-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
   .mc-muted { color: var(--muted); font-size: 12px; }
-  .mc-settings summary { cursor: pointer; font-size: 12px; color: var(--muted); }
-  .mc-settings-body { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 8px; }
-  @media (max-width: 600px) { .mc-settings-body { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -262,44 +282,53 @@
     <div class="mc-panel">
       <div class="mc-head">
         <div class="mc-head-left">
-          <h2 id="mc-title">Memory Card Sync (E2EE)</h2>
+          <h2 id="mc-title">Memory Card Sync</h2>
           <span id="mc-health" class="mc-health">Checking…</span>
-          <button id="mc-health-retry" type="button" title="Check relay server health">Retry</button>
+          <button id="mc-health-retry" type="button" title="Recheck sync service health">Retry</button>
         </div>
         <button id="mc-close" type="button">Close</button>
       </div>
+      <div id="mc-error-box" class="mc-error-box" hidden></div>
       <div id="mc-status" class="mc-status">Ready</div>
-      <div id="mc-code-box" class="mc-code-box" hidden></div>
-      <div id="mc-verify-box" class="mc-verify-box" hidden></div>
-      <div class="mc-grid">
-        <div id="mc-local-card"></div>
-        <div id="mc-remote-card"></div>
+      <div id="mc-cards-wrap" class="mc-cards-wrap">
+        <div id="mc-local-card" class="mc-card"></div>
+        <div id="mc-remote-card" class="mc-card" hidden></div>
       </div>
-      <div id="mc-sync-actions" class="mc-sync-actions" hidden>
-        <button id="mc-send-btn" type="button" class="primary">Send my save →</button>
-        <button id="mc-recv-btn" type="button" class="primary">← Receive remote save</button>
+      <div id="mc-stage-home" class="mc-stage">
+        <button id="mc-start-sync-btn" type="button" class="primary big">Sync with another device</button>
       </div>
-      <div class="mc-connect">
-        <button id="mc-create-btn" type="button" class="primary">Create 6-char code</button>
-        <form id="mc-join-form">
-          <input id="mc-join-input" type="text" maxlength="7" placeholder="Enter code (e.g. K7M-4QP)" autocomplete="off" spellcheck="false">
-          <button type="submit">Join</button>
-        </form>
-        <button id="mc-disconnect-btn" type="button" hidden>Disconnect</button>
-      </div>
-      <div>
-        <div class="mc-muted" style="margin-bottom:4px">Paired devices (1-tap reconnect, no code needed):</div>
+      <div id="mc-stage-devices" class="mc-stage" hidden>
         <div id="mc-peers" class="mc-peers"></div>
+        <div class="mc-row-btns">
+          <button id="mc-new-device-btn" type="button" class="primary">+ Add new device</button>
+          <button id="mc-back-home-btn" type="button">Back</button>
+        </div>
+      </div>
+      <div id="mc-stage-pair" class="mc-stage" hidden>
+        <div class="mc-pair-grid">
+          <div id="mc-code-box" class="mc-code-box"></div>
+          <div class="mc-code-box">
+            <div class="mc-muted">Or enter code from your other device:</div>
+            <form id="mc-join-form" class="mc-join-form">
+              <input id="mc-join-input" type="text" maxlength="7" placeholder="K7M-4QP" autocomplete="off" spellcheck="false">
+              <button id="mc-join-submit" type="submit" class="primary">Apply</button>
+            </form>
+          </div>
+        </div>
+        <div class="mc-row-btns">
+          <button id="mc-cancel-pair-btn" type="button">Cancel</button>
+        </div>
+      </div>
+      <div id="mc-stage-verify" class="mc-stage" hidden>
+        <div id="mc-verify-box" class="mc-verify-box"></div>
+      </div>
+      <div id="mc-stage-connected" class="mc-stage" hidden>
+        <div class="mc-row-btns">
+          <button id="mc-recv-btn" type="button" class="primary big">Receive this save</button>
+          <button id="mc-disconnect-btn" type="button">Disconnect</button>
+        </div>
       </div>
       <div id="mc-backup-bar" class="mc-backup-bar" hidden></div>
-      <details class="mc-settings">
-        <summary>Relay server &amp; device settings</summary>
-        <div class="mc-settings-body">
-          <input id="mc-relay-input" type="url" placeholder="https://hell2k-server....workers.dev">
-          <input id="mc-device-input" type="text" maxlength="24" placeholder="Device name">
-          <button id="mc-settings-save" type="button">Save</button>
-        </div>
-      </details>
     </div>
   </div>
   <div id="touch" class="controls" aria-hidden="true">

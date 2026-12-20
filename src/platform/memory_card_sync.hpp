@@ -62,6 +62,16 @@ enum class SyncPhase {
     kConnected,
 };
 
+struct SaveDelta {
+    int money = 0;
+    int jobs = 0;
+    int tools = 0;
+    int trinkets = 0;
+    bool identical = false;
+    bool is_pure_upgrade = false;
+    bool has_regression = false;
+};
+
 struct MemoryCardSnapshot {
     HealthState health = HealthState::kUnknown;
     int health_latency_ms = 0;
@@ -71,6 +81,7 @@ struct MemoryCardSnapshot {
     std::string status = "Ready";
     bool status_is_error = false;
     bool status_is_ok = false;
+    std::string error_message;
 
     std::string relay_url = kDefaultRelayUrl;
     std::string device_name = "Windows PC";
@@ -103,6 +114,9 @@ std::string base64_encode(const std::uint8_t *data, std::size_t len);
 std::optional<std::vector<std::uint8_t>> base64_decode(const std::string &in);
 std::string format_short_code(const std::string &raw);
 std::string normalize_short_code(const std::string &raw);
+std::string format_money_cents(std::int64_t cents);
+std::string format_money_delta(std::int64_t diff_cents);
+SaveDelta compute_save_delta(const SaveRecap &local, const SaveRecap &remote);
 
 std::optional<SaveRecap> parse_bh2000_summary(const std::uint8_t *data, std::size_t len, std::int64_t mtime_ms = 0);
 
@@ -126,12 +140,13 @@ public:
     void start_create_code();
     void start_join_code(const std::string &short_code);
     void start_paired_connect(const std::string &pair_id);
-    void approve_pairing(bool remember);
+    void approve_pairing(bool remember = true);
     void reject_pairing();
     void send_save();
     void request_save();
     bool restore_backup(std::string &err_out);
     void forget_peer(const std::string &pair_id);
+    void clear_error();
     void disconnect();
 
     [[nodiscard]] MemoryCardSnapshot snapshot() const;

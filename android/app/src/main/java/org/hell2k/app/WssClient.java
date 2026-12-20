@@ -190,7 +190,8 @@ public final class WssClient {
                 frame.write(len & 0xFF);
             } else {
                 frame.write(0x80 | 127);
-                for (int i = 7; i >= 0; i--) frame.write((int) ((len >>> (i * 8)) & 0xFF));
+                long len64 = len & 0xFFFFFFFFL;
+                for (int i = 7; i >= 0; i--) frame.write((int) ((len64 >>> (i * 8)) & 0xFFL));
             }
             byte[] mask = new byte[4];
             rng.nextBytes(mask);

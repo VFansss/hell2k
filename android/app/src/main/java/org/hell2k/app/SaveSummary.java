@@ -9,12 +9,25 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.text.NumberFormat;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 
 public final class SaveSummary {
+    public static final class SaveDelta {
+        public int money;
+        public int jobs;
+        public int tools;
+        public int trinkets;
+        public boolean identical;
+        public boolean isPureUpgrade;
+        public final List<String> regressions = new ArrayList<>();
+    }
+
     public String playerName = "";
     public int money = 0;
     public int playTime = 0;
@@ -31,6 +44,65 @@ public final class SaveSummary {
     public String latestGameDate = "";
     public int size = 0;
     public String sha256 = "";
+
+    /** Formats in-game money stored in cents: 147 -> "$1.47", 14 -> "$0.14", 0 -> "$0.00". */
+    public static String formatMoney(long cents) {
+        String sign = cents < 0 ? "-" : "";
+        long abs = Math.abs(cents);
+        long dollars = abs / 100L;
+        long rem = abs % 100L;
+        String dStr = NumberFormat.getIntegerInstance(Locale.US).format(dollars);
+        return String.format(Locale.US, "%s$%s.%02d", sign, dStr, rem);
+    }
+
+    public static String formatMoneyDelta(long diffCents) {
+        if (diffCents == 0L) return "";
+        return (diffCents > 0L ? "+" : "") + formatMoney(diffCents);
+    }
+
+    public static SaveDelta computeDelta(SaveSummary local, SaveSummary remote) {
+        SaveDelta d = new SaveDelta();
+        if (remote == null) return d;
+        if (local == null) {
+            d.money = remote.money;
+            d.jobs = remote.jobsUnlocked;
+            d.tools = remote.toolsUnlocked;
+            d.trinkets = remote.trinketsOwned;
+            d.isPureUpgrade = true;
+            return d;
+        }
+        d.identical = local.sha256 != null && !local.sha256.isEmpty() && local.sha256.equals(remote.sha256);
+        d.money = remote.money - local.money;
+        d.jobs = remote.jobsUnlocked - local.jobsUnlocked;
+        d.tools = remote.toolsUnlocked - local.toolsUnlocked;
+        d.trinkets = remote.trinketsOwned - local.trinketsOwned;
+        if (d.money < 0) d.regressions.add(formatMoneyDelta(d.money));
+        if (d.jobs < 0) d.regressions.add(d.jobs + " jobs");
+        if (d.trinkets < 0) d.regressions.add(d.trinkets + " trinkets");
+        if (d.tools < 0) d.regressions.add(d.tools + " tools");
+        boolean hasGain = d.money > 0 || d.jobs > 0 || d.trinkets > 0 || d.tools > 0;
+        d.isPureUpgrade = d.regressions.isEmpty() && hasGain;
+        return d;
+    }
+
+    public String displayTimestamp() {
+        if (updatedAt != null && !updatedAt.isEmpty()) {
+            try {
+                SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
+                iso.setTimeZone(TimeZone.getTimeZone("UTC"));
+                Date dt = iso.parse(updatedAt);
+                if (dt != null) {
+                    return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(dt);
+                }
+            } catch (Exception ignored) {
+            }
+            if (updatedAt.length() >= 16) {
+                return updatedAt.substring(0, 16).replace('T', ' ');
+            }
+            return updatedAt;
+        }
+        return (latestGameDate != null && !latestGameDate.isEmpty()) ? latestGameDate : "Unknown";
+    }
 
     private static long u32(byte[] d, int off) {
         return ByteBuffer.wrap(d, off, 4).order(ByteOrder.LITTLE_ENDIAN).getInt() & 0xFFFFFFFFL;

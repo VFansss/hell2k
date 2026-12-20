@@ -51,6 +51,7 @@ std::atomic<int> g_touch_lx{128};
 std::atomic<int> g_touch_ly{128};
 std::atomic<bool> g_request_exit{false};
 std::atomic<bool> g_save_sync_requested{false};
+std::atomic<bool> g_android_paused{false};
 std::atomic<bool> g_mute_audio{false};
 std::atomic<int> g_last_fps{0};
 std::atomic<bool> g_gamepad_connected{false};
@@ -292,6 +293,10 @@ JNIEXPORT jboolean JNICALL Java_org_hell2k_app_GameActivity_nativeHasGamepad(JNI
 JNIEXPORT jboolean JNICALL Java_org_hell2k_app_GameActivity_nativeConsumeSaveSyncRequested(JNIEnv *, jclass) {
     return g_save_sync_requested.exchange(false, std::memory_order_relaxed) ? JNI_TRUE : JNI_FALSE;
 }
+
+JNIEXPORT void JNICALL Java_org_hell2k_app_GameActivity_nativeSetPaused(JNIEnv *, jclass, jboolean paused) {
+    g_android_paused.store(paused == JNI_TRUE, std::memory_order_relaxed);
+}
 }
 #endif
 
@@ -300,6 +305,7 @@ int main(int argc, char **argv) {
     g_touch_lx.store(128, std::memory_order_relaxed);
     g_touch_ly.store(128, std::memory_order_relaxed);
     g_request_exit.store(false, std::memory_order_relaxed);
+    g_android_paused.store(false, std::memory_order_relaxed);
 
 #ifdef __ANDROID__
     const char *ext = SDL_GetAndroidExternalStoragePath();
@@ -564,10 +570,14 @@ int main(int argc, char **argv) {
                 if (mc_ui.is_open()) {
                     if (ev.type == SDL_EVENT_KEY_DOWN) {
                         if (ev.key.scancode == SDL_SCANCODE_ESCAPE) mc_ui.on_cancel(mc_ctrl);
-                        else if (ev.key.scancode == SDL_SCANCODE_RETURN || ev.key.scancode == SDL_SCANCODE_KP_ENTER) mc_ui.on_confirm(mc_ctrl);
+                        else if (ev.key.scancode == SDL_SCANCODE_RETURN || ev.key.scancode == SDL_SCANCODE_KP_ENTER) {
+                            if (!mc_ui.on_apply(mc_ctrl)) mc_ui.on_confirm(mc_ctrl);
+                        }
                         else if (ev.key.scancode == SDL_SCANCODE_BACKSPACE) mc_ui.on_backspace();
-                        else if (ev.key.scancode == SDL_SCANCODE_UP) mc_ui.on_move(-1);
-                        else if (ev.key.scancode == SDL_SCANCODE_DOWN) mc_ui.on_move(1);
+                        else if (ev.key.scancode == SDL_SCANCODE_UP) mc_ui.on_move(-1, mc_ctrl);
+                        else if (ev.key.scancode == SDL_SCANCODE_DOWN) mc_ui.on_move(1, mc_ctrl);
+                        else if (ev.key.scancode == SDL_SCANCODE_LEFT) mc_ui.on_horiz(-1, mc_ctrl);
+                        else if (ev.key.scancode == SDL_SCANCODE_RIGHT) mc_ui.on_horiz(1, mc_ctrl);
                         else if (!ev.key.repeat && ev.key.key >= SDLK_A && ev.key.key <= SDLK_Z) {
                             mc_ui.on_char(static_cast<char>('A' + (ev.key.key - SDLK_A)), mc_ctrl);
                         } else if (!ev.key.repeat && ev.key.key >= SDLK_0 && ev.key.key <= SDLK_9) {
@@ -603,7 +613,14 @@ int main(int argc, char **argv) {
             }
             if (!running || g_request_exit.load(std::memory_order_relaxed)) break;
 
-#ifndef __ANDROID__
+#ifdef __ANDROID__
+            if (g_android_paused.load(std::memory_order_relaxed)) {
+                g_mute_audio.store(true, std::memory_order_relaxed);
+                SDL_DelayPrecise(16683333u);
+                next_frame = std::chrono::steady_clock::now();
+                continue;
+            }
+#else
             if (mc_ui.is_open()) {
                 g_mute_audio.store(true, std::memory_order_relaxed);
                 // Read gamepad D-pad/buttons for controller navigation inside the Memory Card overlay.
@@ -611,8 +628,12 @@ int main(int argc, char **argv) {
                 if (pad) {
                     if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP)) ui_btns |= pspweb::pad::kUp;
                     if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) ui_btns |= pspweb::pad::kDown;
+                    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) ui_btns |= pspweb::pad::kLeft;
+                    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) ui_btns |= pspweb::pad::kRight;
                     if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_SOUTH)) ui_btns |= pspweb::pad::kCross;
                     if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_EAST)) ui_btns |= pspweb::pad::kCircle;
+                    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_WEST)) ui_btns |= pspweb::pad::kSquare;
+                    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START)) ui_btns |= pspweb::pad::kStart;
                 }
                 mc_ui.step_buttons(ui_btns, mc_ctrl);
                 mc_ui.render(mc_ctrl.snapshot(), banner_rgba);

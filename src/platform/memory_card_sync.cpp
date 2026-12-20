@@ -694,6 +694,52 @@ std::string format_short_code(const std::string &raw) {
     return (c.size() == 6u) ? (c.substr(0, 3) + "-" + c.substr(3)) : c;
 }
 
+std::string format_money_cents(std::int64_t cents) {
+    const bool neg = cents < 0;
+    const std::uint64_t abs_v = neg ? static_cast<std::uint64_t>(-cents) : static_cast<std::uint64_t>(cents);
+    const std::uint64_t dollars = abs_v / 100u;
+    const unsigned rem = static_cast<unsigned>(abs_v % 100u);
+    std::string raw = std::to_string(dollars);
+    std::string grouped;
+    int cnt = 0;
+    for (int i = static_cast<int>(raw.size()) - 1; i >= 0; --i) {
+        if (cnt > 0 && cnt % 3 == 0) grouped.push_back(',');
+        grouped.push_back(raw[static_cast<std::size_t>(i)]);
+        ++cnt;
+    }
+    std::reverse(grouped.begin(), grouped.end());
+    char dec[8];
+    std::snprintf(dec, sizeof(dec), ".%02u", rem);
+    return std::string(neg ? "-$" : "$") + grouped + dec;
+}
+
+std::string format_money_delta(std::int64_t diff_cents) {
+    if (diff_cents == 0) return {};
+    return (diff_cents > 0 ? "+" : "") + format_money_cents(diff_cents);
+}
+
+SaveDelta compute_save_delta(const SaveRecap &local, const SaveRecap &remote) {
+    SaveDelta d;
+    if (!remote.valid) return d;
+    if (!local.valid) {
+        d.money = static_cast<int>(remote.money);
+        d.jobs = remote.jobs_unlocked;
+        d.tools = remote.tools_unlocked;
+        d.trinkets = remote.trinkets_owned_unique;
+        d.is_pure_upgrade = true;
+        return d;
+    }
+    d.identical = !local.sha256_hex.empty() && local.sha256_hex == remote.sha256_hex;
+    d.money = static_cast<int>(remote.money) - static_cast<int>(local.money);
+    d.jobs = remote.jobs_unlocked - local.jobs_unlocked;
+    d.tools = remote.tools_unlocked - local.tools_unlocked;
+    d.trinkets = remote.trinkets_owned_unique - local.trinkets_owned_unique;
+    d.has_regression = (d.money < 0) || (d.jobs < 0) || (d.tools < 0) || (d.trinkets < 0);
+    const bool has_gain = (d.money > 0) || (d.jobs > 0) || (d.tools > 0) || (d.trinkets > 0);
+    d.is_pure_upgrade = !d.has_regression && has_gain;
+    return d;
+}
+
 std::optional<SaveRecap> parse_bh2000_summary(const std::uint8_t *data, std::size_t len, std::int64_t mtime_ms) {
     if (!data || len < 64u) return std::nullopt;
     const std::uint32_t ver = read_u32_le(data + 0u);
@@ -961,6 +1007,11 @@ struct MemoryCardController::Impl {
         snap.status = msg;
         snap.status_is_ok = ok;
         snap.status_is_error = err;
+        if (err) {
+            snap.error_message = msg;
+        } else if (ok) {
+            snap.error_message.clear();
+        }
     }
 
 #ifdef _WIN32
@@ -1036,7 +1087,7 @@ struct MemoryCardController::Impl {
             snap.transfer_busy = true;
             set_status_locked("Encrypting and sending save...");
         }
-        constexpr std::size_t kChunkChars = 90000u;
+        constexpr std::size_t kChunkChars = 44000u;
         if (b64.size() <= kChunkChars) {
             const std::string msg = "{\"kind\":\"save_data\",\"encoding\":\"raw\",\"sha256\":\"" + sha +
                                     "\",\"size\":" + std::to_string(bytes.size()) +
@@ -1613,6 +1664,7 @@ void MemoryCardController::start_create_code() {
         impl_->peer_approved = false;
         impl_->secure_ready = false;
         impl_->snap.phase = SyncPhase::kConnecting;
+        impl_->snap.error_message.clear();
         impl_->snap.remote_meta_received = false;
         impl_->snap.remote_save = SaveRecap{};
         impl_->set_status_locked("Creating 6-character room code...");
@@ -1671,6 +1723,7 @@ void MemoryCardController::start_join_code(const std::string &short_code) {
         impl_->secure_ready = false;
         impl_->snap.short_code = format_short_code(clean);
         impl_->snap.phase = SyncPhase::kConnecting;
+        impl_->snap.error_message.clear();
         impl_->snap.remote_meta_received = false;
         impl_->snap.remote_save = SaveRecap{};
         impl_->set_status_locked("Joining room " + impl_->snap.short_code + "...");
@@ -1717,6 +1770,7 @@ void MemoryCardController::start_paired_connect(const std::string &pair_id) {
         impl_->active_paired_peer = found;
         impl_->secure_ready = false;
         impl_->snap.phase = SyncPhase::kWaitingPaired;
+        impl_->snap.error_message.clear();
         impl_->snap.peer_device = found.name;
         impl_->snap.remote_meta_received = false;
         impl_->snap.remote_save = SaveRecap{};
@@ -1798,12 +1852,14 @@ bool MemoryCardController::restore_backup(std::string &err_out) {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(impl_->backup_path, ec)) {
         err_out = "No backup file found";
+        impl_->set_status_locked(err_out, false, true);
         return false;
     }
     std::filesystem::copy_file(impl_->backup_path, impl_->save_path,
                                std::filesystem::copy_options::overwrite_existing, ec);
     if (ec) {
         err_out = ec.message();
+        impl_->set_status_locked("Restore backup failed: " + err_out, false, true);
         return false;
     }
     impl_->refresh_local_locked();
@@ -1817,6 +1873,12 @@ void MemoryCardController::forget_peer(const std::string &pair_id) {
     auto &v = impl_->snap.paired_peers;
     v.erase(std::remove_if(v.begin(), v.end(), [&](const PairedPeer &p) { return p.pair_id == pair_id; }), v.end());
     impl_->save_peers_locked();
+}
+
+void MemoryCardController::clear_error() {
+    std::lock_guard<std::mutex> lock(impl_->mu);
+    impl_->snap.error_message.clear();
+    impl_->snap.status_is_error = false;
 }
 
 void MemoryCardController::disconnect() {

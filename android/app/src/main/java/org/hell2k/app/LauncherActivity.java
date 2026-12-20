@@ -259,9 +259,9 @@ public class LauncherActivity extends Activity {
             if (recap != null) {
                 String prefix = debugMode ? "[DEBUG SAVE \u2014 isolated, never synced]\n" : "";
                 saveRecapView.setText(prefix + String.format(Locale.US,
-                        "Player: %s   \u2022   $%,d\nJobs: %d/%d   \u2022   Tools: %d/%d   \u2022   Trinkets: %d/%d",
+                        "Player: %s   \u2022   %s\nJobs: %d/%d   \u2022   Tools: %d/%d   \u2022   Trinkets: %d/%d",
                         recap.playerName.isEmpty() ? "Wtf Jr." : recap.playerName,
-                        recap.money,
+                        SaveSummary.formatMoney(recap.money),
                         recap.jobsUnlocked, recap.jobsTotal,
                         recap.toolsUnlocked, recap.toolsTotal,
                         recap.trinketsOwned, recap.trinketsTotal));

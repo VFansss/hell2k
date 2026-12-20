@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Cross-platform Memory Card Sync client for hell2k (Web / Mobile / Desktop browser).
-// Uses ephemeral WebSocket relay rooms + ECDH P-256 + 4-digit SAS verification + AES-256-GCM E2EE.
-// Zero save bytes are stored on the server; paired devices auto-reconnect via HMAC room rendezvous.
+// Streamlined linear UX: Your savegame -> Sync with another device -> Paired / Add new -> Compare & Receive.
 (function (root) {
   "use strict";
 
@@ -10,15 +9,13 @@
   var SAVE_PATH = SLOT_DIR + "/BH2000.BIN";
   var BACKUP_PATH = SLOT_DIR + "/BH2000.BIN.bak";
   var RELAY_VERSION = 1;
+  var CHUNK_CHARS = 44000;
   var PEERS_KEY = "hell2k-mc-peers-v1";
-  var RELAY_URL_KEY = "hell2k-mc-relay-url";
   var DEVICE_NAME_KEY = "hell2k-mc-device-name";
   var DEFAULT_RELAY_URL = root.HELL2K_RELAY_URL || "https://hell2k-server.sss-net.workers.dev";
 
   var encoder = new TextEncoder();
   var decoder = new TextDecoder();
-
-  // ---- Base64 & hex helpers ----
 
   function u8ToB64(u8) {
     var bin = "";
@@ -57,12 +54,59 @@
     return String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   }
 
-  function defaultDeviceName() {
-    var saved = "";
+  /** Formats in-game money stored in cents: 147 -> "$1.47", 14 -> "$0.14", 0 -> "$0.00". */
+  function formatMoney(cents) {
+    var n = Math.trunc(Number(cents) || 0);
+    var sign = n < 0 ? "-" : "";
+    var abs = Math.abs(n);
+    var dollars = Math.floor(abs / 100);
+    var rem = abs % 100;
+    return sign + "$" + dollars.toLocaleString("en") + "." + String(rem).padStart(2, "0");
+  }
+
+  function formatMoneyDelta(diffCents) {
+    var n = Math.trunc(Number(diffCents) || 0);
+    if (n === 0) return "";
+    return (n > 0 ? "+" : "") + formatMoney(n);
+  }
+
+  function computeSaveDelta(localSum, remoteSum) {
+    if (!remoteSum) return null;
+    if (!localSum) {
+      return {
+        money: remoteSum.money || 0,
+        jobs: remoteSum.jobsUnlocked || 0,
+        trinkets: remoteSum.trinketsOwnedUnique || 0,
+        tools: remoteSum.toolsUnlocked || 0,
+        isPureUpgrade: true,
+        regressions: [],
+      };
+    }
+    var dm = (remoteSum.money || 0) - (localSum.money || 0);
+    var dj = (remoteSum.jobsUnlocked || 0) - (localSum.jobsUnlocked || 0);
+    var dk = (remoteSum.trinketsOwnedUnique || 0) - (localSum.trinketsOwnedUnique || 0);
+    var dt = (remoteSum.toolsUnlocked || 0) - (localSum.toolsUnlocked || 0);
+    var regressions = [];
+    if (dm < 0) regressions.push(formatMoneyDelta(dm));
+    if (dj < 0) regressions.push(dj + " jobs");
+    if (dk < 0) regressions.push(dk + " trinkets");
+    if (dt < 0) regressions.push(dt + " tools");
+    var hasGain = dm > 0 || dj > 0 || dk > 0 || dt > 0;
+    return {
+      money: dm,
+      jobs: dj,
+      trinkets: dk,
+      tools: dt,
+      isPureUpgrade: regressions.length === 0 && hasGain,
+      regressions: regressions,
+    };
+  }
+
+  function getDeviceName() {
     try {
-      saved = localStorage.getItem(DEVICE_NAME_KEY) || "";
+      var saved = localStorage.getItem(DEVICE_NAME_KEY) || "";
+      if (saved) return saved;
     } catch (e) {}
-    if (saved) return saved;
     var ua = navigator.userAgent || "";
     if (/Android/i.test(ua)) return "Android Browser";
     if (/iPhone|iPad|iPod/i.test(ua)) return "iOS Browser";
@@ -72,41 +116,13 @@
     return "Web Browser";
   }
 
-  function getDeviceName() {
-    return defaultDeviceName();
-  }
-
-  function setDeviceName(name) {
-    var clean = String(name || "").trim().slice(0, 24);
-    try {
-      if (clean) localStorage.setItem(DEVICE_NAME_KEY, clean);
-      else localStorage.removeItem(DEVICE_NAME_KEY);
-    } catch (e) {}
-    return clean || defaultDeviceName();
-  }
-
   function getRelayUrl() {
     try {
       var qp = new URLSearchParams(location.search).get("relay");
       if (qp && /^https?:\/\//i.test(qp)) return qp.replace(/\/+$/, "");
     } catch (e) {}
-    try {
-      var stored = localStorage.getItem(RELAY_URL_KEY);
-      if (stored && /^https?:\/\//i.test(stored)) return stored.replace(/\/+$/, "");
-    } catch (e) {}
     return DEFAULT_RELAY_URL.replace(/\/+$/, "");
   }
-
-  function setRelayUrl(url) {
-    var clean = String(url || "").trim().replace(/\/+$/, "");
-    try {
-      if (clean && /^https?:\/\//i.test(clean)) localStorage.setItem(RELAY_URL_KEY, clean);
-      else localStorage.removeItem(RELAY_URL_KEY);
-    } catch (e) {}
-    return getRelayUrl();
-  }
-
-  // ---- Paired peers storage ----
 
   function loadPairedPeers() {
     try {
@@ -125,23 +141,17 @@
   }
 
   function upsertPairedPeer(peer) {
-    var list = loadPairedPeers().filter(function (p) {
-      return p.pairId !== peer.pairId;
-    });
+    var list = loadPairedPeers().filter(function (p) { return p.pairId !== peer.pairId; });
     list.unshift(peer);
     savePairedPeers(list.slice(0, 12));
     return list;
   }
 
   function removePairedPeer(pairId) {
-    var list = loadPairedPeers().filter(function (p) {
-      return p.pairId !== pairId;
-    });
+    var list = loadPairedPeers().filter(function (p) { return p.pairId !== pairId; });
     savePairedPeers(list);
     return list;
   }
-
-  // ---- Compression helpers (gzip via CompressionStream, raw fallback) ----
 
   async function compressSave(bytes) {
     if (typeof CompressionStream === "function") {
@@ -164,8 +174,6 @@
     }
     return bytes;
   }
-
-  // ---- WebCrypto E2EE (ECDH P-256 + HKDF-SHA256 + AES-256-GCM) ----
 
   async function generateEcdhPair() {
     var pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
@@ -253,19 +261,13 @@
       if (!res.ok) return { online: false, error: "HTTP " + res.status };
       var data = await res.json();
       if (!data || data.ok !== true) return { online: false, error: "Invalid health payload" };
-      return {
-        online: true,
-        latencyMs: Math.max(1, Date.now() - started),
-        relayVersion: Number(data.relayVersion || 1),
-      };
+      return { online: true, latencyMs: Math.max(1, Date.now() - started), relayVersion: Number(data.relayVersion || 1) };
     } catch (e) {
       return { online: false, error: e && e.name === "AbortError" ? "Timeout" : (e && e.message) || "Unreachable" };
     } finally {
       if (timer) clearTimeout(timer);
     }
   }
-
-  // ---- Local Emscripten FS / IDBFS save access ----
 
   function fsReady() {
     return typeof root.FS !== "undefined" && typeof root.FS.readFile === "function";
@@ -274,27 +276,14 @@
   async function syncFsFromIdb() {
     if (!fsReady() || typeof root.FS.syncfs !== "function") return;
     await new Promise(function (resolve) {
-      try {
-        root.FS.syncfs(true, function () {
-          resolve();
-        });
-      } catch (e) {
-        resolve();
-      }
+      try { root.FS.syncfs(true, function () { resolve(); }); } catch (e) { resolve(); }
     });
   }
 
   async function flushFsToIdb() {
     if (!fsReady() || typeof root.FS.syncfs !== "function") return;
     await new Promise(function (resolve, reject) {
-      try {
-        root.FS.syncfs(false, function (err) {
-          if (err) reject(err);
-          else resolve();
-        });
-      } catch (e) {
-        resolve();
-      }
+      try { root.FS.syncfs(false, function (err) { if (err) reject(err); else resolve(); }); } catch (e) { resolve(); }
     });
   }
 
@@ -326,27 +315,21 @@
   }
 
   async function writeLocalSave(bytes) {
-    if (!fsReady()) throw new Error("Browser filesystem is not ready yet");
-    // Validate BH2000.BIN structure before touching disk
+    if (!fsReady()) throw new Error("Browser storage is not ready yet");
     var summary = root.Hell2kSaveParser.summarizeSave(bytes, Date.now());
     summary.sha256 = await root.Hell2kSaveParser.sha256Hex(bytes);
-
     root.FS.mkdirTree(SLOT_DIR);
-    // Keep a safety backup of whatever was previously stored
     try {
       var prev = root.FS.readFile(SAVE_PATH);
-      if (prev && prev.length >= 32) {
-        root.FS.writeFile(BACKUP_PATH, prev);
-      }
+      if (prev && prev.length >= 32) root.FS.writeFile(BACKUP_PATH, prev);
     } catch (e) {}
-
     root.FS.writeFile(SAVE_PATH, bytes);
     await flushFsToIdb();
     return summary;
   }
 
   async function restoreBackupSave() {
-    if (!fsReady()) throw new Error("Browser filesystem is not ready yet");
+    if (!fsReady()) throw new Error("Browser storage is not ready yet");
     var bak = root.FS.readFile(BACKUP_PATH);
     if (!bak || bak.length < 32) throw new Error("No backup found");
     root.FS.writeFile(SAVE_PATH, bak);
@@ -356,26 +339,21 @@
     return summary;
   }
 
-  // ---- Relay WebSocket session controller ----
-
   function MemoryCardSession(callbacks) {
     this.cb = callbacks || {};
     this.ws = null;
     this.role = null;
     this.link = null;
     this.code = null;
-    this.mode = null; // 'host-code' | 'join-code' | 'paired'
+    this.mode = null;
     this.pairedPeer = null;
     this.ecdh = null;
     this.myNonce = null;
-    this.peerNonce = null;
     this.peerDevice = null;
     this.pendingMaterial = null;
     this.aesKey = null;
     this.localApproved = false;
-    this.localRemember = true;
     this.peerApproved = false;
-    this.peerRemember = false;
     this.secureReady = false;
     this.remoteMeta = null;
     this.closed = false;
@@ -388,9 +366,7 @@
   MemoryCardSession.prototype.close = function () {
     this.closed = true;
     if (this.ws) {
-      try {
-        this.ws.close(1000, "user_closed");
-      } catch (e) {}
+      try { this.ws.close(1000, "user_closed"); } catch (e) {}
       this.ws = null;
     }
   };
@@ -410,14 +386,13 @@
   };
 
   MemoryCardSession.prototype.sendEncrypted = async function (obj) {
-    if (!this.aesKey) throw new Error("Encrypted channel not ready");
-    var env = await encryptEnvelope(this.aesKey, obj);
-    this.sendPeer(env);
+    if (!this.aesKey) throw new Error("Encrypted channel is not ready");
+    this.sendPeer(await encryptEnvelope(this.aesKey, obj));
   };
 
   MemoryCardSession.prototype.startCreateCode = async function (relayUrl) {
     this.mode = "host-code";
-    this.emit("status", "Creating Memory Card room...");
+    this.emit("status", "Generating pairing code...");
     var res = await fetch(relayUrl + "/rooms", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -425,7 +400,7 @@
     });
     var data = await res.json();
     if (!res.ok || data.refused) {
-      throw new Error(data.refused ? "Server busy/limit: " + data.refused : "Failed to create room (" + res.status + ")");
+      throw new Error(data.refused ? "Sync server limit: " + data.refused : "Failed to create room (HTTP " + res.status + ")");
     }
     this.code = data.code;
     this.role = "host";
@@ -437,13 +412,13 @@
 
   MemoryCardSession.prototype.startJoinCode = async function (relayUrl, shortCode) {
     var clean = normalizeShortCode(shortCode);
-    if (clean.length !== 6) throw new Error("Enter a 6-character code (e.g. K7M-4QP)");
+    if (clean.length !== 6) throw new Error("Enter a valid 6-character code (e.g. K7M-4QP)");
     this.mode = "join-code";
     this.code = clean;
     this.role = "guest";
     this.ecdh = await generateEcdhPair();
     this.myNonce = u8ToB64(randomBytes(16));
-    this.emit("status", "Connecting to room " + formatShortCode(clean) + "...");
+    this.emit("status", "Connecting to " + formatShortCode(clean) + "...");
     this.openSocket(relayUrl, clean, null);
   };
 
@@ -459,7 +434,7 @@
     });
     var data = await res.json();
     if (!res.ok || data.refused) {
-      throw new Error(data.refused ? "Server limit: " + data.refused : "Rendezvous failed (" + res.status + ")");
+      throw new Error(data.refused ? "Sync server limit: " + data.refused : "Rendezvous failed (HTTP " + res.status + ")");
     }
     this.code = data.code;
     this.role = data.role;
@@ -473,35 +448,27 @@
     if (hostKey) url += "&key=" + encodeURIComponent(hostKey);
     var ws = new WebSocket(url);
     this.ws = ws;
-
     ws.onopen = function () {
       if (self.role === "host") {
         self.emit(
           "status",
           self.mode === "paired"
-            ? "Waiting for " + self.pairedPeer.name + " to open Memory Card..."
-            : "Waiting for other device to enter code " + formatShortCode(code) + "...",
+            ? "Waiting for " + self.pairedPeer.name + " to select this device..."
+            : "Waiting for your other device to enter " + formatShortCode(code) + "...",
         );
       }
     };
-
     ws.onmessage = function (ev) {
       self.onFrame(String(ev.data)).catch(function (err) {
         self.emit("error", err.message || String(err));
         self.close();
       });
     };
-
     ws.onclose = function (ev) {
-      if (!self.closed) {
-        self.emit("closed", ev.reason || "disconnected");
-      }
+      if (!self.closed) self.emit("closed", ev.reason || "Connection closed");
     };
-
     ws.onerror = function () {
-      if (!self.closed) {
-        self.emit("error", "WebSocket connection failed (check relay server URL)");
-      }
+      if (!self.closed) self.emit("error", "WebSocket connection failed");
     };
   };
 
@@ -509,19 +476,18 @@
     var f = JSON.parse(raw);
     if (f.r === "closed") {
       this.closed = true;
-      var msgMap = {
+      var map = {
         not_found: "Room not found or expired",
         full: "Room already has 2 devices connected",
-        host_left: "Other device closed Memory Card",
+        host_left: "Other device disconnected",
         idle: "Room timed out due to inactivity",
-        expired: "Room expired (5 min limit)",
+        expired: "Pairing code expired (5 min limit)",
         limit: "Transfer or rate limit reached",
-        version: "Client/server protocol version mismatch",
+        version: "Protocol version mismatch",
       };
-      this.emit("closed", msgMap[f.reason] || f.reason);
+      this.emit("closed", map[f.reason] || f.reason);
       return;
     }
-
     if (f.r === "hello") {
       this.role = f.role;
       if (f.role === "guest") {
@@ -530,13 +496,11 @@
       }
       return;
     }
-
     if (f.r === "join") {
       this.link = f.link;
       this.beginHandshake();
       return;
     }
-
     if (f.r === "gone") {
       this.link = null;
       this.secureReady = false;
@@ -544,10 +508,7 @@
       this.emit("peerGone");
       return;
     }
-
-    if (f.r === "m") {
-      await this.onPeerMessage(f.m);
-    }
+    if (f.r === "m") await this.onPeerMessage(f.m);
   };
 
   MemoryCardSession.prototype.beginHandshake = function () {
@@ -555,105 +516,72 @@
       this.emit("status", "Authenticating paired device...");
       this.sendPeer({ t: "pair_resume", nonce: this.myNonce, device: getDeviceName() });
     } else {
-      this.emit("status", "Performing E2EE key exchange...");
-      this.sendPeer({
-        t: "pair_hello",
-        pub: this.ecdh.pubB64,
-        nonce: this.myNonce,
-        device: getDeviceName(),
-      });
+      this.emit("status", "Establishing encrypted connection...");
+      this.sendPeer({ t: "pair_hello", pub: this.ecdh.pubB64, nonce: this.myNonce, device: getDeviceName() });
     }
   };
 
   MemoryCardSession.prototype.onPeerMessage = async function (m) {
     if (!m || typeof m !== "object") return;
-
-    // 1. Short-code ECDH pairing handshake
     if (m.t === "pair_hello" && this.mode !== "paired" && this.ecdh) {
       this.peerDevice = String(m.device || "Other device").slice(0, 32);
-      this.peerNonce = String(m.nonce || "");
       this.pendingMaterial = await derivePairingMaterial(
         this.ecdh.privateKey,
         String(m.pub || ""),
         this.myNonce,
-        this.peerNonce,
+        String(m.nonce || ""),
       );
-      this.emit("verify", {
-        peerDevice: this.peerDevice,
-        sasCode: this.pendingMaterial.sasCode,
-      });
+      this.emit("verify", { peerDevice: this.peerDevice, sasCode: this.pendingMaterial.sasCode });
       return;
     }
-
-    // 2. Paired device symmetric auto-reconnect handshake
     if (m.t === "pair_resume" && this.mode === "paired" && this.pairedPeer) {
       this.peerDevice = String(m.device || this.pairedPeer.name).slice(0, 32);
-      this.peerNonce = String(m.nonce || "");
-      this.aesKey = await deriveSessionKeyFromStored(
-        this.pairedPeer.keyB64,
-        this.myNonce,
-        this.peerNonce,
-      );
+      this.aesKey = await deriveSessionKeyFromStored(this.pairedPeer.keyB64, this.myNonce, String(m.nonce || ""));
       await this.sendEncrypted({ kind: "auth_ok", device: getDeviceName() });
       return;
     }
-
-    // 3. Approval confirmation (encrypted with derived key to authenticate the SAS check!)
     if (m.t === "enc") {
       var key = this.aesKey || (this.pendingMaterial && this.pendingMaterial.aesKey);
-      if (!key) throw new Error("Received encrypted message before key exchange");
+      if (!key) throw new Error("Encrypted message arrived before handshake");
       var plain = await decryptEnvelope(key, m);
-
       if (plain.kind === "pair_ack") {
         if (!this.pendingMaterial || plain.sas !== this.pendingMaterial.sasCode) {
           throw new Error("Verification code mismatch");
         }
         this.peerApproved = true;
-        this.peerRemember = !!plain.remember;
         await this.maybeFinalizePairing();
         return;
       }
-
       if (plain.kind === "pair_reject") {
-        this.emit("closed", "Connection rejected by other device");
+        this.emit("closed", "Pairing was rejected by the other device");
         this.close();
         return;
       }
-
       if (plain.kind === "auth_ok" && this.mode === "paired") {
         if (!this.secureReady) {
           this.secureReady = true;
-          this.emit("connected", { peerDevice: this.peerDevice, paired: true });
+          this.emit("connected", { peerDevice: this.peerDevice });
           await this.sendLocalMeta();
         }
         return;
       }
-
       if (!this.secureReady) return;
       await this.onSecureMessage(plain);
     }
   };
 
-  MemoryCardSession.prototype.approvePairing = async function (remember) {
+  MemoryCardSession.prototype.approvePairing = async function () {
     if (!this.pendingMaterial) return;
     this.localApproved = true;
-    this.localRemember = !!remember;
     this.aesKey = this.pendingMaterial.aesKey;
-    await this.sendEncrypted({
-      kind: "pair_ack",
-      sas: this.pendingMaterial.sasCode,
-      remember: this.localRemember,
-    });
-    this.emit("status", "Waiting for other device to confirm code " + this.pendingMaterial.sasCode + "...");
+    await this.sendEncrypted({ kind: "pair_ack", sas: this.pendingMaterial.sasCode, remember: true });
+    this.emit("status", "Waiting for " + this.peerDevice + " to confirm...");
     await this.maybeFinalizePairing();
   };
 
   MemoryCardSession.prototype.rejectPairing = async function () {
     if (this.pendingMaterial) {
-      try {
-        var env = await encryptEnvelope(this.pendingMaterial.aesKey, { kind: "pair_reject" });
-        this.sendPeer(env);
-      } catch (e) {}
+      try { this.sendPeer(await encryptEnvelope(this.pendingMaterial.aesKey, { kind: "pair_reject" })); } catch (e) {}
     }
     this.close();
     this.emit("closed", "Pairing cancelled");
@@ -662,17 +590,15 @@
   MemoryCardSession.prototype.maybeFinalizePairing = async function () {
     if (!this.localApproved || !this.peerApproved || this.secureReady) return;
     this.secureReady = true;
-    var paired = false;
-    if (this.localRemember && this.peerRemember && this.pendingMaterial) {
+    if (this.pendingMaterial) {
       upsertPairedPeer({
         pairId: this.pendingMaterial.pairId,
         name: this.peerDevice || "Paired device",
         keyB64: this.pendingMaterial.rawAesB64,
         pairedAt: new Date().toISOString(),
       });
-      paired = true;
     }
-    this.emit("connected", { peerDevice: this.peerDevice, paired: paired });
+    this.emit("connected", { peerDevice: this.peerDevice });
     await this.sendLocalMeta();
   };
 
@@ -689,13 +615,11 @@
 
   MemoryCardSession.prototype.sendSaveToPeer = async function () {
     var local = await readLocalSave();
-    if (!local) throw new Error("No local BH2000.BIN save to send");
-    this.emit("status", "Preparing encrypted save...");
+    if (!local) throw new Error("No local savegame to send");
+    this.emit("status", "Sending encrypted savegame...");
     var peerGzip = !this.remoteMeta || this.remoteMeta.supportsGzip !== false;
     var packed = peerGzip ? await compressSave(local.bytes) : { encoding: "raw", data: local.bytes };
     var dataB64 = u8ToB64(packed.data);
-    // If single frame stays well under the 160 KB relay cap, send in one shot; otherwise chunk cleanly.
-    var CHUNK_CHARS = 90000;
     if (dataB64.length <= CHUNK_CHARS) {
       await this.sendEncrypted({
         kind: "save_data",
@@ -717,11 +641,11 @@
         });
       }
     }
-    this.emit("status", "Sent encrypted save (" + Math.round(packed.data.length / 1024) + " KB) — waiting for confirmation...");
+    this.emit("status", "Savegame sent — waiting for verification...");
   };
 
   MemoryCardSession.prototype.requestSaveFromPeer = async function () {
-    this.emit("status", "Requesting save from " + (this.peerDevice || "other device") + "...");
+    this.emit("status", "Receiving savegame from " + (this.peerDevice || "remote device") + "...");
     await this.sendEncrypted({ kind: "request_save" });
   };
 
@@ -731,87 +655,43 @@
       this.emit("remoteMeta", msg);
       return;
     }
-
     if (msg.kind === "request_save") {
       await this.sendSaveToPeer();
       return;
     }
-
     if (msg.kind === "save_data") {
       await this.handleIncomingPackedSave(msg.dataB64, msg.encoding, msg.sha256);
       return;
     }
-
     if (msg.kind === "save_chunk") {
-      if (!this._chunks || msg.index === 0) {
-        this._chunks = new Array(msg.total);
-      }
+      if (!this._chunks || msg.index === 0) this._chunks = new Array(msg.total);
       this._chunks[msg.index] = msg.dataB64;
-      var complete = true;
-      for (var i = 0; i < msg.total; i++) {
-        if (typeof this._chunks[i] !== "string") {
-          complete = false;
-          break;
-        }
-      }
-      if (complete) {
-        var joined = this._chunks.join("");
-        this._chunks = null;
-        await this.handleIncomingPackedSave(joined, msg.encoding, msg.sha256);
-      }
+      for (var i = 0; i < msg.total; i++) if (typeof this._chunks[i] !== "string") return;
+      var joined = this._chunks.join("");
+      this._chunks = null;
+      await this.handleIncomingPackedSave(joined, msg.encoding, msg.sha256);
       return;
     }
-
     if (msg.kind === "save_ack") {
-      if (this.role === "host") {
-        this.sendRelay({ r: "note", kind: "mc_transfer" });
-      }
-      this.emit("transferComplete", { direction: "sent", sha256: msg.sha256 });
+      if (this.role === "host") this.sendRelay({ r: "note", kind: "mc_transfer" });
+      this.emit("transferComplete", { direction: "sent" });
       await this.sendLocalMeta();
     }
   };
 
   MemoryCardSession.prototype.handleIncomingPackedSave = async function (dataB64, encoding, expectedSha) {
-    this.emit("status", "Receiving and verifying save...");
     var packed = b64ToU8(dataB64);
     var raw = await decompressSave(packed, encoding);
     var actualSha = await root.Hell2kSaveParser.sha256Hex(raw);
-    if (expectedSha && actualSha !== expectedSha) {
-      throw new Error("Save integrity check failed (SHA-256 mismatch)");
-    }
+    if (expectedSha && actualSha !== expectedSha) throw new Error("Save integrity check failed (SHA-256 mismatch)");
     var summary = await writeLocalSave(raw);
     await this.sendEncrypted({ kind: "save_ack", ok: true, sha256: summary.sha256 });
-    if (this.role === "host") {
-      this.sendRelay({ r: "note", kind: "mc_transfer" });
-    }
+    if (this.role === "host") this.sendRelay({ r: "note", kind: "mc_transfer" });
     this.emit("transferComplete", { direction: "received", summary: summary });
     await this.sendLocalMeta();
   };
 
-  // ---- UI Controller ----
-
-  function formatDate(summary) {
-    if (!summary) return "—";
-    if (summary.updatedAt) {
-      try {
-        return new Date(summary.updatedAt).toLocaleString(undefined, {
-          dateStyle: "medium",
-          timeStyle: "short",
-        });
-      } catch (e) {}
-    }
-    return summary.latestGameDate || "Unknown date";
-  }
-
-  function formatPlayTime(val) {
-    var n = Number(val) || 0;
-    if (!n) return "—";
-    // play_time is stored in seconds or frames depending on build; show human readable if > 60
-    var mins = Math.floor(n / 60);
-    var hrs = Math.floor(mins / 60);
-    if (hrs > 0) return hrs + "h " + (mins % 60) + "m";
-    return mins + "m";
-  }
+  // ---- UI Rendering ----
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
@@ -819,29 +699,52 @@
     });
   }
 
-  function renderSaveCard(title, subtitle, summary) {
+  function formatDate(summary) {
+    if (!summary) return "Unknown";
+    if (summary.updatedAt) {
+      try {
+        return new Date(summary.updatedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+      } catch (e) {}
+    }
+    return summary.latestGameDate || "Unknown";
+  }
+
+  function deltaBadge(val, suffix, isMoney) {
+    if (!val) return "";
+    var cls = val > 0 ? "pos" : "neg";
+    var text = isMoney ? formatMoneyDelta(val) : (val > 0 ? "+" + val : String(val)) + (suffix ? " " + suffix : "");
+    return '<span class="mc-delta ' + cls + '">' + esc(text) + "</span>";
+  }
+
+  function barRow(label, have, total, barClass, diff) {
+    var denom = Math.max(1, total || 1);
+    var pct = Math.min(100, Math.round((have / denom) * 100));
+    return (
+      '<div class="mc-bar-row">' +
+      '<div class="mc-bar-lbl"><span>' + esc(label) + "</span><span><b>" + have + " / " + denom + "</b> (" + pct + "%)" +
+      deltaBadge(diff, "", false) + "</span></div>" +
+      '<div class="mc-bar-track"><div class="mc-bar-fill ' + barClass + '" style="width:' + pct + '%"></div></div>' +
+      "</div>"
+    );
+  }
+
+  function renderSaveCardHtml(title, summary, delta) {
     if (!summary) {
       return (
-        '<div class="mc-card mc-empty">' +
-        '<div class="mc-card-head"><b>' + esc(title) + "</b><span>" + esc(subtitle) + "</span></div>" +
-        '<div class="mc-none">No save data on this device</div>' +
-        "</div>"
+        '<div class="mc-card-head"><b>' + esc(title) + "</b></div>" +
+        '<div class="mc-none">No savegame found on this device.</div>'
       );
     }
     return (
-      '<div class="mc-card">' +
-      '<div class="mc-card-head"><b>' + esc(title) + "</b><span>" + esc(subtitle) + "</span></div>" +
-      '<div class="mc-player">' + esc(summary.playerName) + "</div>" +
-      '<div class="mc-date">Saved: ' + esc(formatDate(summary)) +
-      (summary.latestGameDate ? " · In-game " + esc(summary.latestGameDate) : "") +
-      "</div>" +
-      '<div class="mc-stats">' +
-      '<div><span>Money</span><b>\u00A5 ' + (summary.money || 0).toLocaleString("en") + "</b></div>" +
-      '<div><span>Jobs</span><b>' + summary.jobsUnlocked + " / " + (summary.jobsTotal || 40) + "</b></div>" +
-      '<div><span>Trinkets</span><b>' + summary.trinketsOwnedUnique + " / " + (summary.trinketsTotal || 255) + "</b></div>" +
-      '<div><span>Tools</span><b>' + summary.toolsUnlocked + " / " + (summary.toolsTotal || 10) + "</b></div>" +
-      "</div>" +
-      '<div class="mc-hash">SHA-256: ' + esc((summary.sha256 || "").slice(0, 12)) + " · " + formatPlayTime(summary.playTime) + "</div>" +
+      '<div class="mc-card-head"><b>' + esc(title) + "</b></div>" +
+      '<div class="mc-player-row"><span class="mc-player">' + esc(summary.playerName) + '</span>' +
+      '<span class="mc-money">' + esc(formatMoney(summary.money)) +
+      (delta ? deltaBadge(delta.money, "", true) : "") + "</span></div>" +
+      '<div class="mc-date">Saved: ' + esc(formatDate(summary)) + "</div>" +
+      '<div class="mc-bars">' +
+      barRow("Jobs", summary.jobsUnlocked, summary.jobsTotal || 40, "mc-bar-jobs", delta ? delta.jobs : 0) +
+      barRow("Trinkets", summary.trinketsOwnedUnique, summary.trinketsTotal || 255, "mc-bar-trinkets", delta ? delta.trinkets : 0) +
+      barRow("Tools", summary.toolsUnlocked, summary.toolsTotal || 10, "mc-bar-tools", delta ? delta.tools : 0) +
       "</div>"
     );
   }
@@ -854,39 +757,68 @@
     var closeBtn = document.getElementById("mc-close");
     var healthBadge = document.getElementById("mc-health");
     var healthRetryBtn = document.getElementById("mc-health-retry");
-    var localSlot = document.getElementById("mc-local-card");
-    var remoteSlot = document.getElementById("mc-remote-card");
+    var errorBox = document.getElementById("mc-error-box");
     var statusEl = document.getElementById("mc-status");
-    var codeBox = document.getElementById("mc-code-box");
-    var verifyBox = document.getElementById("mc-verify-box");
-    var syncActions = document.getElementById("mc-sync-actions");
+    var cardsWrap = document.getElementById("mc-cards-wrap");
+    var localCard = document.getElementById("mc-local-card");
+    var remoteCard = document.getElementById("mc-remote-card");
+    var stageHome = document.getElementById("mc-stage-home");
+    var stageDevices = document.getElementById("mc-stage-devices");
+    var stagePair = document.getElementById("mc-stage-pair");
+    var stageVerify = document.getElementById("mc-stage-verify");
+    var stageConnected = document.getElementById("mc-stage-connected");
+    var startSyncBtn = document.getElementById("mc-start-sync-btn");
     var peersBox = document.getElementById("mc-peers");
-    var backupBar = document.getElementById("mc-backup-bar");
-    var createBtn = document.getElementById("mc-create-btn");
+    var newDeviceBtn = document.getElementById("mc-new-device-btn");
+    var backHomeBtn = document.getElementById("mc-back-home-btn");
+    var codeBox = document.getElementById("mc-code-box");
     var joinForm = document.getElementById("mc-join-form");
     var joinInput = document.getElementById("mc-join-input");
-    var joinSubmitBtn = joinForm ? joinForm.querySelector('button[type="submit"]') : null;
-    var disconnectBtn = document.getElementById("mc-disconnect-btn");
-    var sendBtn = document.getElementById("mc-send-btn");
+    var joinSubmit = document.getElementById("mc-join-submit");
+    var cancelPairBtn = document.getElementById("mc-cancel-pair-btn");
+    var verifyBox = document.getElementById("mc-verify-box");
     var recvBtn = document.getElementById("mc-recv-btn");
-    var relayInput = document.getElementById("mc-relay-input");
-    var deviceInput = document.getElementById("mc-device-input");
-    var settingsSaveBtn = document.getElementById("mc-settings-save");
+    var disconnectBtn = document.getElementById("mc-disconnect-btn");
+    var backupBar = document.getElementById("mc-backup-bar");
 
     var session = null;
     var localData = null;
     var remoteMeta = null;
     var relayOnline = false;
+    var currentStage = "home";
 
-    function setStatus(text, tone) {
-      statusEl.textContent = text || "";
-      statusEl.className = "mc-status" + (tone ? " " + tone : "");
+    function showError(msg) {
+      if (!msg) {
+        errorBox.hidden = true;
+        errorBox.textContent = "";
+      } else {
+        errorBox.hidden = false;
+        errorBox.textContent = "Error: " + msg;
+      }
+    }
+
+    function setStatus(msg, ok) {
+      statusEl.textContent = msg || "";
+      statusEl.className = "mc-status" + (ok ? " ok" : "");
+    }
+
+    function setStage(stage) {
+      currentStage = stage;
+      stageHome.hidden = stage !== "home";
+      stageDevices.hidden = stage !== "devices";
+      stagePair.hidden = stage !== "pair";
+      stageVerify.hidden = stage !== "verify";
+      stageConnected.hidden = stage !== "connected";
+      var showRemote = stage === "connected";
+      remoteCard.hidden = !showRemote;
+      cardsWrap.classList.toggle("mc-dual", showRemote);
     }
 
     function applyOnlineState() {
-      createBtn.disabled = !relayOnline;
+      startSyncBtn.disabled = !relayOnline;
+      newDeviceBtn.disabled = !relayOnline;
       joinInput.disabled = !relayOnline;
-      if (joinSubmitBtn) joinSubmitBtn.disabled = !relayOnline;
+      joinSubmit.disabled = !relayOnline;
       peersBox.querySelectorAll("[data-connect-pair]").forEach(function (btn) {
         btn.disabled = !relayOnline;
       });
@@ -895,96 +827,90 @@
     async function refreshHealth() {
       relayOnline = false;
       applyOnlineState();
-      if (healthBadge) {
-        healthBadge.textContent = "\u25CB Checking\u2026";
-        healthBadge.className = "mc-health";
-      }
+      healthBadge.textContent = "\u25CB Checking\u2026";
+      healthBadge.className = "mc-health";
       var res = await checkRelayHealth(getRelayUrl());
       relayOnline = !!res.online;
-      if (healthBadge) {
-        if (relayOnline) {
-          healthBadge.textContent = "\u25CF Sync Online (" + res.latencyMs + " ms)";
-          healthBadge.className = "mc-health ok";
-        } else {
-          healthBadge.textContent = "\u25CF Sync Offline";
-          healthBadge.className = "mc-health err";
-        }
+      if (relayOnline) {
+        healthBadge.textContent = "\u25CF Online (" + res.latencyMs + " ms)";
+        healthBadge.className = "mc-health ok";
+        showError("");
+        if (!session) setStatus("Ready for encrypted peer-to-peer sync.", true);
+      } else {
+        healthBadge.textContent = "\u25CF Offline";
+        healthBadge.className = "mc-health err";
+        showError("Sync service is offline (" + (res.error || "unreachable") + "). Sync actions are disabled.");
+        setStatus("Offline — local save recap is still available.");
       }
       applyOnlineState();
-      if (!relayOnline && !session) {
-        setStatus("Sync relay is offline (" + (res.error || "unreachable") + "). Worker sync actions are disabled.", "err");
-      } else if (relayOnline && !session) {
-        setStatus("Ready — saves transfer peer-to-peer with E2EE (nothing stored on server).", "ok");
-      }
     }
 
     async function refreshLocal() {
       await syncFsFromIdb();
       localData = await readLocalSave();
-      localSlot.innerHTML = renderSaveCard(
-        "This Device",
-        getDeviceName(),
+      localCard.innerHTML = renderSaveCardHtml(
+        "Your savegame (" + getDeviceName() + ")",
         localData ? localData.summary : null,
+        null,
       );
       var bak = await readBackupInfo();
       if (bak) {
         backupBar.hidden = false;
         backupBar.innerHTML =
-          '<span>Safety backup available: <b>' + esc(bak.summary.playerName) +
-          "</b> (\u00A5" + (bak.summary.money || 0).toLocaleString("en") +
-          ", " + bak.summary.jobsUnlocked + " jobs)</span> " +
+          '<span>Local safety backup: <b>' + esc(bak.summary.playerName) + "</b> (" +
+          esc(formatMoney(bak.summary.money)) + ", " + bak.summary.jobsUnlocked + " jobs)</span>" +
           '<button id="mc-restore-bak" type="button">Restore backup</button>';
-        var btn = document.getElementById("mc-restore-bak");
-        if (btn) {
-          btn.addEventListener("click", async function () {
-            if (!window.confirm("Restore previous local save backup?")) return;
-            try {
-              await restoreBackupSave();
-              await refreshLocal();
-              if (session && session.secureReady) await session.sendLocalMeta();
-              setStatus("Previous backup restored!", "ok");
-            } catch (e) {
-              setStatus("Backup restore failed: " + e.message, "err");
-            }
-          });
-        }
+        document.getElementById("mc-restore-bak").addEventListener("click", async function () {
+          if (!window.confirm("Restore previous local safety backup?")) return;
+          try {
+            await restoreBackupSave();
+            await refreshLocal();
+            if (session && session.secureReady) await session.sendLocalMeta();
+            setStatus("Previous backup restored.", true);
+          } catch (e) {
+            showError("Backup restore failed: " + e.message);
+          }
+        });
       } else {
         backupBar.hidden = true;
       }
-      updateSyncButtons();
+      renderRemoteCard();
     }
 
-    function updateSyncButtons() {
-      var connected = !!(session && session.secureReady && remoteMeta);
-      syncActions.hidden = !connected;
-      disconnectBtn.hidden = !session;
-      if (!connected) return;
-
-      var localSum = localData ? localData.summary : null;
-      var remoteSum = remoteMeta.hasSave ? remoteMeta.summary : null;
-      var same = !!(localSum && remoteSum && localSum.sha256 && localSum.sha256 === remoteSum.sha256);
-
-      sendBtn.disabled = !localSum || same;
-      recvBtn.disabled = !remoteSum || same;
-      if (same) {
-        setStatus("Both Memory Cards are already identical (in sync).", "ok");
+    function renderRemoteCard() {
+      if (currentStage !== "connected") return;
+      if (!remoteMeta) {
+        remoteCard.innerHTML = '<div class="mc-card-head"><b>Remote device</b></div><div class="mc-none">Reading remote savegame...</div>';
+        recvBtn.disabled = true;
+        return;
       }
+      var localSum = localData ? localData.summary : null;
+      var remSum = remoteMeta.hasSave ? remoteMeta.summary : null;
+      var delta = computeSaveDelta(localSum, remSum);
+      remoteCard.innerHTML = renderSaveCardHtml(remoteMeta.device || "Remote device", remSum, delta);
+
+      var same = !!(localSum && remSum && localSum.sha256 && localSum.sha256 === remSum.sha256);
+      recvBtn.disabled = !remSum || same;
+      recvBtn.textContent = same ? "Already in sync" : "Receive this save";
+      if (same) setStatus("Both devices already have the exact same savegame.", true);
     }
 
     function renderPeers() {
       var peers = loadPairedPeers();
       if (!peers.length) {
-        peersBox.innerHTML = '<div class="mc-muted">No paired devices yet. Pair once with a 6-character code to reconnect with 1 tap later.</div>';
+        peersBox.innerHTML =
+          '<div class="mc-card"><div class="mc-none">This device doesn\'t know any other devices yet. Press <b>+ Add new device</b> below to pair one.</div></div>';
+        applyOnlineState();
         return;
       }
       peersBox.innerHTML = peers
         .map(function (p) {
           return (
             '<div class="mc-peer-row">' +
-            '<span><b>' + esc(p.name) + '</b> <small class="mc-muted">paired</small></span>' +
+            '<span><b>' + esc(p.name) + "</b></span>" +
             '<span class="mc-peer-btns">' +
-            '<button type="button" data-connect-pair="' + esc(p.pairId) + '">Connect</button>' +
-            '<button type="button" data-forget-pair="' + esc(p.pairId) + '" title="Forget paired device">×</button>' +
+            '<button type="button" class="primary" data-connect-pair="' + esc(p.pairId) + '">Sync</button>' +
+            '<button type="button" data-forget-pair="' + esc(p.pairId) + '" title="Remove device">\u00D7</button>' +
             "</span></div>"
           );
         })
@@ -992,9 +918,7 @@
       peersBox.querySelectorAll("[data-connect-pair]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           var id = btn.getAttribute("data-connect-pair");
-          var peer = loadPairedPeers().find(function (p) {
-            return p.pairId === id;
-          });
+          var peer = loadPairedPeers().find(function (p) { return p.pairId === id; });
           if (peer) startSession("paired", peer);
         });
       });
@@ -1007,229 +931,174 @@
       applyOnlineState();
     }
 
-    function resetSessionUi() {
+    function closeSession() {
       if (session) {
         session.close();
         session = null;
       }
       remoteMeta = null;
-      codeBox.hidden = true;
-      verifyBox.hidden = true;
-      syncActions.hidden = true;
-      disconnectBtn.hidden = true;
-      remoteSlot.innerHTML =
-        '<div class="mc-card mc-empty"><div class="mc-card-head"><b>Remote Device</b><span>Not connected</span></div>' +
-        '<div class="mc-none">Create a code, enter a code, or tap a paired device to compare saves side-by-side.</div></div>';
     }
 
     function startSession(mode, arg) {
       if (!relayOnline) {
-        setStatus("Sync relay is offline — click Retry to check connection.", "err");
+        showError("Sync service is offline. Click Retry to check again.");
         return;
       }
-      resetSessionUi();
-      var relay = getRelayUrl();
+      showError("");
+      closeSession();
       session = new MemoryCardSession({
-        status: function (msg) {
-          setStatus(msg);
-        },
+        status: function (msg) { setStatus(msg); },
         code: function (formatted) {
-          codeBox.hidden = false;
           codeBox.innerHTML =
-            '<div class="mc-code-label">Enter this code on your other device:</div>' +
+            '<div class="mc-muted">Share this code with your other device:</div>' +
             '<div class="mc-code-val">' + esc(formatted) + "</div>" +
-            '<div class="mc-muted">Expires in 5 minutes · Zero server storage · End-to-end encrypted</div>';
+            '<div class="mc-muted">Expires in 5 minutes · End-to-end encrypted</div>';
         },
         verify: function (info) {
-          codeBox.hidden = true;
-          verifyBox.hidden = false;
+          setStage("verify");
           verifyBox.innerHTML =
-            '<div class="mc-verify-title">Confirm connection with <b>' + esc(info.peerDevice) + "</b></div>" +
+            '<div>Pair permanently with <b>' + esc(info.peerDevice) + "</b>?</div>" +
             '<div class="mc-sas">' + esc(info.sasCode) + "</div>" +
-            '<div class="mc-muted">Check that this 4-digit code matches on both screens.</div>' +
-            '<div class="mc-verify-actions">' +
-            '<button id="mc-accept-pair" type="button" class="primary">Accept &amp; Pair</button>' +
-            '<button id="mc-accept-once" type="button">One-time only</button>' +
-            '<button id="mc-reject" type="button">Reject</button>' +
+            '<div class="mc-muted">Confirm this 4-digit code matches on both screens.</div>' +
+            '<div class="mc-row-btns" style="margin-top:10px">' +
+            '<button id="mc-confirm-pair" type="button" class="primary">Confirm &amp; Pair</button>' +
+            '<button id="mc-reject-pair" type="button">Cancel</button>' +
             "</div>";
-          document.getElementById("mc-accept-pair").addEventListener("click", function () {
-            verifyBox.hidden = true;
-            session.approvePairing(true);
+          document.getElementById("mc-confirm-pair").addEventListener("click", function () {
+            session.approvePairing();
           });
-          document.getElementById("mc-accept-once").addEventListener("click", function () {
-            verifyBox.hidden = true;
-            session.approvePairing(false);
-          });
-          document.getElementById("mc-reject").addEventListener("click", function () {
-            verifyBox.hidden = true;
+          document.getElementById("mc-reject-pair").addEventListener("click", function () {
             session.rejectPairing();
           });
         },
         connected: function (info) {
-          codeBox.hidden = true;
-          verifyBox.hidden = true;
           renderPeers();
-          setStatus(
-            "Encrypted E2EE link open with " + info.peerDevice + (info.paired ? " (paired!)" : ""),
-            "ok",
-          );
+          setStage("connected");
+          renderRemoteCard();
+          setStatus("Connected to " + info.peerDevice + " (E2EE).", true);
         },
         remoteMeta: function (meta) {
           remoteMeta = meta;
-          remoteSlot.innerHTML = renderSaveCard(
-            "Remote Device",
-            meta.device || "Peer",
-            meta.hasSave ? meta.summary : null,
-          );
-          updateSyncButtons();
+          renderRemoteCard();
         },
         transferComplete: async function (info) {
           await refreshLocal();
           if (info.direction === "received") {
-            setStatus(
-              "Save received and written to Memory Card! Reload or load from the game title screen to play it.",
-              "ok",
-            );
+            setStatus("Savegame received! Reload or return to title screen to load it.", true);
           } else {
-            setStatus("Save sent and verified by remote device!", "ok");
+            setStatus("Savegame sent and verified by the other device!", true);
           }
         },
         peerGone: function () {
           remoteMeta = null;
-          remoteSlot.innerHTML =
-            '<div class="mc-card mc-empty"><div class="mc-card-head"><b>Remote Device</b><span>Disconnected</span></div>' +
-            '<div class="mc-none">The other device closed Memory Card.</div></div>';
-          updateSyncButtons();
-          setStatus("Other device disconnected.");
+          renderRemoteCard();
+          setStatus("The other device disconnected.");
         },
         closed: function (reason) {
           session = null;
-          codeBox.hidden = true;
-          verifyBox.hidden = true;
-          syncActions.hidden = true;
-          disconnectBtn.hidden = true;
+          remoteMeta = null;
+          setStage("devices");
           setStatus("Session ended: " + reason);
         },
         error: function (msg) {
-          setStatus("Error: " + msg, "err");
+          showError(msg);
+          session = null;
+          remoteMeta = null;
+          setStage("devices");
         },
       });
-      disconnectBtn.hidden = false;
 
-      var promise =
+      var p =
         mode === "create"
-          ? session.startCreateCode(relay)
+          ? session.startCreateCode(getRelayUrl())
           : mode === "join"
-            ? session.startJoinCode(relay, arg)
-            : session.startPairedReconnect(relay, arg);
+            ? session.startJoinCode(getRelayUrl(), arg)
+            : session.startPairedReconnect(getRelayUrl(), arg);
 
-      promise.catch(function (err) {
-        setStatus("Error: " + (err.message || err), "err");
-        resetSessionUi();
+      p.catch(function (err) {
+        showError(err.message || String(err));
+        closeSession();
+        setStage("devices");
       });
     }
 
     function openModal() {
       modal.hidden = false;
       root.hell2kMemoryCardOpen = true;
-      relayInput.value = getRelayUrl();
-      deviceInput.value = getDeviceName();
+      showError("");
+      setStage("home");
       renderPeers();
       refreshLocal();
       refreshHealth();
     }
 
     function closeModal() {
-      resetSessionUi();
+      closeSession();
       modal.hidden = true;
       root.hell2kMemoryCardOpen = false;
     }
 
     if (openBtn) openBtn.addEventListener("click", openModal);
     if (closeBtn) closeBtn.addEventListener("click", closeModal);
-    if (healthRetryBtn) healthRetryBtn.addEventListener("click", function () { refreshHealth(); });
-    modal.addEventListener("click", function (e) {
-      if (e.target === modal) closeModal();
-    });
+    if (healthRetryBtn) healthRetryBtn.addEventListener("click", refreshHealth);
+    modal.addEventListener("click", function (e) { if (e.target === modal) closeModal(); });
 
-    createBtn.addEventListener("click", function () {
+    startSyncBtn.addEventListener("click", function () {
+      showError("");
+      renderPeers();
+      setStage("devices");
+    });
+    backHomeBtn.addEventListener("click", function () {
+      closeSession();
+      setStage("home");
+    });
+    newDeviceBtn.addEventListener("click", function () {
+      joinInput.value = "";
+      codeBox.innerHTML = '<div class="mc-muted">Generating code...</div>';
+      setStage("pair");
       startSession("create");
     });
-
     joinForm.addEventListener("submit", function (e) {
       e.preventDefault();
       var code = joinInput.value.trim();
       if (!code) return;
       startSession("join", code);
     });
-
+    cancelPairBtn.addEventListener("click", function () {
+      closeSession();
+      setStage("devices");
+      setStatus("Cancelled.");
+    });
     disconnectBtn.addEventListener("click", function () {
-      resetSessionUi();
+      closeSession();
+      setStage("devices");
       setStatus("Disconnected.");
     });
-
-    sendBtn.addEventListener("click", async function () {
-      if (!session || !localData) return;
-      if (remoteMeta && remoteMeta.hasSave) {
-        var r = remoteMeta.summary;
-        var ok = window.confirm(
-          "Overwrite remote save (" +
-            r.playerName +
-            ", \u00A5" +
-            (r.money || 0).toLocaleString("en") +
-            ", " +
-            r.jobsUnlocked +
-            " jobs, " +
-            r.trinketsOwnedUnique +
-            " trinkets) with your local save?",
-        );
-        if (!ok) return;
-      }
-      try {
-        await session.sendSaveToPeer();
-      } catch (e) {
-        setStatus("Send failed: " + e.message, "err");
-      }
-    });
-
     recvBtn.addEventListener("click", async function () {
       if (!session || !remoteMeta || !remoteMeta.hasSave) return;
-      if (localData) {
-        var l = localData.summary;
-        var ok = window.confirm(
-          "Overwrite YOUR local save (" +
-            l.playerName +
-            ", \u00A5" +
-            (l.money || 0).toLocaleString("en") +
-            ", " +
-            l.jobsUnlocked +
-            " jobs, " +
-            l.trinketsOwnedUnique +
-            " trinkets)? A local safety backup will be kept.",
-        );
-        if (!ok) return;
+      var delta = computeSaveDelta(localData ? localData.summary : null, remoteMeta.summary);
+      if (delta && !delta.isPureUpgrade) {
+        var warn = delta.regressions.length
+          ? "Warning: receiving this save will lose " + delta.regressions.join(", ") + " compared to your current save. Continue?"
+          : "This save does not contain additional progress over your current save. Overwrite anyway? (A safety backup will be kept.)";
+        if (!window.confirm(warn)) return;
       }
       try {
         await session.requestSaveFromPeer();
       } catch (e) {
-        setStatus("Receive failed: " + e.message, "err");
+        showError("Receive failed: " + e.message);
       }
     });
 
-    settingsSaveBtn.addEventListener("click", function () {
-      setRelayUrl(relayInput.value);
-      setDeviceName(deviceInput.value);
-      refreshLocal();
-      refreshHealth();
-    });
-
-    // Expose opener so ISO picker (mobile first screen!) can also open Memory Card immediately.
     root.hell2kOpenMemoryCard = openModal;
   }
 
   root.Hell2kMemoryCard = {
     MemoryCardSession: MemoryCardSession,
     checkRelayHealth: checkRelayHealth,
+    formatMoney: formatMoney,
+    formatMoneyDelta: formatMoneyDelta,
+    computeSaveDelta: computeSaveDelta,
     generateEcdhPair: generateEcdhPair,
     derivePairingMaterial: derivePairingMaterial,
     deriveSessionKeyFromStored: deriveSessionKeyFromStored,
@@ -1241,11 +1110,8 @@
   };
 
   if (typeof document !== "undefined") {
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", initMemoryCardUi);
-    } else {
-      initMemoryCardUi();
-    }
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initMemoryCardUi);
+    else initMemoryCardUi();
   }
   if (typeof module !== "undefined" && module.exports) {
     module.exports = root.Hell2kMemoryCard;

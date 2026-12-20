@@ -10,7 +10,7 @@
       "messages_per_second": 12,
       "burst": 24,
       "message_max_kb": 160,
-      "session_max_kb": 1024,
+      "session_max_kb": 2048,
       "room_idle_minutes": 2,
       "room_max_minutes": 5,
       "max_join_attempts": 4
