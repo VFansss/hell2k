@@ -563,6 +563,22 @@ def cmd_recomp(args: argparse.Namespace) -> int:
             args.unit_span,
         ]
     )
+    if not getattr(args, "no_overlays", False):
+        ov_script = ROOT / "tools" / "recomp_overlays.py"
+        if ov_script.is_file() and (DISC_DIR / "PSP_GAME" / "USRDIR" / "data_en.pkh").is_file():
+            ov_cmd = [
+                sys.executable,
+                str(ov_script),
+                "--disc",
+                str(DISC_DIR),
+                "--recomp",
+                str(codegen),
+                "--out",
+                str(WORK_DIR / "generated" / "overlays"),
+            ]
+            if args.clean:
+                ov_cmd.append("--clean")
+            run(ov_cmd)
     return 0
 
 

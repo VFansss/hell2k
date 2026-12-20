@@ -4,6 +4,7 @@
 
 #include "ge_gl.hpp"
 #include "kernel.hpp"
+#include "overlay_dispatch.hpp"
 #include "wtf_hooks.hpp"
 
 #include "psprecomp/common.hpp"
@@ -120,7 +121,7 @@ bool start_session(const std::string &module_path, const std::string &disc_root,
         g_interp_imports[imp.stub_address] = {imp.library, imp.nid};
         rt.register_function(imp.stub_address, &dispatch_interp_import, imp.library + ":" + psprecomp::hex32(imp.nid));
     }
-    psprecomp::set_runtime_missing_code_handler(&psprecomp::interpret);
+    psprecomp::set_runtime_missing_code_handler(&hell2k::dispatch_overlay_or_interpret);
 #else
     psprecomp::set_runtime_missing_code_handler(&psprecomp::run_dynamic_code);
 #if !defined(__EMSCRIPTEN__)

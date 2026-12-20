@@ -4,6 +4,7 @@
 #include "ge_gl.hpp"
 #include "iso_extract.hpp"
 #include "kernel.hpp"
+#include "overlay_dispatch.hpp"
 #include "wtf_hooks.hpp"
 #include "psprecomp/common.hpp"
 #include "psprecomp/elf32.hpp"
@@ -503,7 +504,7 @@ int main(int argc, char **argv) {
             g_interp_imports[imp.stub_address] = {imp.library, imp.nid};
             rt.register_function(imp.stub_address, &dispatch_interp_import, imp.library + ":" + psprecomp::hex32(imp.nid));
         }
-        psprecomp::set_runtime_missing_code_handler(&psprecomp::interpret);
+        psprecomp::set_runtime_missing_code_handler(&hell2k::dispatch_overlay_or_interpret);
 
         pspweb::Kernel kernel(rt);
         hell2k::WtfHooks wtf_hooks;
