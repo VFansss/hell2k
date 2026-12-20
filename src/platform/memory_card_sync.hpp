@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -153,7 +154,7 @@ public:
 
 private:
     struct Impl;
-    Impl *impl_;
+    std::shared_ptr<Impl> impl_;
 };
 
 } // namespace hell2k

@@ -52,6 +52,7 @@ std::atomic<int> g_touch_ly{128};
 std::atomic<bool> g_request_exit{false};
 std::atomic<bool> g_save_sync_requested{false};
 std::atomic<bool> g_android_paused{false};
+std::atomic<bool> g_request_reload{false};
 std::atomic<bool> g_mute_audio{false};
 std::atomic<int> g_last_fps{0};
 std::atomic<bool> g_gamepad_connected{false};
@@ -297,6 +298,10 @@ JNIEXPORT jboolean JNICALL Java_org_hell2k_app_GameActivity_nativeConsumeSaveSyn
 JNIEXPORT void JNICALL Java_org_hell2k_app_GameActivity_nativeSetPaused(JNIEnv *, jclass, jboolean paused) {
     g_android_paused.store(paused == JNI_TRUE, std::memory_order_relaxed);
 }
+
+JNIEXPORT void JNICALL Java_org_hell2k_app_GameActivity_nativeRequestReload(JNIEnv *, jclass) {
+    g_request_reload.store(true, std::memory_order_relaxed);
+}
 }
 #endif
 
@@ -306,6 +311,7 @@ int main(int argc, char **argv) {
     g_touch_ly.store(128, std::memory_order_relaxed);
     g_request_exit.store(false, std::memory_order_relaxed);
     g_android_paused.store(false, std::memory_order_relaxed);
+    g_request_reload.store(false, std::memory_order_relaxed);
 
 #ifdef __ANDROID__
     const char *ext = SDL_GetAndroidExternalStoragePath();
@@ -467,325 +473,368 @@ int main(int argc, char **argv) {
 
     try {
         std::filesystem::create_directories(memstick_root);
-        psprecomp::Runtime rt;
         const auto elf = psprecomp::Elf32Image::from_file(module_path);
         const std::uint32_t load_base = psprecomp::kDefaultPspUserLoadBase;
-        (void)elf.load_and_relocate(rt.memory(), load_base);
-        const auto mod = elf.find_module_info(rt.memory(), load_base);
-        if (!mod) throw std::runtime_error("No PSP module info in " + module_path);
-        const auto imports = elf.scan_imports(rt.memory(), *mod);
-
-        std::uint32_t image_start = ~0u, image_end = 0u;
-        for (std::size_t i = 0; i < elf.segments().size(); ++i) {
-            const auto &seg = elf.segments()[i];
-            if (seg.type != 1u) continue;
-            const std::uint32_t s = elf.segment_runtime_address(i, load_base);
-            image_start = std::min(image_start, s);
-            image_end = std::max(image_end, s + seg.memory_size);
-        }
-        if (image_start == ~0u) image_start = load_base;
-
-        psprecomp::register_generated_functions(rt);
-        psprecomp::register_dynamic_code();
-        g_interp_imports.clear();
-        for (const auto &imp : imports) {
-            g_interp_imports[imp.stub_address] = {imp.library, imp.nid};
-            rt.register_function(imp.stub_address, &dispatch_interp_import, imp.library + ":" + psprecomp::hex32(imp.nid));
-        }
-        psprecomp::set_runtime_missing_code_handler(&psprecomp::interpret);
-
-        pspweb::Kernel kernel(rt);
-        hell2k::WtfHooks wtf_hooks;
-        wtf_hooks.set_config(wtf_cfg);
-        // Hold the boot kAutoLoad junk-machine screen for ~3.5 s (210 real vblank frames) when not
-        // skipping intro so the "Work Time Fun!" voice clip finishes cleanly under our top status banner.
-        kernel.set_savedata_boot_hold_frames(wtf_cfg.skip_intro ? 0 : 210);
-        kernel.set_savedata_observer([&](std::uint32_t addr, std::uint32_t size, bool is_load) {
-            wtf_hooks.on_savedata_access(rt.memory(), addr, size, is_load);
-        });
-        std::unique_ptr<pspweb::GeGl> ge_gl;
-        if (use_gles) {
-            ge_gl = std::make_unique<pspweb::GeGl>(rt.memory());
-            if (ge_gl->init()) {
-                ge_gl->set_render_scale(std::clamp(wtf_cfg.render_scale, 1, ge_gl->max_render_scale()));
-                kernel.ge().set_gl(ge_gl.get());
-            } else {
-                ge_gl.reset();
-                use_gles = false;
-            }
-        }
-        kernel.reserve(image_start, image_end - image_start, "module:" + mod->name);
-        kernel.set_roots(disc_root, memstick_root);
-        kernel.add_main_module(*mod, image_start, image_end - image_start);
-        kernel.install(imports);
-        kernel.set_audio_sink(&sdl_audio_sink);
-        kernel.boot(elf.runtime_entry(load_base), mod->gp, "disc0:/PSP_GAME/SYSDIR/BOOT.BIN");
-
-        std::vector<std::uint8_t> rgba(static_cast<std::size_t>(kPspWidth * kPspHeight * 4));
-        std::vector<std::uint8_t> banner_rgba;
-        int banner_w = 0, banner_h = 0;
-        bool banner_was_active = false;
 #ifndef __ANDROID__
         hell2k::MemoryCardController mc_ctrl;
         mc_ctrl.configure(memstick_root, settings_path.parent_path(), relay_url);
         hell2k::MemoryCardOverlay mc_ui;
-        bool mc_was_open = false;
+        int last_applied_saves = 0;
 #endif
         bool running = true;
-        int frames_done = 0;
-        int fps_frames = 0;
-        auto fps_window_start = std::chrono::steady_clock::now();
-        auto next_frame = fps_window_start;
-        std::uint32_t last_user_buttons = 0u;
-
-        auto activate_debug_mode = [&](const char *trigger) {
-            if (wtf_cfg.debug_mode) return;
-            wtf_cfg.debug_mode = true;
-            wtf_hooks.set_debug_mode(true);
-            if (!ms_explicit) {
-                kernel.set_roots(disc_root, debug_memstick_root);
-            }
-            (void)wtf_hooks.apply_debug_patches(rt.memory());
-            play_debug_chime();
-#ifndef __ANDROID__
-            if (window) {
-                SDL_SetWindowTitle(window, "hell2k — WTF: Work Time Fun [DEBUG]");
-            }
-#endif
-            std::cerr << "[hell2k-sdl3] DEBUG MODE activated via " << trigger
-                      << " (isolated save: " << (ms_explicit ? memstick_root : debug_memstick_root) << ")\n";
-        };
+        bool force_skip_intro = false;
+        std::vector<std::uint8_t> rgba(static_cast<std::size_t>(kPspWidth * kPspHeight * 4));
+        std::vector<std::uint8_t> banner_rgba;
 
         while (running && !g_request_exit.load(std::memory_order_relaxed)) {
-            const bool in_main_menu = g_active_overlay_id.empty();
-            SDL_Event ev;
-            while (SDL_PollEvent(&ev)) {
-                if (ev.type == SDL_EVENT_QUIT) running = false;
-#ifndef __ANDROID__
-                if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && ev.key.scancode == SDL_SCANCODE_F2) {
-                    if (mc_ui.is_open()) mc_ui.close(mc_ctrl);
-                    else mc_ui.open(mc_ctrl);
-                    continue;
+            bool reload_requested = false;
+            if (g_audio_stream) SDL_ClearAudioStream(g_audio_stream);
+            {
+                std::lock_guard<std::mutex> lock(g_overlay_mutex);
+                g_active_overlay_id.clear();
+            }
+
+            const std::string active_ms_root = (wtf_cfg.debug_mode && !ms_explicit) ? debug_memstick_root : memstick_root;
+            std::filesystem::create_directories(active_ms_root);
+
+            psprecomp::Runtime rt;
+            (void)elf.load_and_relocate(rt.memory(), load_base);
+            const auto mod = elf.find_module_info(rt.memory(), load_base);
+            if (!mod) throw std::runtime_error("No PSP module info in " + module_path);
+            const auto imports = elf.scan_imports(rt.memory(), *mod);
+
+            std::uint32_t image_start = ~0u, image_end = 0u;
+            for (std::size_t i = 0; i < elf.segments().size(); ++i) {
+                const auto &seg = elf.segments()[i];
+                if (seg.type != 1u) continue;
+                const std::uint32_t s = elf.segment_runtime_address(i, load_base);
+                image_start = std::min(image_start, s);
+                image_end = std::max(image_end, s + seg.memory_size);
+            }
+            if (image_start == ~0u) image_start = load_base;
+
+            psprecomp::register_generated_functions(rt);
+            psprecomp::register_dynamic_code();
+            g_interp_imports.clear();
+            for (const auto &imp : imports) {
+                g_interp_imports[imp.stub_address] = {imp.library, imp.nid};
+                rt.register_function(imp.stub_address, &dispatch_interp_import, imp.library + ":" + psprecomp::hex32(imp.nid));
+            }
+            psprecomp::set_runtime_missing_code_handler(&psprecomp::interpret);
+
+            pspweb::Kernel kernel(rt);
+            hell2k::WtfHooks wtf_hooks;
+            hell2k::WtfConfig boot_cfg = wtf_cfg;
+            if (force_skip_intro) {
+                boot_cfg.skip_intro = true;
+                force_skip_intro = false;
+            }
+            wtf_hooks.set_config(boot_cfg);
+            // Hold the boot kAutoLoad junk-machine screen for ~3.5 s (210 real vblank frames) when not
+            // skipping intro so the "Work Time Fun!" voice clip finishes cleanly under our top status banner.
+            kernel.set_savedata_boot_hold_frames(boot_cfg.skip_intro ? 0 : 210);
+            kernel.set_savedata_observer([&](std::uint32_t addr, std::uint32_t size, bool is_load) {
+                wtf_hooks.on_savedata_access(rt.memory(), addr, size, is_load);
+            });
+            std::unique_ptr<pspweb::GeGl> ge_gl;
+            if (use_gles) {
+                ge_gl = std::make_unique<pspweb::GeGl>(rt.memory());
+                if (ge_gl->init()) {
+                    ge_gl->set_render_scale(std::clamp(wtf_cfg.render_scale, 1, ge_gl->max_render_scale()));
+                    kernel.ge().set_gl(ge_gl.get());
+                } else {
+                    ge_gl.reset();
+                    use_gles = false;
                 }
-                if (mc_ui.is_open()) {
-                    if (ev.type == SDL_EVENT_KEY_DOWN) {
-                        if (ev.key.scancode == SDL_SCANCODE_ESCAPE) mc_ui.on_cancel(mc_ctrl);
-                        else if (ev.key.scancode == SDL_SCANCODE_RETURN || ev.key.scancode == SDL_SCANCODE_KP_ENTER) {
-                            if (!mc_ui.on_apply(mc_ctrl)) mc_ui.on_confirm(mc_ctrl);
-                        }
-                        else if (ev.key.scancode == SDL_SCANCODE_BACKSPACE) mc_ui.on_backspace();
-                        else if (ev.key.scancode == SDL_SCANCODE_UP) mc_ui.on_move(-1, mc_ctrl);
-                        else if (ev.key.scancode == SDL_SCANCODE_DOWN) mc_ui.on_move(1, mc_ctrl);
-                        else if (ev.key.scancode == SDL_SCANCODE_LEFT) mc_ui.on_horiz(-1, mc_ctrl);
-                        else if (ev.key.scancode == SDL_SCANCODE_RIGHT) mc_ui.on_horiz(1, mc_ctrl);
-                        else if (!ev.key.repeat && ev.key.key >= SDLK_A && ev.key.key <= SDLK_Z) {
-                            mc_ui.on_char(static_cast<char>('A' + (ev.key.key - SDLK_A)), mc_ctrl);
-                        } else if (!ev.key.repeat && ev.key.key >= SDLK_0 && ev.key.key <= SDLK_9) {
-                            mc_ui.on_char(static_cast<char>('0' + (ev.key.key - SDLK_0)), mc_ctrl);
-                        }
-                    }
-                    continue;
+            }
+            kernel.reserve(image_start, image_end - image_start, "module:" + mod->name);
+            kernel.set_roots(disc_root, active_ms_root);
+            kernel.add_main_module(*mod, image_start, image_end - image_start);
+            kernel.install(imports);
+            kernel.set_audio_sink(&sdl_audio_sink);
+            kernel.boot(elf.runtime_entry(load_base), mod->gp, "disc0:/PSP_GAME/SYSDIR/BOOT.BIN");
+
+            int banner_w = 0, banner_h = 0;
+            bool banner_was_active = false;
+#ifndef __ANDROID__
+            bool mc_was_open = false;
+#endif
+            int frames_done = 0;
+            int fps_frames = 0;
+            auto fps_window_start = std::chrono::steady_clock::now();
+            auto next_frame = fps_window_start;
+            std::uint32_t last_user_buttons = 0u;
+
+            auto activate_debug_mode = [&](const char *trigger) {
+                if (wtf_cfg.debug_mode) return;
+                wtf_cfg.debug_mode = true;
+                wtf_hooks.set_debug_mode(true);
+                if (!ms_explicit) {
+                    kernel.set_roots(disc_root, debug_memstick_root);
+                }
+                (void)wtf_hooks.apply_debug_patches(rt.memory());
+                play_debug_chime();
+#ifndef __ANDROID__
+                if (window) {
+                    SDL_SetWindowTitle(window, "hell2k — WTF: Work Time Fun [DEBUG]");
                 }
 #endif
-                if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_ESCAPE) running = false;
-                if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat &&
-                    ev.key.key >= SDLK_A && ev.key.key <= SDLK_Z) {
-                    const char ch = static_cast<char>('a' + (ev.key.key - SDLK_A));
-                    if (wtf_hooks.feed_debug_char(ch, in_main_menu)) {
-                        activate_debug_mode("keyboard 'debugpower'");
+                std::cerr << "[hell2k-sdl3] DEBUG MODE activated via " << trigger
+                          << " (isolated save: " << (ms_explicit ? memstick_root : debug_memstick_root) << ")\n";
+            };
+
+            while (running && !g_request_exit.load(std::memory_order_relaxed)) {
+                const bool in_main_menu = g_active_overlay_id.empty();
+                SDL_Event ev;
+                while (SDL_PollEvent(&ev)) {
+                    if (ev.type == SDL_EVENT_QUIT) running = false;
+#ifndef __ANDROID__
+                    if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && ev.key.scancode == SDL_SCANCODE_F2) {
+                        if (mc_ui.is_open()) {
+                            mc_ui.close(mc_ctrl);
+                        } else {
+                            mc_ctrl.configure(wtf_cfg.debug_mode && !ms_explicit ? debug_memstick_root : memstick_root,
+                                              settings_path.parent_path(), relay_url);
+                            mc_ui.open(mc_ctrl);
+                        }
+                        continue;
                     }
-                }
-                if (ev.type == SDL_EVENT_GAMEPAD_ADDED) {
-                    if (!pad) pad = SDL_OpenGamepad(ev.gdevice.which);
-                    g_gamepad_connected.store(pad != nullptr, std::memory_order_relaxed);
-                } else if (ev.type == SDL_EVENT_GAMEPAD_REMOVED) {
-                    if (pad && SDL_GetGamepadID(pad) == ev.gdevice.which) {
-                        SDL_CloseGamepad(pad);
-                        pad = nullptr;
-                        int cnt = 0;
-                        if (SDL_JoystickID *ids = SDL_GetGamepads(&cnt)) {
-                            if (cnt > 0) pad = SDL_OpenGamepad(ids[0]);
-                            SDL_free(ids);
+                    if (mc_ui.is_open()) {
+                        if (ev.type == SDL_EVENT_KEY_DOWN) {
+                            if (ev.key.scancode == SDL_SCANCODE_ESCAPE) mc_ui.on_cancel(mc_ctrl);
+                            else if (ev.key.scancode == SDL_SCANCODE_RETURN || ev.key.scancode == SDL_SCANCODE_KP_ENTER) {
+                                if (!mc_ui.on_apply(mc_ctrl)) mc_ui.on_confirm(mc_ctrl);
+                            }
+                            else if (ev.key.scancode == SDL_SCANCODE_BACKSPACE) mc_ui.on_backspace();
+                            else if (ev.key.scancode == SDL_SCANCODE_UP) mc_ui.on_move(-1, mc_ctrl);
+                            else if (ev.key.scancode == SDL_SCANCODE_DOWN) mc_ui.on_move(1, mc_ctrl);
+                            else if (ev.key.scancode == SDL_SCANCODE_LEFT) mc_ui.on_horiz(-1, mc_ctrl);
+                            else if (ev.key.scancode == SDL_SCANCODE_RIGHT) mc_ui.on_horiz(1, mc_ctrl);
+                            else if (!ev.key.repeat && ev.key.key >= SDLK_A && ev.key.key <= SDLK_Z) {
+                                mc_ui.on_char(static_cast<char>('A' + (ev.key.key - SDLK_A)), mc_ctrl);
+                            } else if (!ev.key.repeat && ev.key.key >= SDLK_0 && ev.key.key <= SDLK_9) {
+                                mc_ui.on_char(static_cast<char>('0' + (ev.key.key - SDLK_0)), mc_ctrl);
+                            }
+                        }
+                        continue;
+                    }
+#endif
+                    if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_ESCAPE) running = false;
+                    if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat &&
+                        ev.key.key >= SDLK_A && ev.key.key <= SDLK_Z) {
+                        const char ch = static_cast<char>('a' + (ev.key.key - SDLK_A));
+                        if (wtf_hooks.feed_debug_char(ch, in_main_menu)) {
+                            activate_debug_mode("keyboard 'debugpower'");
                         }
                     }
-                    g_gamepad_connected.store(pad != nullptr, std::memory_order_relaxed);
+                    if (ev.type == SDL_EVENT_GAMEPAD_ADDED) {
+                        if (!pad) pad = SDL_OpenGamepad(ev.gdevice.which);
+                        g_gamepad_connected.store(pad != nullptr, std::memory_order_relaxed);
+                    } else if (ev.type == SDL_EVENT_GAMEPAD_REMOVED) {
+                        if (pad && SDL_GetGamepadID(pad) == ev.gdevice.which) {
+                            SDL_CloseGamepad(pad);
+                            pad = nullptr;
+                            int cnt = 0;
+                            if (SDL_JoystickID *ids = SDL_GetGamepads(&cnt)) {
+                                if (cnt > 0) pad = SDL_OpenGamepad(ids[0]);
+                                SDL_free(ids);
+                            }
+                        }
+                        g_gamepad_connected.store(pad != nullptr, std::memory_order_relaxed);
+                    }
                 }
-            }
-            if (!running || g_request_exit.load(std::memory_order_relaxed)) break;
+                if (!running || g_request_exit.load(std::memory_order_relaxed)) break;
 
 #ifdef __ANDROID__
-            if (g_android_paused.load(std::memory_order_relaxed)) {
-                g_mute_audio.store(true, std::memory_order_relaxed);
-                SDL_DelayPrecise(16683333u);
-                next_frame = std::chrono::steady_clock::now();
-                continue;
-            }
-#else
-            if (mc_ui.is_open()) {
-                g_mute_audio.store(true, std::memory_order_relaxed);
-                // Read gamepad D-pad/buttons for controller navigation inside the Memory Card overlay.
-                std::uint32_t ui_btns = 0u;
-                if (pad) {
-                    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP)) ui_btns |= pspweb::pad::kUp;
-                    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) ui_btns |= pspweb::pad::kDown;
-                    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) ui_btns |= pspweb::pad::kLeft;
-                    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) ui_btns |= pspweb::pad::kRight;
-                    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_SOUTH)) ui_btns |= pspweb::pad::kCross;
-                    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_EAST)) ui_btns |= pspweb::pad::kCircle;
-                    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_WEST)) ui_btns |= pspweb::pad::kSquare;
-                    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START)) ui_btns |= pspweb::pad::kStart;
+                if (g_android_paused.load(std::memory_order_relaxed)) {
+                    g_mute_audio.store(true, std::memory_order_relaxed);
+                    SDL_DelayPrecise(16683333u);
+                    next_frame = std::chrono::steady_clock::now();
+                    continue;
                 }
-                mc_ui.step_buttons(ui_btns, mc_ctrl);
-                mc_ui.render(mc_ctrl.snapshot(), banner_rgba);
-                banner_w = hell2k::MemoryCardOverlay::kWidth;
-                banner_h = hell2k::MemoryCardOverlay::kHeight;
+                if (g_request_reload.exchange(false, std::memory_order_relaxed)) {
+                    std::cerr << "[hell2k-sdl3] Reloading game to apply newly synced savegame...\n";
+                    force_skip_intro = true;
+                    reload_requested = true;
+                    break;
+                }
+#else
+                if (mc_ui.is_open()) {
+                    g_mute_audio.store(true, std::memory_order_relaxed);
+                    // Read gamepad D-pad/buttons for controller navigation inside the Memory Card overlay.
+                    std::uint32_t ui_btns = 0u;
+                    if (pad) {
+                        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP)) ui_btns |= pspweb::pad::kUp;
+                        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) ui_btns |= pspweb::pad::kDown;
+                        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) ui_btns |= pspweb::pad::kLeft;
+                        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) ui_btns |= pspweb::pad::kRight;
+                        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_SOUTH)) ui_btns |= pspweb::pad::kCross;
+                        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_EAST)) ui_btns |= pspweb::pad::kCircle;
+                        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_WEST)) ui_btns |= pspweb::pad::kSquare;
+                        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START)) ui_btns |= pspweb::pad::kStart;
+                    }
+                    mc_ui.step_buttons(ui_btns, mc_ctrl);
+                    mc_ui.render(mc_ctrl.snapshot(), banner_rgba);
+                    banner_w = hell2k::MemoryCardOverlay::kWidth;
+                    banner_h = hell2k::MemoryCardOverlay::kHeight;
+                    if (use_gles && ge_gl) {
+                        ge_gl->set_top_banner(banner_rgba.data(), banner_w, banner_h);
+                        int draw_w = kPspWidth * 2, draw_h = kPspHeight * 2;
+                        SDL_GetWindowSizeInPixels(window, &draw_w, &draw_h);
+                        const auto &d = kernel.display();
+                        ge_gl->present(d.framebuffer, d.stride, d.format, 0u, draw_w, draw_h);
+                        SDL_GL_SwapWindow(window);
+                    } else if (renderer && texture) {
+                        SDL_UpdateTexture(texture, nullptr, banner_rgba.data(), kPspWidth * 4);
+                        SDL_RenderClear(renderer);
+                        SDL_RenderTexture(renderer, texture, nullptr, nullptr);
+                        SDL_RenderPresent(renderer);
+                    }
+                    mc_was_open = true;
+                    SDL_DelayPrecise(16683333u);
+                    next_frame = std::chrono::steady_clock::now();
+                    continue;
+                } else if (mc_was_open) {
+                    mc_was_open = false;
+                    g_mute_audio.store(false, std::memory_order_relaxed);
+                    if (use_gles && ge_gl) ge_gl->set_top_banner(nullptr, 0, 0);
+                    banner_was_active = false;
+                    const int cur_saves = mc_ctrl.snapshot().saves_received_count;
+                    if (cur_saves != last_applied_saves) {
+                        last_applied_saves = cur_saves;
+                        std::cerr << "[hell2k-sdl3] Reloading game to apply newly synced savegame...\n";
+                        force_skip_intro = true;
+                        reload_requested = true;
+                        break;
+                    }
+                }
+#endif
+
+                std::uint32_t injected_buttons = 0u;
+                const bool skipping_intro = wtf_hooks.step_intro_skip(last_user_buttons, injected_buttons);
+                g_mute_audio.store(skipping_intro, std::memory_order_relaxed);
+                last_user_buttons = poll_input(kernel, pad, injected_buttons, wtf_hooks, rt.memory());
+                if (wtf_hooks.consume_save_sync_requested()) {
+#ifdef __ANDROID__
+                    g_save_sync_requested.store(true, std::memory_order_relaxed);
+#else
+                    mc_ctrl.configure(wtf_cfg.debug_mode && !ms_explicit ? debug_memstick_root : memstick_root,
+                                      settings_path.parent_path(), relay_url);
+                    mc_ui.open(mc_ctrl);
+                    continue;
+#endif
+                }
+                if (wtf_hooks.consume_config_changed()) {
+                    wtf_cfg = wtf_hooks.config();
+                    kernel.ge().invalidate_textures();
+                    if (use_gles && ge_gl) {
+                        ge_gl->set_render_scale(std::clamp(wtf_cfg.render_scale, 1, ge_gl->max_render_scale()));
+                        ge_gl->invalidate_textures();
+                    }
+                    save_settings(settings_path, wtf_cfg);
+                }
+                if (wtf_hooks.feed_konami_buttons(last_user_buttons, in_main_menu)) {
+                    activate_debug_mode("Konami Code");
+                }
+
+#ifdef __ANDROID__
+                constexpr double kFrameBudgetMs = 24.0;
+#else
+                constexpr double kFrameBudgetMs = 16.0;
+#endif
+                if (!kernel.frame(skipping_intro ? 8.0 : kFrameBudgetMs)) {
+                    std::cerr << "[hell2k-sdl3] guest halted: " << kernel.halt_reason() << "\n";
+                    running = false;
+                    break;
+                }
+                (void)wtf_hooks.step_system_menu_shortcut(rt.memory());
+                if (wtf_cfg.debug_mode && (frames_done % 60) == 0) {
+                    (void)wtf_hooks.apply_debug_patches(rt.memory());
+                }
+                if ((frames_done % 15) == 0) {
+                    const std::string &ov = wtf_hooks.detect_active_overlay_id(rt.memory());
+                    std::lock_guard<std::mutex> lock(g_overlay_mutex);
+                    if (g_active_overlay_id != ov) g_active_overlay_id = ov;
+                }
+
+                int banner_tick = 0;
+                const bool banner_active = kernel.is_savedata_banner_active(banner_tick);
+                if (banner_active) {
+                    hell2k::WtfHooks::render_savedata_banner(banner_tick, banner_rgba, banner_w, banner_h);
+                    if (use_gles && ge_gl) {
+                        ge_gl->set_top_banner(banner_rgba.data(), banner_w, banner_h);
+                    }
+                } else if (banner_was_active) {
+                    if (use_gles && ge_gl) ge_gl->set_top_banner(nullptr, 0, 0);
+                }
+                banner_was_active = banner_active;
+
                 if (use_gles && ge_gl) {
-                    ge_gl->set_top_banner(banner_rgba.data(), banner_w, banner_h);
-                    int draw_w = kPspWidth * 2, draw_h = kPspHeight * 2;
-                    SDL_GetWindowSizeInPixels(window, &draw_w, &draw_h);
-                    const auto &d = kernel.display();
-                    ge_gl->present(d.framebuffer, d.stride, d.format, 0u, draw_w, draw_h);
-                    SDL_GL_SwapWindow(window);
-                } else if (renderer && texture) {
-                    SDL_UpdateTexture(texture, nullptr, banner_rgba.data(), kPspWidth * 4);
+                    ge_gl->next_frame();
+                    if (!skipping_intro || (frames_done % 15) == 0) {
+                        int draw_w = kPspWidth * 2, draw_h = kPspHeight * 2;
+                        SDL_GetWindowSizeInPixels(window, &draw_w, &draw_h);
+                        const auto &d = kernel.display();
+                        ge_gl->present(d.framebuffer, d.stride, d.format, 0u, draw_w, draw_h);
+                        SDL_GL_SwapWindow(window);
+                    }
+                } else if (renderer && texture && (!skipping_intro || (frames_done % 15) == 0)) {
+                    kernel.read_framebuffer(rgba.data());
+                    if (banner_active && banner_w == kPspWidth && banner_h > 0 && banner_h <= kPspHeight) {
+                        for (int i = 0; i < banner_w * banner_h; ++i) {
+                            const std::uint8_t sa = banner_rgba[static_cast<std::size_t>(i * 4 + 3)];
+                            if (sa == 0u) continue;
+                            const int inv = 255 - sa;
+                            for (int c = 0; c < 3; ++c) {
+                                const std::size_t idx = static_cast<std::size_t>(i * 4 + c);
+                                rgba[idx] = static_cast<std::uint8_t>((banner_rgba[idx] * sa + rgba[idx] * inv) / 255);
+                            }
+                        }
+                    }
+                    SDL_UpdateTexture(texture, nullptr, rgba.data(), kPspWidth * 4);
                     SDL_RenderClear(renderer);
                     SDL_RenderTexture(renderer, texture, nullptr, nullptr);
                     SDL_RenderPresent(renderer);
                 }
-                mc_was_open = true;
-                SDL_DelayPrecise(16683333u);
-                next_frame = std::chrono::steady_clock::now();
-                continue;
-            } else if (mc_was_open) {
-                mc_was_open = false;
-                g_mute_audio.store(false, std::memory_order_relaxed);
-                if (use_gles && ge_gl) ge_gl->set_top_banner(nullptr, 0, 0);
-                banner_was_active = false;
-            }
+
+                ++frames_done;
+                ++fps_frames;
+                const auto now = std::chrono::steady_clock::now();
+                const auto fps_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - fps_window_start).count();
+                if (fps_ms >= 500) {
+                    const int fps = static_cast<int>((fps_frames * 1000) / std::max<long long>(fps_ms, 1));
+                    g_last_fps.store(fps, std::memory_order_relaxed);
+#ifndef __ANDROID__
+                    if (wtf_cfg.show_fps && window) {
+                        const std::string title = std::string("hell2k — WTF: Work Time Fun (") + std::to_string(fps) +
+                                                  " FPS)" + (wtf_cfg.debug_mode ? " [DEBUG]" : "");
+                        SDL_SetWindowTitle(window, title.c_str());
+                    }
 #endif
-
-            std::uint32_t injected_buttons = 0u;
-            const bool skipping_intro = wtf_hooks.step_intro_skip(last_user_buttons, injected_buttons);
-            g_mute_audio.store(skipping_intro, std::memory_order_relaxed);
-            last_user_buttons = poll_input(kernel, pad, injected_buttons, wtf_hooks, rt.memory());
-            if (wtf_hooks.consume_save_sync_requested()) {
-#ifdef __ANDROID__
-                g_save_sync_requested.store(true, std::memory_order_relaxed);
-#else
-                mc_ctrl.configure(wtf_cfg.debug_mode && !ms_explicit ? debug_memstick_root : memstick_root,
-                                  settings_path.parent_path(), relay_url);
-                mc_ui.open(mc_ctrl);
-                continue;
-#endif
-            }
-            if (wtf_hooks.consume_config_changed()) {
-                wtf_cfg = wtf_hooks.config();
-                kernel.ge().invalidate_textures();
-                if (use_gles && ge_gl) {
-                    ge_gl->set_render_scale(std::clamp(wtf_cfg.render_scale, 1, ge_gl->max_render_scale()));
-                    ge_gl->invalidate_textures();
+                    fps_frames = 0;
+                    fps_window_start = now;
                 }
-                save_settings(settings_path, wtf_cfg);
-            }
-            if (wtf_hooks.feed_konami_buttons(last_user_buttons, in_main_menu)) {
-                activate_debug_mode("Konami Code");
-            }
 
-#ifdef __ANDROID__
-            constexpr double kFrameBudgetMs = 24.0;
-#else
-            constexpr double kFrameBudgetMs = 16.0;
-#endif
-            if (!kernel.frame(skipping_intro ? 8.0 : kFrameBudgetMs)) {
-                std::cerr << "[hell2k-sdl3] guest halted: " << kernel.halt_reason() << "\n";
-                break;
-            }
-            (void)wtf_hooks.step_system_menu_shortcut(rt.memory());
-            if (wtf_cfg.debug_mode && (frames_done % 60) == 0) {
-                (void)wtf_hooks.apply_debug_patches(rt.memory());
-            }
-            if ((frames_done % 15) == 0) {
-                const std::string &ov = wtf_hooks.detect_active_overlay_id(rt.memory());
-                std::lock_guard<std::mutex> lock(g_overlay_mutex);
-                if (g_active_overlay_id != ov) g_active_overlay_id = ov;
-            }
-
-            int banner_tick = 0;
-            const bool banner_active = kernel.is_savedata_banner_active(banner_tick);
-            if (banner_active) {
-                hell2k::WtfHooks::render_savedata_banner(banner_tick, banner_rgba, banner_w, banner_h);
-                if (use_gles && ge_gl) {
-                    ge_gl->set_top_banner(banner_rgba.data(), banner_w, banner_h);
+                if (max_frames > 0 && frames_done >= max_frames) {
+                    running = false;
+                    continue;
                 }
-            } else if (banner_was_active) {
-                if (use_gles && ge_gl) ge_gl->set_top_banner(nullptr, 0, 0);
-            }
-            banner_was_active = banner_active;
 
-            if (use_gles && ge_gl) {
-                ge_gl->next_frame();
-                if (!skipping_intro || (frames_done % 15) == 0) {
-                    int draw_w = kPspWidth * 2, draw_h = kPspHeight * 2;
-                    SDL_GetWindowSizeInPixels(window, &draw_w, &draw_h);
-                    const auto &d = kernel.display();
-                    ge_gl->present(d.framebuffer, d.stride, d.format, 0u, draw_w, draw_h);
-                    SDL_GL_SwapWindow(window);
-                }
-            } else if (renderer && texture && (!skipping_intro || (frames_done % 15) == 0)) {
-                kernel.read_framebuffer(rgba.data());
-                if (banner_active && banner_w == kPspWidth && banner_h > 0 && banner_h <= kPspHeight) {
-                    for (int i = 0; i < banner_w * banner_h; ++i) {
-                        const std::uint8_t sa = banner_rgba[static_cast<std::size_t>(i * 4 + 3)];
-                        if (sa == 0u) continue;
-                        const int inv = 255 - sa;
-                        for (int c = 0; c < 3; ++c) {
-                            const std::size_t idx = static_cast<std::size_t>(i * 4 + c);
-                            rgba[idx] = static_cast<std::uint8_t>((banner_rgba[idx] * sa + rgba[idx] * inv) / 255);
-                        }
+                if (skipping_intro) {
+                    next_frame = now;
+                } else {
+                    // Exact 59.940 Hz PSP vblank cadence using SDL3 nanosecond-precise sleep
+                    // (avoids millisecond truncation to 16ms = 62.5 FPS which caused audio buffer overflow crackles).
+                    next_frame += std::chrono::nanoseconds(16683333);
+                    if (next_frame > now) {
+                        const auto wait_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(next_frame - now).count();
+                        if (wait_ns > 0) SDL_DelayPrecise(static_cast<Uint64>(wait_ns));
+                    } else if (now - next_frame > std::chrono::milliseconds(50)) {
+                        next_frame = now;
                     }
                 }
-                SDL_UpdateTexture(texture, nullptr, rgba.data(), kPspWidth * 4);
-                SDL_RenderClear(renderer);
-                SDL_RenderTexture(renderer, texture, nullptr, nullptr);
-                SDL_RenderPresent(renderer);
             }
-
-            ++frames_done;
-            ++fps_frames;
-            const auto now = std::chrono::steady_clock::now();
-            const auto fps_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - fps_window_start).count();
-            if (fps_ms >= 500) {
-                const int fps = static_cast<int>((fps_frames * 1000) / std::max<long long>(fps_ms, 1));
-                g_last_fps.store(fps, std::memory_order_relaxed);
-#ifndef __ANDROID__
-                if (wtf_cfg.show_fps && window) {
-                    const std::string title = std::string("hell2k — WTF: Work Time Fun (") + std::to_string(fps) +
-                                              " FPS)" + (wtf_cfg.debug_mode ? " [DEBUG]" : "");
-                    SDL_SetWindowTitle(window, title.c_str());
-                }
-#endif
-                fps_frames = 0;
-                fps_window_start = now;
-            }
-
-            if (max_frames > 0 && frames_done >= max_frames) {
-                running = false;
-                continue;
-            }
-
-            if (skipping_intro) {
-                next_frame = now;
-            } else {
-                // Exact 59.940 Hz PSP vblank cadence using SDL3 nanosecond-precise sleep
-                // (avoids millisecond truncation to 16ms = 62.5 FPS which caused audio buffer overflow crackles).
-                next_frame += std::chrono::nanoseconds(16683333);
-                if (next_frame > now) {
-                    const auto wait_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(next_frame - now).count();
-                    if (wait_ns > 0) SDL_DelayPrecise(static_cast<Uint64>(wait_ns));
-                } else if (now - next_frame > std::chrono::milliseconds(50)) {
-                    next_frame = now;
-                }
-            }
+            if (!reload_requested) break;
         }
     } catch (const std::exception &e) {
         std::cerr << "[hell2k-sdl3] fatal: " << e.what() << "\n";

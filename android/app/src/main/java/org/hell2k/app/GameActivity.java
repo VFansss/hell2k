@@ -40,6 +40,7 @@ public class GameActivity extends SDLActivity {
     private static native boolean nativeHasGamepad();
     private static native boolean nativeConsumeSaveSyncRequested();
     private static native void nativeSetPaused(boolean paused);
+    private static native void nativeRequestReload();
 
     private final Runnable hudPoller = new Runnable() {
         @Override
@@ -176,7 +177,9 @@ public class GameActivity extends SDLActivity {
     }
 
     private void closeMemoryCardOverlay() {
+        boolean shouldReload = false;
         if (memoryCardView != null) {
+            shouldReload = memoryCardView.wasSaveModified();
             memoryCardView.shutdown();
             if (mLayout != null) {
                 mLayout.removeView(memoryCardView);
@@ -192,6 +195,9 @@ public class GameActivity extends SDLActivity {
             mSurface.requestFocus();
         }
         try {
+            if (shouldReload) {
+                nativeRequestReload();
+            }
             nativeSetPaused(false);
         } catch (UnsatisfiedLinkError ignored) {
         }

@@ -67,6 +67,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
     private SaveSummary remoteSummary;
     private boolean remoteMetaReceived = false;
     private boolean transferBusy = false;
+    private boolean saveModified = false;
 
     private final char[] codeSlots = new char[]{' ', ' ', ' ', ' ', ' ', ' '};
     private boolean syncingTextFields = false;
@@ -106,6 +107,10 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
 
     public void shutdown() {
         engine.shutdown();
+    }
+
+    public boolean wasSaveModified() {
+        return saveModified;
     }
 
     public boolean handleBackPress() {
@@ -603,7 +608,8 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
                     .setMessage("This will restore your local save from the automatic backup made before the last transfer.")
                     .setPositiveButton("Restore", (d, w) -> {
                         if (engine.restoreBackup()) {
-                            statusText = "Previous safety backup restored!";
+                            saveModified = true;
+                            statusText = "Previous safety backup restored! Closing will reload the game.";
                             statusOk = true;
                             refreshLocal();
                             renderStage();
@@ -1224,9 +1230,10 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
     public void onTransferComplete(boolean received) {
         main.post(() -> {
             transferBusy = false;
+            if (received) saveModified = true;
             refreshLocal();
             statusText = received
-                    ? "Save received and verified! (Previous save backed up.)"
+                    ? "Save received and verified! Close to reload the game with your new save."
                     : "Save sent and verified by " + peerDevice + "!";
             statusOk = true;
             renderStage();

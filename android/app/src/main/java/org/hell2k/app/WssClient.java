@@ -34,8 +34,8 @@ public final class WssClient {
     private final SecureRandom rng = new SecureRandom();
     private final Object writeLock = new Object();
     private volatile boolean closed = false;
-    private Socket socket;
-    private OutputStream out;
+    private volatile Socket socket;
+    private volatile OutputStream out;
 
     public WssClient(String url, Listener listener) {
         this.uri = URI.create(url);
@@ -63,16 +63,24 @@ public final class WssClient {
             if (secure) {
                 SSLSocketFactory sf = (SSLSocketFactory) SSLSocketFactory.getDefault();
                 SSLSocket ssl = (SSLSocket) sf.createSocket();
+                socket = ssl;
+                if (closed) {
+                    closeQuiet();
+                    return;
+                }
                 ssl.connect(new InetSocketAddress(host, port), 8000);
                 SSLParameters params = ssl.getSSLParameters();
                 params.setServerNames(java.util.Collections.singletonList(new SNIHostName(host)));
                 ssl.setSSLParameters(params);
                 ssl.startHandshake();
-                socket = ssl;
             } else {
                 Socket plain = new Socket();
-                plain.connect(new InetSocketAddress(host, port), 8000);
                 socket = plain;
+                if (closed) {
+                    closeQuiet();
+                    return;
+                }
+                plain.connect(new InetSocketAddress(host, port), 8000);
             }
             socket.setSoTimeout(0);
             InputStream in = new BufferedInputStream(socket.getInputStream(), 16384);
@@ -204,20 +212,45 @@ public final class WssClient {
         }
     }
 
+    /** Always safe to call from the Android Main UI Thread (never performs socket I/O synchronously). */
     public void close() {
         if (closed) return;
-        try {
-            sendFrame(0x8, new byte[] { 0x03, (byte) 0xE8 }); // 1000 normal closure
-        } catch (IOException ignored) {
-        }
-        closeQuiet();
+        closed = true;
+        final Socket s = socket;
+        final OutputStream o = out;
+        Thread closer = new Thread(() -> {
+            try {
+                if (o != null) {
+                    // Best-effort RFC 6455 masked CLOSE frame (1000 normal closure)
+                    byte[] mask = new byte[4];
+                    rng.nextBytes(mask);
+                    byte[] frame = new byte[] {
+                        (byte) 0x88, (byte) 0x82,
+                        mask[0], mask[1], mask[2], mask[3],
+                        (byte) (0x03 ^ mask[0]), (byte) (0xE8 ^ mask[1])
+                    };
+                    synchronized (writeLock) {
+                        o.write(frame);
+                        o.flush();
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                if (s != null) s.close();
+            } catch (Throwable ignored) {
+            }
+        }, "hell2k-wss-close");
+        closer.setDaemon(true);
+        closer.start();
     }
 
     private void closeQuiet() {
         closed = true;
         try {
-            if (socket != null) socket.close();
-        } catch (IOException ignored) {
+            Socket s = socket;
+            if (s != null) s.close();
+        } catch (Throwable ignored) {
         }
     }
 

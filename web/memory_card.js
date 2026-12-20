@@ -864,9 +864,10 @@
           if (!window.confirm("Restore previous local safety backup?")) return;
           try {
             await restoreBackupSave();
+            saveModified = true;
             await refreshLocal();
             if (session && session.secureReady) await session.sendLocalMeta();
-            setStatus("Previous backup restored.", true);
+            setStatus("Previous backup restored! Close to reload the game.", true);
           } catch (e) {
             showError("Backup restore failed: " + e.message);
           }
@@ -984,7 +985,8 @@
         transferComplete: async function (info) {
           await refreshLocal();
           if (info.direction === "received") {
-            setStatus("Savegame received! Reload or return to title screen to load it.", true);
+            saveModified = true;
+            setStatus("Savegame received! Close to reload the game with your new save.", true);
           } else {
             setStatus("Savegame sent and verified by the other device!", true);
           }
@@ -1022,7 +1024,10 @@
       });
     }
 
+    var saveModified = false;
+
     function openModal() {
+      saveModified = false;
       modal.hidden = false;
       root.hell2kMemoryCardOpen = true;
       showError("");
@@ -1036,6 +1041,10 @@
       closeSession();
       modal.hidden = true;
       root.hell2kMemoryCardOpen = false;
+      if (saveModified && root.Module && root.Module.calledRun) {
+        saveModified = false;
+        window.location.reload();
+      }
     }
 
     if (openBtn) openBtn.addEventListener("click", openModal);

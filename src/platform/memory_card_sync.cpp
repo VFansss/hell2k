@@ -895,13 +895,33 @@ struct MemoryCardController::Impl {
     std::filesystem::path backup_path;
     std::filesystem::path peers_path;
 
-    std::atomic<bool> stop_flag{false};
-    std::thread health_thread;
-    std::thread ws_thread;
+    std::atomic<std::uint64_t> active_gen{0};
+    std::atomic<std::uint64_t> health_gen{0};
 
 #ifdef _WIN32
+    struct WsHandleBox {
+        std::mutex mu;
+        HINTERNET hSession = nullptr;
+        HINTERNET hConn = nullptr;
+        HINTERNET hReq = nullptr;
+        HINTERNET hWs = nullptr;
+        std::atomic<bool> cancelled{false};
+        bool closed = false;
+
+        void close_all() {
+            cancelled.store(true);
+            std::lock_guard<std::mutex> lk(mu);
+            if (closed) return;
+            closed = true;
+            if (hWs) { WinHttpCloseHandle(hWs); hWs = nullptr; }
+            if (hReq) { WinHttpCloseHandle(hReq); hReq = nullptr; }
+            if (hConn) { WinHttpCloseHandle(hConn); hConn = nullptr; }
+            if (hSession) { WinHttpCloseHandle(hSession); hSession = nullptr; }
+        }
+    };
+
     std::mutex ws_send_mu;
-    HINTERNET active_ws = nullptr;
+    std::shared_ptr<WsHandleBox> active_box;
     std::string role;
     std::string link;
     std::string mode; // "host-code" | "join-code" | "paired"
@@ -1016,9 +1036,15 @@ struct MemoryCardController::Impl {
 
 #ifdef _WIN32
     void ws_send_text(const std::string &text) {
-        std::lock_guard<std::mutex> lock(ws_send_mu);
-        if (!active_ws) return;
-        WinHttpWebSocketSend(active_ws, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
+        std::shared_ptr<WsHandleBox> box;
+        {
+            std::lock_guard<std::mutex> lock(ws_send_mu);
+            box = active_box;
+        }
+        if (!box || box->cancelled.load()) return;
+        std::lock_guard<std::mutex> lk(box->mu);
+        if (box->closed || !box->hWs) return;
+        WinHttpWebSocketSend(box->hWs, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
                              const_cast<char *>(text.data()), static_cast<DWORD>(text.size()));
     }
 
@@ -1142,6 +1168,13 @@ struct MemoryCardController::Impl {
         {
             std::ofstream out(save_path, std::ios::binary | std::ios::trunc);
             out.write(reinterpret_cast<const char *>(raw->data()), static_cast<std::streamsize>(raw->size()));
+            out.flush();
+            if (!out.good()) {
+                std::lock_guard<std::mutex> lock(mu);
+                snap.transfer_busy = false;
+                set_status_locked("Failed to write BH2000.BIN to disk", false, true);
+                return;
+            }
         }
         (void)send_encrypted_json("{\"kind\":\"save_ack\",\"ok\":true,\"sha256\":\"" + actual_sha + "\"}");
         bool is_host = false;
@@ -1151,7 +1184,7 @@ struct MemoryCardController::Impl {
             refresh_local_locked();
             snap.transfer_busy = false;
             snap.saves_received_count++;
-            set_status_locked("Save received! Backup saved. Reload title screen to use.", true, false);
+            set_status_locked("Save received! Close Memory Card to reload game with new save.", true, false);
         }
         if (is_host) ws_send_text("{\"r\":\"note\",\"kind\":\"mc_transfer\"}");
         send_local_meta();
@@ -1188,19 +1221,21 @@ struct MemoryCardController::Impl {
         if (finalize) send_local_meta();
     }
 
-    void handle_ws_frame(const std::string &raw) {
+    void handle_ws_frame(const std::string &raw, std::uint64_t my_gen, WsHandleBox &box) {
+        if (active_gen.load() != my_gen || box.cancelled.load()) return;
         const auto r = json_get_string(raw, "r");
         if (!r) return;
 
         if (*r == "closed") {
             const std::string reason = json_get_string(raw, "reason").value_or("closed");
             std::lock_guard<std::mutex> lock(mu);
+            if (active_gen.load() != my_gen) return;
             snap.phase = SyncPhase::kIdle;
             snap.remote_meta_received = false;
             snap.remote_save = SaveRecap{};
             snap.transfer_busy = false;
             set_status_locked("Session closed: " + reason, false, reason != "host_left");
-            stop_flag.store(true);
+            box.cancelled.store(true);
             return;
         }
 
@@ -1263,7 +1298,7 @@ struct MemoryCardController::Impl {
                 if (!shared) {
                     std::lock_guard<std::mutex> lock(mu);
                     set_status_locked("ECDH key exchange failed", false, true);
-                    stop_flag.store(true);
+                    box.cancelled.store(true);
                     return;
                 }
                 std::array<std::string, 2> nonces = {mn, pnonce};
@@ -1333,7 +1368,7 @@ struct MemoryCardController::Impl {
                 if (!pt_b) {
                     std::lock_guard<std::mutex> lock(mu);
                     set_status_locked("Decryption failed (wrong key / tampered frame)", false, true);
-                    stop_flag.store(true);
+                    box.cancelled.store(true);
                     return;
                 }
                 const std::string plain(pt_b->begin(), pt_b->end());
@@ -1346,7 +1381,7 @@ struct MemoryCardController::Impl {
                         std::lock_guard<std::mutex> lock(mu);
                         if (sas != pending_sas) {
                             set_status_locked("SAS code mismatch!", false, true);
-                            stop_flag.store(true);
+                            box.cancelled.store(true);
                             return;
                         }
                         peer_approved = true;
@@ -1360,7 +1395,7 @@ struct MemoryCardController::Impl {
                     std::lock_guard<std::mutex> lock(mu);
                     snap.phase = SyncPhase::kIdle;
                     set_status_locked("Connection rejected by peer", false, true);
-                    stop_flag.store(true);
+                    box.cancelled.store(true);
                     return;
                 }
 
@@ -1472,7 +1507,8 @@ struct MemoryCardController::Impl {
         if (!payload.empty()) send_peer_json(payload);
     }
 
-    void run_ws_session(const std::string &relay_url, const std::string &code, const std::string &host_key) {
+    void run_ws_session(std::uint64_t my_gen, const std::string &relay_url, const std::string &code, const std::string &host_key) {
+        if (active_gen.load() != my_gen) return;
         std::string ws_url = relay_url;
         if (ws_url.rfind("https://", 0) == 0) ws_url.replace(0, 8, "wss://");
         else if (ws_url.rfind("http://", 0) == 0) ws_url.replace(0, 7, "ws://");
@@ -1482,19 +1518,42 @@ struct MemoryCardController::Impl {
         auto parsed = parse_url(ws_url);
         if (!parsed) {
             std::lock_guard<std::mutex> lock(mu);
-            snap.phase = SyncPhase::kIdle;
-            set_status_locked("Invalid relay URL", false, true);
+            if (active_gen.load() == my_gen) {
+                snap.phase = SyncPhase::kIdle;
+                set_status_locked("Invalid relay URL", false, true);
+            }
             return;
+        }
+
+        auto box = std::make_shared<WsHandleBox>();
+        {
+            std::lock_guard<std::mutex> lock(ws_send_mu);
+            if (active_gen.load() != my_gen) return;
+            active_box = box;
         }
 
         HINTERNET hSession = WinHttpOpen(L"hell2k-desktop/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                          WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (hSession) WinHttpSetTimeouts(hSession, 8000, 8000, 8000, 0);
         HINTERNET hConn = hSession ? WinHttpConnect(hSession, parsed->host.c_str(), parsed->port, 0) : nullptr;
         HINTERNET hReq = hConn
             ? WinHttpOpenRequest(hConn, L"GET", parsed->path.c_str(), nullptr,
                                  WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                  parsed->secure ? WINHTTP_FLAG_SECURE : 0)
             : nullptr;
+        {
+            std::lock_guard<std::mutex> lk(box->mu);
+            if (box->cancelled.load() || active_gen.load() != my_gen) {
+                if (hReq) WinHttpCloseHandle(hReq);
+                if (hConn) WinHttpCloseHandle(hConn);
+                if (hSession) WinHttpCloseHandle(hSession);
+                return;
+            }
+            box->hSession = hSession;
+            box->hConn = hConn;
+            box->hReq = hReq;
+        }
+
         HINTERNET hWs = nullptr;
         if (hReq) {
             WinHttpSetOption(hReq, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0);
@@ -1502,36 +1561,43 @@ struct MemoryCardController::Impl {
                 WinHttpReceiveResponse(hReq, nullptr)) {
                 hWs = WinHttpWebSocketCompleteUpgrade(hReq, 0);
             }
-            WinHttpCloseHandle(hReq);
+            std::lock_guard<std::mutex> lk(box->mu);
+            if (!box->closed && box->hReq) {
+                WinHttpCloseHandle(box->hReq);
+                box->hReq = nullptr;
+            }
+            if (!box->closed) {
+                box->hWs = hWs;
+            } else if (hWs) {
+                WinHttpCloseHandle(hWs);
+                hWs = nullptr;
+            }
         }
 
-        if (!hWs) {
-            if (hConn) WinHttpCloseHandle(hConn);
-            if (hSession) WinHttpCloseHandle(hSession);
-            std::lock_guard<std::mutex> lock(mu);
-            snap.phase = SyncPhase::kIdle;
-            set_status_locked("WebSocket connection failed", false, true);
+        if (!hWs || box->cancelled.load() || active_gen.load() != my_gen) {
+            box->close_all();
+            if (active_gen.load() == my_gen) {
+                std::lock_guard<std::mutex> lock(mu);
+                snap.phase = SyncPhase::kIdle;
+                set_status_locked("WebSocket connection failed", false, true);
+            }
             return;
-        }
-
-        {
-            std::lock_guard<std::mutex> lock(ws_send_mu);
-            active_ws = hWs;
         }
 
         std::string msg_acc;
         std::vector<char> rbuf(16384u);
-        while (!stop_flag.load()) {
+        while (!box->cancelled.load() && active_gen.load() == my_gen) {
             DWORD got = 0;
             WINHTTP_WEB_SOCKET_BUFFER_TYPE btype = WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE;
             const DWORD err = WinHttpWebSocketReceive(hWs, rbuf.data(), static_cast<DWORD>(rbuf.size()), &got, &btype);
             if (err != ERROR_SUCCESS || btype == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) break;
+            if (box->cancelled.load() || active_gen.load() != my_gen) break;
             if (btype == WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE ||
                 btype == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) {
                 msg_acc.append(rbuf.data(), got);
                 if (msg_acc.size() > 256u * 1024u) break;
                 if (btype == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) {
-                    handle_ws_frame(msg_acc);
+                    handle_ws_frame(msg_acc, my_gen, *box);
                     msg_acc.clear();
                 }
             }
@@ -1539,48 +1605,53 @@ struct MemoryCardController::Impl {
 
         {
             std::lock_guard<std::mutex> lock(ws_send_mu);
-            active_ws = nullptr;
+            if (active_box == box) active_box.reset();
         }
-        WinHttpWebSocketClose(hWs, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
-        WinHttpCloseHandle(hWs);
-        if (hConn) WinHttpCloseHandle(hConn);
-        if (hSession) WinHttpCloseHandle(hSession);
+        box->close_all();
 
-        std::lock_guard<std::mutex> lock(mu);
-        if (snap.phase != SyncPhase::kIdle) {
-            snap.phase = SyncPhase::kIdle;
-            snap.transfer_busy = false;
-            if (!snap.status_is_error && !snap.status_is_ok) {
-                set_status_locked("Disconnected");
+        if (active_gen.load() == my_gen) {
+            std::lock_guard<std::mutex> lock(mu);
+            if (snap.phase != SyncPhase::kIdle) {
+                snap.phase = SyncPhase::kIdle;
+                snap.transfer_busy = false;
+                if (!snap.status_is_error && !snap.status_is_ok) {
+                    set_status_locked("Disconnected");
+                }
             }
         }
     }
 #endif
 
+    // Always non-blocking: cancels generation and closes WinHTTP handles on a detached thread
+    // so the SDL UI loop never hangs or shows "(Non risponde)".
     void stop_ws() {
-        stop_flag.store(true);
+        active_gen.fetch_add(1u);
 #ifdef _WIN32
+        std::shared_ptr<WsHandleBox> old_box;
         {
             std::lock_guard<std::mutex> lock(ws_send_mu);
-            if (active_ws) {
-                WinHttpWebSocketClose(active_ws, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
-                WinHttpCloseHandle(active_ws);
-                active_ws = nullptr;
-            }
+            old_box = std::move(active_box);
+        }
+        if (old_box) {
+            old_box->cancelled.store(true);
+            std::thread([old_box]() { old_box->close_all(); }).detach();
         }
 #endif
-        if (ws_thread.joinable()) ws_thread.join();
-        stop_flag.store(false);
     }
 
     ~Impl() {
+        health_gen.fetch_add(1u);
         stop_ws();
-        if (health_thread.joinable()) health_thread.join();
     }
 };
 
-MemoryCardController::MemoryCardController() : impl_(new Impl()) {}
-MemoryCardController::~MemoryCardController() { delete impl_; }
+MemoryCardController::MemoryCardController() : impl_(std::make_shared<Impl>()) {}
+MemoryCardController::~MemoryCardController() {
+    if (impl_) {
+        impl_->health_gen.fetch_add(1u);
+        impl_->stop_ws();
+    }
+}
 
 void MemoryCardController::configure(const std::filesystem::path &ms0_root,
                                      const std::filesystem::path &config_dir,
@@ -1610,7 +1681,7 @@ void MemoryCardController::refresh_local() {
 }
 
 void MemoryCardController::check_health_async() {
-    if (impl_->health_thread.joinable()) impl_->health_thread.join();
+    const std::uint64_t my_hgen = impl_->health_gen.fetch_add(1u) + 1u;
     std::string url;
     {
         std::lock_guard<std::mutex> lock(impl_->mu);
@@ -1618,39 +1689,43 @@ void MemoryCardController::check_health_async() {
         impl_->snap.health_error.clear();
         url = impl_->snap.relay_url;
     }
-    impl_->health_thread = std::thread([this, url]() {
+    std::shared_ptr<Impl> self = impl_;
+    std::thread([self, url, my_hgen]() {
 #ifdef _WIN32
         const auto t0 = std::chrono::steady_clock::now();
         const HttpResult r = winhttp_request(L"GET", url + "/health", "", 4000);
+        if (self->health_gen.load() != my_hgen) return;
         const int ms = static_cast<int>(
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
-        std::lock_guard<std::mutex> lock(impl_->mu);
+        std::lock_guard<std::mutex> lock(self->mu);
         if (r.ok && r.status == 200 && json_get_bool(r.body, "ok").value_or(false)) {
-            impl_->snap.health = HealthState::kOnline;
-            impl_->snap.health_latency_ms = std::max(1, ms);
-            impl_->snap.health_error.clear();
-            if (impl_->snap.phase == SyncPhase::kIdle) {
-                impl_->set_status_locked("Sync server online — ready (E2EE, zero server storage).", true, false);
+            self->snap.health = HealthState::kOnline;
+            self->snap.health_latency_ms = std::max(1, ms);
+            self->snap.health_error.clear();
+            if (self->snap.phase == SyncPhase::kIdle) {
+                self->set_status_locked("Sync server online — ready (E2EE, zero server storage).", true, false);
             }
         } else {
-            impl_->snap.health = HealthState::kOffline;
-            impl_->snap.health_latency_ms = 0;
-            impl_->snap.health_error = !r.error.empty() ? r.error : ("HTTP " + std::to_string(r.status));
-            if (impl_->snap.phase == SyncPhase::kIdle) {
-                impl_->set_status_locked("Sync server offline (" + impl_->snap.health_error + ")", false, true);
+            self->snap.health = HealthState::kOffline;
+            self->snap.health_latency_ms = 0;
+            self->snap.health_error = !r.error.empty() ? r.error : ("HTTP " + std::to_string(r.status));
+            if (self->snap.phase == SyncPhase::kIdle) {
+                self->set_status_locked("Sync server offline (" + self->snap.health_error + ")", false, true);
             }
         }
 #else
-        std::lock_guard<std::mutex> lock(impl_->mu);
-        impl_->snap.health = HealthState::kOffline;
-        impl_->snap.health_error = "Native WinHTTP sync is Windows-only";
+        (void)url; (void)my_hgen;
+        std::lock_guard<std::mutex> lock(self->mu);
+        self->snap.health = HealthState::kOffline;
+        self->snap.health_error = "Native WinHTTP sync is Windows-only";
 #endif
-    });
+    }).detach();
 }
 
 void MemoryCardController::start_create_code() {
     disconnect();
 #ifdef _WIN32
+    const std::uint64_t my_gen = impl_->active_gen.fetch_add(1u) + 1u;
     std::string url;
     {
         std::lock_guard<std::mutex> lock(impl_->mu);
@@ -1669,12 +1744,15 @@ void MemoryCardController::start_create_code() {
         impl_->snap.remote_save = SaveRecap{};
         impl_->set_status_locked("Creating 6-character room code...");
     }
-    impl_->ws_thread = std::thread([this, url]() {
+    std::shared_ptr<Impl> self = impl_;
+    std::thread([self, url, my_gen]() {
         const HttpResult r = winhttp_request(L"POST", url + "/rooms", "{\"kind\":\"memory-card\"}", 5000);
+        if (self->active_gen.load() != my_gen) return;
         if (!r.ok || r.status != 200) {
-            std::lock_guard<std::mutex> lock(impl_->mu);
-            impl_->snap.phase = SyncPhase::kIdle;
-            impl_->set_status_locked("Could not create room (" + (!r.error.empty() ? r.error : std::to_string(r.status)) + ")", false, true);
+            std::lock_guard<std::mutex> lock(self->mu);
+            if (self->active_gen.load() != my_gen) return;
+            self->snap.phase = SyncPhase::kIdle;
+            self->set_status_locked("Could not create room (" + (!r.error.empty() ? r.error : std::to_string(r.status)) + ")", false, true);
             return;
         }
         const std::string code = json_get_string(r.body, "code").value_or("");
@@ -1682,21 +1760,23 @@ void MemoryCardController::start_create_code() {
         auto pair = std::make_unique<BcryptEcdhPair>();
         std::uint8_t nonce[16];
         if (code.empty() || hkey.empty() || !generate_ecdh_p256(*pair) || !random_bytes_win(nonce, sizeof(nonce))) {
-            std::lock_guard<std::mutex> lock(impl_->mu);
-            impl_->snap.phase = SyncPhase::kIdle;
-            impl_->set_status_locked("Crypto or room initialization failed", false, true);
+            std::lock_guard<std::mutex> lock(self->mu);
+            if (self->active_gen.load() != my_gen) return;
+            self->snap.phase = SyncPhase::kIdle;
+            self->set_status_locked("Crypto or room initialization failed", false, true);
             return;
         }
         {
-            std::lock_guard<std::mutex> lock(impl_->mu);
-            impl_->ecdh = std::move(pair);
-            impl_->my_nonce = base64_encode(nonce, sizeof(nonce));
-            impl_->snap.short_code = format_short_code(code);
-            impl_->snap.phase = SyncPhase::kWaitingCode;
-            impl_->set_status_locked("Waiting for other device to join " + impl_->snap.short_code + "...");
+            std::lock_guard<std::mutex> lock(self->mu);
+            if (self->active_gen.load() != my_gen) return;
+            self->ecdh = std::move(pair);
+            self->my_nonce = base64_encode(nonce, sizeof(nonce));
+            self->snap.short_code = format_short_code(code);
+            self->snap.phase = SyncPhase::kWaitingCode;
+            self->set_status_locked("Waiting for other device to join " + self->snap.short_code + "...");
         }
-        impl_->run_ws_session(url, code, hkey);
-    });
+        self->run_ws_session(my_gen, url, code, hkey);
+    }).detach();
 #endif
 }
 
@@ -1709,6 +1789,7 @@ void MemoryCardController::start_join_code(const std::string &short_code) {
         impl_->set_status_locked("Enter a 6-character code (e.g. K7M4QP)", false, true);
         return;
     }
+    const std::uint64_t my_gen = impl_->active_gen.fetch_add(1u) + 1u;
     std::string url;
     {
         std::lock_guard<std::mutex> lock(impl_->mu);
@@ -1728,22 +1809,25 @@ void MemoryCardController::start_join_code(const std::string &short_code) {
         impl_->snap.remote_save = SaveRecap{};
         impl_->set_status_locked("Joining room " + impl_->snap.short_code + "...");
     }
-    impl_->ws_thread = std::thread([this, url, clean]() {
+    std::shared_ptr<Impl> self = impl_;
+    std::thread([self, url, clean, my_gen]() {
         auto pair = std::make_unique<BcryptEcdhPair>();
         std::uint8_t nonce[16];
         if (!generate_ecdh_p256(*pair) || !random_bytes_win(nonce, sizeof(nonce))) {
-            std::lock_guard<std::mutex> lock(impl_->mu);
-            impl_->snap.phase = SyncPhase::kIdle;
-            impl_->set_status_locked("Crypto initialization failed", false, true);
+            std::lock_guard<std::mutex> lock(self->mu);
+            if (self->active_gen.load() != my_gen) return;
+            self->snap.phase = SyncPhase::kIdle;
+            self->set_status_locked("Crypto initialization failed", false, true);
             return;
         }
         {
-            std::lock_guard<std::mutex> lock(impl_->mu);
-            impl_->ecdh = std::move(pair);
-            impl_->my_nonce = base64_encode(nonce, sizeof(nonce));
+            std::lock_guard<std::mutex> lock(self->mu);
+            if (self->active_gen.load() != my_gen) return;
+            self->ecdh = std::move(pair);
+            self->my_nonce = base64_encode(nonce, sizeof(nonce));
         }
-        impl_->run_ws_session(url, clean, "");
-    });
+        self->run_ws_session(my_gen, url, clean, "");
+    }).detach();
 #else
     (void)short_code;
 #endif
@@ -1752,6 +1836,7 @@ void MemoryCardController::start_join_code(const std::string &short_code) {
 void MemoryCardController::start_paired_connect(const std::string &pair_id) {
     disconnect();
 #ifdef _WIN32
+    const std::uint64_t my_gen = impl_->active_gen.fetch_add(1u) + 1u;
     std::string url;
     PairedPeer found;
     {
@@ -1776,14 +1861,17 @@ void MemoryCardController::start_paired_connect(const std::string &pair_id) {
         impl_->snap.remote_save = SaveRecap{};
         impl_->set_status_locked("Waiting for " + found.name + "...");
     }
-    impl_->ws_thread = std::thread([this, url, found]() {
+    std::shared_ptr<Impl> self = impl_;
+    std::thread([self, url, found, my_gen]() {
         const HttpResult r = winhttp_request(
             L"POST", url + "/rooms",
             "{\"kind\":\"memory-card\",\"pairId\":\"" + found.pair_id + "\"}", 5000);
+        if (self->active_gen.load() != my_gen) return;
         if (!r.ok || r.status != 200) {
-            std::lock_guard<std::mutex> lock(impl_->mu);
-            impl_->snap.phase = SyncPhase::kIdle;
-            impl_->set_status_locked("Rendezvous failed", false, true);
+            std::lock_guard<std::mutex> lock(self->mu);
+            if (self->active_gen.load() != my_gen) return;
+            self->snap.phase = SyncPhase::kIdle;
+            self->set_status_locked("Rendezvous failed", false, true);
             return;
         }
         const std::string code = json_get_string(r.body, "code").value_or("");
@@ -1791,11 +1879,12 @@ void MemoryCardController::start_paired_connect(const std::string &pair_id) {
         std::uint8_t nonce[16];
         if (code.empty() || !random_bytes_win(nonce, sizeof(nonce))) return;
         {
-            std::lock_guard<std::mutex> lock(impl_->mu);
-            impl_->my_nonce = base64_encode(nonce, sizeof(nonce));
+            std::lock_guard<std::mutex> lock(self->mu);
+            if (self->active_gen.load() != my_gen) return;
+            self->my_nonce = base64_encode(nonce, sizeof(nonce));
         }
-        impl_->run_ws_session(url, code, hkey);
-    });
+        self->run_ws_session(my_gen, url, code, hkey);
+    }).detach();
 #else
     (void)pair_id;
 #endif
@@ -1813,9 +1902,12 @@ void MemoryCardController::approve_pairing(bool remember) {
         impl_->snap.phase = SyncPhase::kWaitingPeerApprove;
         impl_->set_status_locked("Waiting for peer to confirm " + sas + "...");
     }
-    (void)impl_->send_encrypted_json("{\"kind\":\"pair_ack\",\"sas\":\"" + sas + "\",\"remember\":" +
-                                     (remember ? "true" : "false") + "}");
-    impl_->maybe_finalize_pairing();
+    std::shared_ptr<Impl> self = impl_;
+    std::thread([self, sas, remember]() {
+        (void)self->send_encrypted_json("{\"kind\":\"pair_ack\",\"sas\":\"" + sas + "\",\"remember\":" +
+                                        (remember ? "true" : "false") + "}");
+        self->maybe_finalize_pairing();
+    }).detach();
 #else
     (void)remember;
 #endif
@@ -1823,7 +1915,10 @@ void MemoryCardController::approve_pairing(bool remember) {
 
 void MemoryCardController::reject_pairing() {
 #ifdef _WIN32
-    (void)impl_->send_encrypted_json("{\"kind\":\"pair_reject\"}");
+    std::shared_ptr<Impl> self = impl_;
+    std::thread([self]() {
+        (void)self->send_encrypted_json("{\"kind\":\"pair_reject\"}");
+    }).detach();
     disconnect();
     std::lock_guard<std::mutex> lock(impl_->mu);
     impl_->set_status_locked("Pairing rejected");
@@ -1832,7 +1927,8 @@ void MemoryCardController::reject_pairing() {
 
 void MemoryCardController::send_save() {
 #ifdef _WIN32
-    std::thread([this]() { impl_->send_save_now(); }).detach();
+    std::shared_ptr<Impl> self = impl_;
+    std::thread([self]() { self->send_save_now(); }).detach();
 #endif
 }
 
@@ -1843,7 +1939,10 @@ void MemoryCardController::request_save() {
         impl_->snap.transfer_busy = true;
         impl_->set_status_locked("Requesting save from " + impl_->snap.peer_device + "...");
     }
-    (void)impl_->send_encrypted_json("{\"kind\":\"request_save\"}");
+    std::shared_ptr<Impl> self = impl_;
+    std::thread([self]() {
+        (void)self->send_encrypted_json("{\"kind\":\"request_save\"}");
+    }).detach();
 #endif
 }
 

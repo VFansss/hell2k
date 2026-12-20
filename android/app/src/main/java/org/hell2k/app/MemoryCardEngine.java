@@ -44,6 +44,7 @@ import java.util.Locale;
 import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
@@ -89,6 +90,7 @@ public final class MemoryCardEngine {
     private final Callback cb;
     private final ExecutorService bg = Executors.newCachedThreadPool();
     private final SecureRandom rng = new SecureRandom();
+    private final AtomicLong sessionGen = new AtomicLong(0);
 
     private volatile WssClient ws;
     private String role;
@@ -253,21 +255,25 @@ public final class MemoryCardEngine {
 
     public void startCreateCode() {
         disconnect();
+        final long myGen = sessionGen.incrementAndGet();
         mode = "host-code";
         resetSessionFlags();
         cb.onStatus("Creating 6-character code...", false, false);
         bg.execute(() -> {
             try {
                 JSONObject resp = httpPostJson(getRelayUrl() + "/rooms", "{\"kind\":\"memory-card\"}");
+                if (sessionGen.get() != myGen) return;
                 if (resp.has("refused")) throw new Exception("Server limit: " + resp.optString("refused"));
                 String code = resp.getString("code");
                 String hostKey = resp.getString("hostKey");
                 ecdhPair = generateEcdhP256();
                 myNonce = randomB64(16);
                 role = "host";
+                if (sessionGen.get() != myGen) return;
                 cb.onCode(formatShortCode(code));
-                openSocket(code, hostKey);
+                openSocket(code, hostKey, myGen);
             } catch (Exception e) {
+                if (sessionGen.get() != myGen) return;
                 String msg = e.getMessage() != null ? e.getMessage() : "Could not create room";
                 cb.onError(msg);
                 cb.onDisconnected("failed");
@@ -282,6 +288,7 @@ public final class MemoryCardEngine {
             return;
         }
         disconnect();
+        final long myGen = sessionGen.incrementAndGet();
         mode = "join-code";
         resetSessionFlags();
         cb.onStatus("Joining room " + formatShortCode(clean) + "...", false, false);
@@ -290,8 +297,10 @@ public final class MemoryCardEngine {
                 ecdhPair = generateEcdhP256();
                 myNonce = randomB64(16);
                 role = "guest";
-                openSocket(clean, null);
+                if (sessionGen.get() != myGen) return;
+                openSocket(clean, null, myGen);
             } catch (Exception e) {
+                if (sessionGen.get() != myGen) return;
                 String msg = e.getMessage() != null ? e.getMessage() : "Failed to join room";
                 cb.onError(msg);
                 cb.onDisconnected("failed");
@@ -301,6 +310,7 @@ public final class MemoryCardEngine {
 
     public void startPairedConnect(PairedPeer peer) {
         disconnect();
+        final long myGen = sessionGen.incrementAndGet();
         mode = "paired";
         activePairedPeer = peer;
         resetSessionFlags();
@@ -311,13 +321,16 @@ public final class MemoryCardEngine {
                 body.put("kind", "memory-card");
                 body.put("pairId", peer.pairId);
                 JSONObject resp = httpPostJson(getRelayUrl() + "/rooms", body.toString());
+                if (sessionGen.get() != myGen) return;
                 if (resp.has("refused")) throw new Exception("Server limit: " + resp.optString("refused"));
                 String code = resp.getString("code");
                 role = resp.optString("role", "guest");
                 String hostKey = resp.optString("hostKey", "");
                 myNonce = randomB64(16);
-                openSocket(code, hostKey.isEmpty() ? null : hostKey);
+                if (sessionGen.get() != myGen) return;
+                openSocket(code, hostKey.isEmpty() ? null : hostKey, myGen);
             } catch (Exception e) {
+                if (sessionGen.get() != myGen) return;
                 String msg = e.getMessage() != null ? e.getMessage() : "Rendezvous failed";
                 cb.onError(msg);
                 cb.onDisconnected("failed");
@@ -427,6 +440,7 @@ public final class MemoryCardEngine {
     }
 
     public void disconnect() {
+        sessionGen.incrementAndGet();
         WssClient cur = ws;
         ws = null;
         if (cur != null) cur.close();
@@ -446,14 +460,15 @@ public final class MemoryCardEngine {
         chunkBuf = null;
     }
 
-    private void openSocket(String code, String hostKey) {
+    private void openSocket(String code, String hostKey, long myGen) {
+        if (sessionGen.get() != myGen) return;
         String wsBase = getRelayUrl().replaceFirst("^http", "ws");
         String url = wsBase + "/rooms/" + code + "?v=1" + (hostKey != null ? ("&key=" + hostKey) : "");
         final WssClient[] holder = new WssClient[1];
         WssClient client = new WssClient(url, new WssClient.Listener() {
             @Override
             public void onOpen() {
-                if (ws != holder[0]) return;
+                if (sessionGen.get() != myGen || ws != holder[0]) return;
                 if ("host".equals(role)) {
                     cb.onStatus("paired".equals(mode)
                             ? "Waiting for " + activePairedPeer.name + " to open Memory Card..."
@@ -463,10 +478,11 @@ public final class MemoryCardEngine {
 
             @Override
             public void onMessage(String text) {
-                if (ws != holder[0]) return;
+                if (sessionGen.get() != myGen || ws != holder[0]) return;
                 try {
                     handleRelayFrame(new JSONObject(text));
                 } catch (Exception e) {
+                    if (sessionGen.get() != myGen) return;
                     cb.onError("Protocol error: " + e.getMessage());
                     disconnect();
                     cb.onDisconnected("error");
@@ -475,7 +491,7 @@ public final class MemoryCardEngine {
 
             @Override
             public void onClose(String reason) {
-                if (ws != holder[0]) return;
+                if (sessionGen.get() != myGen || ws != holder[0]) return;
                 ws = null;
                 secureReady = false;
                 if (reason != null && !reason.isEmpty() && !"closed".equals(reason) && !"host_left".equals(reason)) {
@@ -486,7 +502,7 @@ public final class MemoryCardEngine {
 
             @Override
             public void onError(String error) {
-                if (ws != holder[0]) return;
+                if (sessionGen.get() != myGen || ws != holder[0]) return;
                 ws = null;
                 secureReady = false;
                 cb.onError("Connection error: " + error);

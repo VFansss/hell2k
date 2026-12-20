@@ -266,6 +266,12 @@ public:
             put_text(p + kSavedataTitle, 0x80u, sfo["SAVEDATA_TITLE"]);
             put_text(p + kDetail, 0x400u, sfo["SAVEDATA_DETAIL"]);
             m_.store8(p + kParental, static_cast<std::uint8_t>(parental));
+        } else if (!file.empty()) {
+            // Allow loading a standalone synced BH2000.BIN on a fresh device even if PARAM.SFO wasn't generated yet.
+            put_text(p + kTitle, 0x80u, "WTF: Work Time Fun");
+            put_text(p + kSavedataTitle, 0x80u, "Work Time Fun");
+            put_text(p + kDetail, 0x400u, "Synced Memory Card save");
+            m_.store8(p + kParental, 0u);
         }
         for (std::uint32_t i = 0; i < 4u; ++i) {
             const std::uint32_t data = p + kIcon0 + i * 16u;
