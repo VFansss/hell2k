@@ -79,6 +79,12 @@ public class LauncherActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (playButton != null) refreshState(false);
+    }
+
+    @Override
     protected void onDestroy() {
         io.shutdownNow();
         super.onDestroy();
@@ -161,8 +167,15 @@ public class LauncherActivity extends Activity {
         pickButton.setOnClickListener(v -> openIsoPicker());
         LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        pickLp.bottomMargin = dp(14);
+        pickLp.bottomMargin = dp(10);
         card.addView(pickButton, pickLp);
+
+        Button syncButton = makeButton("Memory Card Sync (E2EE)", Color.rgb(9, 125, 138), Color.WHITE);
+        syncButton.setOnClickListener(v -> startActivity(new Intent(this, MemoryCardActivity.class)));
+        LinearLayout.LayoutParams syncLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        syncLp.bottomMargin = dp(14);
+        card.addView(syncButton, syncLp);
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setMax(100);
@@ -246,9 +259,9 @@ public class LauncherActivity extends Activity {
             if (recap != null) {
                 String prefix = debugMode ? "[DEBUG SAVE \u2014 isolated, never synced]\n" : "";
                 saveRecapView.setText(prefix + String.format(Locale.US,
-                        "Player: %s   \u2022   $%,d\nJobs: %d/%d   \u2022   Tools: %d/%d   \u2022   Trinkets: %d/%d",
+                        "Player: %s   \u2022   %s\nJobs: %d/%d   \u2022   Tools: %d/%d   \u2022   Trinkets: %d/%d",
                         recap.playerName.isEmpty() ? "Wtf Jr." : recap.playerName,
-                        recap.money,
+                        SaveSummary.formatMoney(recap.money),
                         recap.jobsUnlocked, recap.jobsTotal,
                         recap.toolsUnlocked, recap.toolsTotal,
                         recap.trinketsOwned, recap.trinketsTotal));

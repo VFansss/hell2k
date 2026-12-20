@@ -6,6 +6,8 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.KeyEvent;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.RelativeLayout;
 
@@ -25,6 +27,7 @@ public class GameActivity extends SDLActivity {
     private boolean leavingToMenu = false;
     private final Handler hudHandler = new Handler(Looper.getMainLooper());
     private TouchOverlayView overlayView;
+    private MemoryCardView memoryCardView;
     private boolean showFps = true;
     private String lastOverlayId = null;
     private TouchOverlayView.ControlProfile defaultProfile = new TouchOverlayView.ControlProfile();
@@ -35,6 +38,9 @@ public class GameActivity extends SDLActivity {
     private static native int nativeGetFps();
     private static native String nativeGetActiveOverlay();
     private static native boolean nativeHasGamepad();
+    private static native boolean nativeConsumeSaveSyncRequested();
+    private static native void nativeSetPaused(boolean paused);
+    private static native void nativeRequestReload();
 
     private final Runnable hudPoller = new Runnable() {
         @Override
@@ -46,6 +52,9 @@ public class GameActivity extends SDLActivity {
                         overlayView.setFps(nativeGetFps());
                     }
                     overlayView.setGamepadConnected(nativeHasGamepad());
+                    if (nativeConsumeSaveSyncRequested()) {
+                        openMemoryCardOverlay();
+                    }
                     String ov = nativeGetActiveOverlay();
                     if (ov == null) ov = "";
                     if (!ov.equals(lastOverlayId)) {
@@ -141,9 +150,86 @@ public class GameActivity extends SDLActivity {
         }
     }
 
+    private void openMemoryCardOverlay() {
+        if (memoryCardView != null || mLayout == null) return;
+        try {
+            nativeSetTouchInput(0, 128, 128);
+            nativeSetPaused(true);
+        } catch (UnsatisfiedLinkError ignored) {
+        }
+        if (overlayView != null) {
+            overlayView.setVisibility(View.GONE);
+        }
+        if (mSurface != null) {
+            mSurface.setFocusable(false);
+            mSurface.setFocusableInTouchMode(false);
+        }
+        SharedPreferences prefs = getSharedPreferences(LauncherActivity.PREFS_NAME, MODE_PRIVATE);
+        boolean debugMode = prefs.getBoolean(LauncherActivity.PREF_DEBUG_MODE, false);
+        memoryCardView = new MemoryCardView(this, GameFiles.ms0Dir(this, debugMode), this::closeMemoryCardOverlay);
+        RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        );
+        mLayout.addView(memoryCardView, lp);
+        memoryCardView.bringToFront();
+        memoryCardView.requestFocus();
+    }
+
+    private void closeMemoryCardOverlay() {
+        boolean shouldReload = false;
+        if (memoryCardView != null) {
+            shouldReload = memoryCardView.wasSaveModified();
+            memoryCardView.shutdown();
+            if (mLayout != null) {
+                mLayout.removeView(memoryCardView);
+            }
+            memoryCardView = null;
+        }
+        if (overlayView != null) {
+            overlayView.setVisibility(View.VISIBLE);
+        }
+        if (mSurface != null) {
+            mSurface.setFocusable(true);
+            mSurface.setFocusableInTouchMode(true);
+            mSurface.requestFocus();
+        }
+        try {
+            if (shouldReload) {
+                nativeRequestReload();
+            }
+            nativeSetPaused(false);
+        } catch (UnsatisfiedLinkError ignored) {
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (memoryCardView != null) {
+            if (event.getKeyCode() == KeyEvent.KEYCODE_BACK
+                    || event.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) {
+                if (event.getAction() == KeyEvent.ACTION_UP) {
+                    memoryCardView.handleBackPress();
+                }
+                return true;
+            }
+            // Route gamepad / keyboard events through Window focus traversal to MemoryCardView (bypassing SDL).
+            return getWindow().superDispatchKeyEvent(event);
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     @Override
     protected void onDestroy() {
         hudHandler.removeCallbacks(hudPoller);
+        if (memoryCardView != null) {
+            memoryCardView.shutdown();
+            memoryCardView = null;
+        }
+        try {
+            nativeSetPaused(false);
+        } catch (UnsatisfiedLinkError ignored) {
+        }
         super.onDestroy();
     }
 

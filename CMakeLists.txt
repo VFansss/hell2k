@@ -165,6 +165,8 @@ function(hell2k_add_runner target_name is_interp)
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/coi-serviceworker.js"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/iso_bridge.js"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/webcodecs_video.js"
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/savedata_parser.js"
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/memory_card.js"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/favicon.ico"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/favicon.svg"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/apple-touch-icon.png"
@@ -219,6 +221,12 @@ else()
         endif()
 
         set(_hell2k_sdl3_sources src/platform/sdl3_main.cpp)
+        if(NOT ANDROID)
+            list(APPEND _hell2k_sdl3_sources
+                src/platform/memory_card_sync.cpp
+                src/platform/memory_card_ui.cpp
+            )
+        endif()
         set(_hell2k_sdl3_aot OFF)
         set(_hell2k_sdl3_ov_aot OFF)
         if(NOT HELL2K_PURE_INTERPRETER)
@@ -272,12 +280,19 @@ else()
         else()
             target_link_libraries(hell2k_sdl3 PRIVATE hell2k_host SDL3::SDL3)
         endif()
+        if(WIN32)
+            target_link_libraries(hell2k_sdl3 PRIVATE winhttp bcrypt)
+        endif()
     endif()
 
     if(HELL2K_BUILD_TESTS)
         enable_testing()
-        add_executable(hell2k_tests tests/test_host.cpp src/host/no_overlay_aot.cpp)
+        add_executable(hell2k_tests tests/test_host.cpp src/host/no_overlay_aot.cpp src/platform/memory_card_sync.cpp)
+        target_include_directories(hell2k_tests PRIVATE src/platform)
         target_link_libraries(hell2k_tests PRIVATE hell2k_host)
+        if(WIN32)
+            target_link_libraries(hell2k_tests PRIVATE winhttp bcrypt)
+        endif()
         add_test(NAME hell2k_tests COMMAND hell2k_tests)
     endif()
 endif()

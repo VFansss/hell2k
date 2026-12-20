@@ -127,6 +127,7 @@
         "<p style='margin:0 0 12px;color:var(--muted,#9a9aa6);font-size:13px'>Processed 100% locally in your browser via File.slice() &amp; OPFS — never uploaded.</p>" +
         "<label style='display:inline-flex;align-items:center;gap:6px;margin-right:12px;font-size:13px'><input id='iso-opfs' type='checkbox' checked> Save in browser (OPFS)</label>" +
         "<button id='iso-pick-btn' type='button'>Choose .iso file</button>" +
+        " <button id='iso-mc-btn' type='button' style='margin-left:6px'>Memory Card Sync</button>" +
         "<input id='iso-pick-input' type='file' accept='.iso' style='display:none'>";
       const screen = document.querySelector(".screen");
       if (screen && screen.parentNode) screen.parentNode.insertBefore(panel, screen);
@@ -134,6 +135,8 @@
 
       const input = document.getElementById("iso-pick-input");
       document.getElementById("iso-pick-btn").addEventListener("click", () => input.click());
+      const mcBtn = document.getElementById("iso-mc-btn");
+      if (mcBtn) mcBtn.addEventListener("click", () => { if (window.hell2kOpenMemoryCard) window.hell2kOpenMemoryCard(); });
       const handleFile = (f) => {
         if (!f) return;
         const cache = !!document.getElementById("iso-opfs").checked;

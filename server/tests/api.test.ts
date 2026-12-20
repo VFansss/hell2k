@@ -35,7 +35,7 @@ describe("hell2k server API", () => {
     const res = await handleRequest(new Request("http://localhost/api/leaderboard/b04"), store);
     const data = (await res.json()) as { entries: { player: string; score: number }[] };
     expect(data.entries.map((e) => e.player)).toEqual(["Bob", "Alice"]);
-    expect(data.entries[0].score).toBe(350);
+    expect(data.entries[0]?.score).toBe(350);
   });
 
   test("race room creation and join", async () => {
