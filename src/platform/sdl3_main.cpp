@@ -118,6 +118,8 @@ void load_settings(const std::filesystem::path &path, hell2k::WtfConfig &cfg) {
             try { cfg.render_scale = std::clamp(std::stoi(val), 1, 4); } catch (...) {}
         } else if (key == "skip_intro") {
             cfg.skip_intro = (val == "1" || val == "true");
+        } else if (key == "fullscreen" && cfg.allow_fullscreen) {
+            cfg.fullscreen = (val == "1" || val == "true");
         }
     }
 }
@@ -129,7 +131,24 @@ void save_settings(const std::filesystem::path &path, const hell2k::WtfConfig &c
     if (!out.is_open()) return;
     out << "render_scale=" << std::clamp(cfg.render_scale, 1, 4) << "\n";
     out << "skip_intro=" << (cfg.skip_intro ? 1 : 0) << "\n";
+    if (cfg.allow_fullscreen) {
+        out << "fullscreen=" << (cfg.fullscreen ? 1 : 0) << "\n";
+    }
 }
+
+#ifndef __ANDROID__
+void update_window_title(SDL_Window *window, const hell2k::WtfConfig &cfg, int fps) {
+    if (!window) return;
+    std::string title = "hell2k — WTF: Work Time Fun [" + std::to_string(std::clamp(cfg.render_scale, 1, 4)) + "X]";
+    if (cfg.show_fps && fps > 0) {
+        title += " (" + std::to_string(fps) + " FPS)";
+    }
+    if (cfg.debug_mode) {
+        title += " [DEBUG]";
+    }
+    SDL_SetWindowTitle(window, title.c_str());
+}
+#endif
 
 std::uint32_t poll_input(pspweb::Kernel &kernel, SDL_Gamepad *pad, std::uint32_t extra_buttons,
                          hell2k::WtfHooks &hooks, psprecomp::GuestMemory &mem) {
@@ -307,8 +326,10 @@ int main(int argc, char **argv) {
     hell2k::WtfConfig wtf_cfg;
 #ifdef __ANDROID__
     wtf_cfg.render_scale = 1;
+    wtf_cfg.allow_fullscreen = false;
 #else
     wtf_cfg.render_scale = 2;
+    wtf_cfg.allow_fullscreen = true;
 #endif
 
     bool disc_explicit = false;
@@ -351,6 +372,7 @@ int main(int argc, char **argv) {
         load_settings(settings_path, persisted);
         if (!scale_explicit) wtf_cfg.render_scale = persisted.render_scale;
         if (!skip_explicit) wtf_cfg.skip_intro = persisted.skip_intro;
+        wtf_cfg.fullscreen = persisted.fullscreen;
     }
     std::string debug_memstick_root = memstick_root + "_debug";
     // Keep Debug Mode saves completely isolated from normal saves (never synced).
@@ -435,6 +457,12 @@ int main(int argc, char **argv) {
         }
         SDL_SetRenderLogicalPresentation(renderer, kPspWidth, kPspHeight, SDL_LOGICAL_PRESENTATION_LETTERBOX);
     }
+#ifndef __ANDROID__
+    update_window_title(window, wtf_cfg, 0);
+    if (wtf_cfg.allow_fullscreen && wtf_cfg.fullscreen) {
+        SDL_SetWindowFullscreen(window, true);
+    }
+#endif
 
     const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 44100};
     g_audio_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
@@ -525,9 +553,7 @@ int main(int argc, char **argv) {
             (void)wtf_hooks.apply_debug_patches(rt.memory());
             play_debug_chime();
 #ifndef __ANDROID__
-            if (window) {
-                SDL_SetWindowTitle(window, "hell2k — WTF: Work Time Fun [DEBUG]");
-            }
+            update_window_title(window, wtf_cfg, g_last_fps.load(std::memory_order_relaxed));
 #endif
             std::cerr << "[hell2k-sdl3] DEBUG MODE activated via " << trigger
                       << " (isolated save: " << (ms_explicit ? memstick_root : debug_memstick_root) << ")\n";
@@ -575,6 +601,12 @@ int main(int argc, char **argv) {
                     ge_gl->set_render_scale(std::clamp(wtf_cfg.render_scale, 1, ge_gl->max_render_scale()));
                     ge_gl->invalidate_textures();
                 }
+#ifndef __ANDROID__
+                if (wtf_cfg.allow_fullscreen && window) {
+                    SDL_SetWindowFullscreen(window, wtf_cfg.fullscreen);
+                }
+                update_window_title(window, wtf_cfg, g_last_fps.load(std::memory_order_relaxed));
+#endif
                 save_settings(settings_path, wtf_cfg);
             }
             if (wtf_hooks.feed_konami_buttons(last_user_buttons, in_main_menu)) {
@@ -648,11 +680,7 @@ int main(int argc, char **argv) {
                 const int fps = static_cast<int>((fps_frames * 1000) / std::max<long long>(fps_ms, 1));
                 g_last_fps.store(fps, std::memory_order_relaxed);
 #ifndef __ANDROID__
-                if (wtf_cfg.show_fps && window) {
-                    const std::string title = std::string("hell2k — WTF: Work Time Fun (") + std::to_string(fps) +
-                                              " FPS)" + (wtf_cfg.debug_mode ? " [DEBUG]" : "");
-                    SDL_SetWindowTitle(window, title.c_str());
-                }
+                update_window_title(window, wtf_cfg, fps);
 #endif
                 fps_frames = 0;
                 fps_window_start = now;

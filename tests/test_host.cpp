@@ -314,10 +314,19 @@ void test_wtf_hooks() {
     btns = 0x4040u; // Cross + Down
     CHECK(hooks.filter_system_menu_input(m, btns), "system menu filter active on Change Profile row");
     CHECK(btns == 0x4000u, "allows Cross on Change Profile while blocking Down into blank Row 3");
-    m.store32(fake_model + 112u, 9u); // Row 3: blank
+    m.store32(fake_model + 112u, 9u); // Row 3: blank when allow_fullscreen == false (Android/Web)
     btns = 0x4000u;
     CHECK(hooks.filter_system_menu_input(m, btns) && (btns & 0x0010u) != 0u && (btns & 0x4000u) == 0u,
-          "steps back Up from blank Row 3 and blocks Cross");
+          "steps back Up from blank Row 3 when fullscreen disabled");
+    // Desktop (allow_fullscreen == true): Row 3 toggles fullscreen on Cross.
+    cfg.allow_fullscreen = true;
+    cfg.fullscreen = false;
+    hooks.set_config(cfg);
+    btns = 0u;
+    (void)hooks.filter_system_menu_input(m, btns); // release Cross
+    btns = 0x4000u;
+    CHECK(hooks.filter_system_menu_input(m, btns) && btns == 0u, "Cross consumed by FULLSCREEN row on desktop");
+    CHECK(hooks.consume_config_changed() && hooks.config().fullscreen, "Cross on Row 3 toggles fullscreen");
     m.store32(hell2k::kStartMenuAddress + 4u, 5u);
     CHECK(hooks.step_system_menu_shortcut(m) && m.load32(hell2k::kStartMenuAddress + 4u) == 0u,
           "blocks Save result code from triggering");

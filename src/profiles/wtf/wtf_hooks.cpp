@@ -181,18 +181,21 @@ std::array<std::uint8_t, 7> glyph5x7(char c) noexcept {
     if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
     switch (c) {
     case 'A': return {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11};
+    case 'C': return {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E};
     case 'D': return {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E};
     case 'E': return {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F};
     case 'F': return {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10};
     case 'G': return {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F};
     case 'I': return {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E};
     case 'K': return {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11};
+    case 'L': return {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F};
     case 'N': return {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11};
     case 'O': return {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E};
     case 'P': return {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10};
     case 'R': return {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11};
     case 'S': return {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E};
     case 'T': return {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04};
+    case 'U': return {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E};
     case 'V': return {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04};
     case 'X': return {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11};
     case '1': return {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E};
@@ -218,6 +221,18 @@ void set_swizzled_4bpp_pixel(std::uint8_t *pixels, int x, int y, std::uint8_t ci
 void draw_text_swizzled_4bpp(std::uint8_t *pixels, int x0, int y0, const char *text, std::uint8_t ci) noexcept {
     int cx = x0;
     for (const char *p = text; *p != '\0'; ++p) {
+        if (*p == ' ') {
+            cx += 3;
+            continue;
+        }
+        if (*p == ':') {
+            set_swizzled_4bpp_pixel(pixels, cx + 1, y0 + 1, ci);
+            set_swizzled_4bpp_pixel(pixels, cx + 1, y0 + 2, ci);
+            set_swizzled_4bpp_pixel(pixels, cx + 1, y0 + 4, ci);
+            set_swizzled_4bpp_pixel(pixels, cx + 1, y0 + 5, ci);
+            cx += 3;
+            continue;
+        }
         const auto g = glyph5x7(*p);
         for (int row = 0; row < 7; ++row) {
             for (int col = 0; col < 5; ++col) {
@@ -239,14 +254,17 @@ void clear_swizzled_4bpp_rect(std::uint8_t *pixels, int x0, int y0, int x1, int 
 }
 
 void stamp_system_menu_labels(std::uint8_t *pixels, const WtfConfig &cfg) noexcept {
-    clear_swizzled_4bpp_rect(pixels, 40, 0, 124, 8);   // Row 3 ("Auto Save") -> blank
+    clear_swizzled_4bpp_rect(pixels, 40, 0, 124, 8);   // Row 3 ("Auto Save") -> "FULLSCREEN" (Desktop) or blank
     clear_swizzled_4bpp_rect(pixels, 59, 45, 97, 53);  // Row 0 ("Save") -> "RES nX"
-    clear_swizzled_4bpp_rect(pixels, 0, 54, 90, 62);   // Row 1 ("Erase Data") -> "SKIP: ON/OFF"
+    clear_swizzled_4bpp_rect(pixels, 0, 54, 90, 62);   // Row 1 ("Erase Data") -> "SKIP INTRO: ON/OFF"
 
     char res_buf[16];
     std::snprintf(res_buf, sizeof(res_buf), "RES %dX", std::clamp(cfg.render_scale, 1, 4));
     draw_text_swizzled_4bpp(pixels, 60, 45, res_buf, 15u);
-    draw_text_swizzled_4bpp(pixels, 1, 54, cfg.skip_intro ? "SKIP: ON" : "SKIP: OFF", 15u);
+    draw_text_swizzled_4bpp(pixels, 1, 54, cfg.skip_intro ? "SKIP INTRO: ON" : "SKIP INTRO: OFF", 15u);
+    if (cfg.allow_fullscreen) {
+        draw_text_swizzled_4bpp(pixels, 40, 0, cfg.fullscreen ? "FULLSCREEN: ON" : "FULLSCREEN: OFF", 15u);
+    }
 }
 
 // Finds all live copies of the 152x80 4bpp swizzled Start Menu texture (m99_tx010_001_start)
@@ -294,16 +312,34 @@ bool WtfHooks::filter_system_menu_input(psprecomp::GuestMemory &mem, std::uint32
     const std::uint32_t anim = mem.load32(model_ptr + 112u);
 
     if (anim == 9u) {
-        // Row 3 is hidden/reserved: bounce back up to Row 2 (Change Profile).
-        buttons &= ~(kPspDown | kPspCross);
-        if ((++sys_menu_pulse_ & 1) != 0) buttons |= kPspUp;
+        if (!config_.allow_fullscreen) {
+            // Row 3 is hidden on Android & Web: bounce back up to Row 2 (Change Profile).
+            buttons &= ~(kPspDown | kPspCross);
+            if ((++sys_menu_pulse_ & 1) != 0) buttons |= kPspUp;
+            return true;
+        }
+        // Desktop: Row 3 toggles Fullscreen instead of opening Auto Save submenu.
+        sys_menu_pulse_ = 0;
+        if ((newly_pressed & kPspCross) != 0u) {
+            config_.fullscreen = !config_.fullscreen;
+            for (std::uint32_t addr : start_tex_addrs_) {
+                if (std::uint8_t *pix = mem.raw_pointer(addr, 80u * 80u)) {
+                    stamp_system_menu_labels(pix, config_);
+                }
+            }
+            config_changed_ = true;
+        }
+        buttons &= ~kPspCross;
         return true;
     }
     sys_menu_pulse_ = 0;
     if (anim == 8u) {
-        // Block moving down onto the hidden Row 3.
-        buttons &= ~kPspDown;
-        return true;
+        if (!config_.allow_fullscreen) {
+            // Block moving down onto the hidden Row 3 on Android & Web.
+            buttons &= ~kPspDown;
+            return true;
+        }
+        return false;
     }
     if (anim == 6u || anim == 7u) {
         // Intercept Cross on Row 0 (RES) and Row 1 (SKIP) so Save / Erase Data never trigger.

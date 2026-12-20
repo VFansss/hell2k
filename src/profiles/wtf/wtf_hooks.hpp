@@ -23,6 +23,8 @@ struct WtfConfig {
     bool debug_mode = false;
     bool show_fps = true;
     bool simplify_system_menu = true;
+    bool allow_fullscreen = false; // true on Desktop only; hidden on Android & Web
+    bool fullscreen = false;
     int render_scale = 1;
 };
 
