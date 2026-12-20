@@ -176,8 +176,12 @@
     width: min(760px, 100%); max-height: 92vh; overflow-y: auto; padding: 16px;
     box-shadow: 0 14px 48px rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; gap: 12px;
   }
-  .mc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .mc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .mc-head-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .mc-head h2 { margin: 0; font-size: 17px; }
+  .mc-health { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--muted); }
+  .mc-health.ok { color: var(--ok); border-color: var(--ok); }
+  .mc-health.err { color: var(--err); border-color: var(--err); }
   .mc-head button, .mc-panel button, .mc-panel input {
     font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 6px 12px;
   }
@@ -257,7 +261,11 @@
   <div id="mc-modal" class="mc-modal" hidden role="dialog" aria-modal="true" aria-labelledby="mc-title">
     <div class="mc-panel">
       <div class="mc-head">
-        <h2 id="mc-title">Memory Card Sync (E2EE)</h2>
+        <div class="mc-head-left">
+          <h2 id="mc-title">Memory Card Sync (E2EE)</h2>
+          <span id="mc-health" class="mc-health">Checking…</span>
+          <button id="mc-health-retry" type="button" title="Check relay server health">Retry</button>
+        </div>
         <button id="mc-close" type="button">Close</button>
       </div>
       <div id="mc-status" class="mc-status">Ready</div>

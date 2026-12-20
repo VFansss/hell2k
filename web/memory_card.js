@@ -240,6 +240,31 @@
     return JSON.parse(decoder.decode(new Uint8Array(pt)));
   }
 
+  async function checkRelayHealth(relayUrl) {
+    var started = Date.now();
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 4000) : 0;
+    try {
+      var res = await fetch(relayUrl + "/health", {
+        method: "GET",
+        cache: "no-store",
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+      if (!res.ok) return { online: false, error: "HTTP " + res.status };
+      var data = await res.json();
+      if (!data || data.ok !== true) return { online: false, error: "Invalid health payload" };
+      return {
+        online: true,
+        latencyMs: Math.max(1, Date.now() - started),
+        relayVersion: Number(data.relayVersion || 1),
+      };
+    } catch (e) {
+      return { online: false, error: e && e.name === "AbortError" ? "Timeout" : (e && e.message) || "Unreachable" };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   // ---- Local Emscripten FS / IDBFS save access ----
 
   function fsReady() {
@@ -657,6 +682,7 @@
       kind: "meta",
       device: getDeviceName(),
       hasSave: !!local,
+      supportsGzip: typeof DecompressionStream === "function",
       summary: local ? local.summary : null,
     });
   };
@@ -664,8 +690,9 @@
   MemoryCardSession.prototype.sendSaveToPeer = async function () {
     var local = await readLocalSave();
     if (!local) throw new Error("No local BH2000.BIN save to send");
-    this.emit("status", "Compressing and encrypting save...");
-    var packed = await compressSave(local.bytes);
+    this.emit("status", "Preparing encrypted save...");
+    var peerGzip = !this.remoteMeta || this.remoteMeta.supportsGzip !== false;
+    var packed = peerGzip ? await compressSave(local.bytes) : { encoding: "raw", data: local.bytes };
     var dataB64 = u8ToB64(packed.data);
     // If single frame stays well under the 160 KB relay cap, send in one shot; otherwise chunk cleanly.
     var CHUNK_CHARS = 90000;
@@ -825,6 +852,8 @@
 
     var openBtn = document.getElementById("memory-card-btn");
     var closeBtn = document.getElementById("mc-close");
+    var healthBadge = document.getElementById("mc-health");
+    var healthRetryBtn = document.getElementById("mc-health-retry");
     var localSlot = document.getElementById("mc-local-card");
     var remoteSlot = document.getElementById("mc-remote-card");
     var statusEl = document.getElementById("mc-status");
@@ -836,6 +865,7 @@
     var createBtn = document.getElementById("mc-create-btn");
     var joinForm = document.getElementById("mc-join-form");
     var joinInput = document.getElementById("mc-join-input");
+    var joinSubmitBtn = joinForm ? joinForm.querySelector('button[type="submit"]') : null;
     var disconnectBtn = document.getElementById("mc-disconnect-btn");
     var sendBtn = document.getElementById("mc-send-btn");
     var recvBtn = document.getElementById("mc-recv-btn");
@@ -846,10 +876,46 @@
     var session = null;
     var localData = null;
     var remoteMeta = null;
+    var relayOnline = false;
 
     function setStatus(text, tone) {
       statusEl.textContent = text || "";
       statusEl.className = "mc-status" + (tone ? " " + tone : "");
+    }
+
+    function applyOnlineState() {
+      createBtn.disabled = !relayOnline;
+      joinInput.disabled = !relayOnline;
+      if (joinSubmitBtn) joinSubmitBtn.disabled = !relayOnline;
+      peersBox.querySelectorAll("[data-connect-pair]").forEach(function (btn) {
+        btn.disabled = !relayOnline;
+      });
+    }
+
+    async function refreshHealth() {
+      relayOnline = false;
+      applyOnlineState();
+      if (healthBadge) {
+        healthBadge.textContent = "\u25CB Checking\u2026";
+        healthBadge.className = "mc-health";
+      }
+      var res = await checkRelayHealth(getRelayUrl());
+      relayOnline = !!res.online;
+      if (healthBadge) {
+        if (relayOnline) {
+          healthBadge.textContent = "\u25CF Sync Online (" + res.latencyMs + " ms)";
+          healthBadge.className = "mc-health ok";
+        } else {
+          healthBadge.textContent = "\u25CF Sync Offline";
+          healthBadge.className = "mc-health err";
+        }
+      }
+      applyOnlineState();
+      if (!relayOnline && !session) {
+        setStatus("Sync relay is offline (" + (res.error || "unreachable") + "). Worker sync actions are disabled.", "err");
+      } else if (relayOnline && !session) {
+        setStatus("Ready — saves transfer peer-to-peer with E2EE (nothing stored on server).", "ok");
+      }
     }
 
     async function refreshLocal() {
@@ -938,6 +1004,7 @@
           renderPeers();
         });
       });
+      applyOnlineState();
     }
 
     function resetSessionUi() {
@@ -956,6 +1023,10 @@
     }
 
     function startSession(mode, arg) {
+      if (!relayOnline) {
+        setStatus("Sync relay is offline — click Retry to check connection.", "err");
+        return;
+      }
       resetSessionUi();
       var relay = getRelayUrl();
       session = new MemoryCardSession({
@@ -1065,7 +1136,7 @@
       deviceInput.value = getDeviceName();
       renderPeers();
       refreshLocal();
-      setStatus("Ready — saves are transferred peer-to-peer with E2EE (nothing stored on server).");
+      refreshHealth();
     }
 
     function closeModal() {
@@ -1076,6 +1147,7 @@
 
     if (openBtn) openBtn.addEventListener("click", openModal);
     if (closeBtn) closeBtn.addEventListener("click", closeModal);
+    if (healthRetryBtn) healthRetryBtn.addEventListener("click", function () { refreshHealth(); });
     modal.addEventListener("click", function (e) {
       if (e.target === modal) closeModal();
     });
@@ -1148,7 +1220,7 @@
       setRelayUrl(relayInput.value);
       setDeviceName(deviceInput.value);
       refreshLocal();
-      setStatus("Saved relay URL & device name.", "ok");
+      refreshHealth();
     });
 
     // Expose opener so ISO picker (mobile first screen!) can also open Memory Card immediately.
@@ -1157,6 +1229,7 @@
 
   root.Hell2kMemoryCard = {
     MemoryCardSession: MemoryCardSession,
+    checkRelayHealth: checkRelayHealth,
     generateEcdhPair: generateEcdhPair,
     derivePairingMaterial: derivePairingMaterial,
     deriveSessionKeyFromStored: deriveSessionKeyFromStored,

@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { startServer } from '../src/bun/server';
+import { mapServerConfig, type RawServerConfig } from '../src/core/config';
 
 // Load clean-room browser modules directly in Bun (WebCrypto + TextDecoder are standard globals).
 await import('../../web/savedata_parser.js');
@@ -29,6 +31,7 @@ interface SaveParserApi {
 }
 
 interface MemoryCardApi {
+  checkRelayHealth(url: string): Promise<{ online: boolean; latencyMs?: number; error?: string }>;
   generateEcdhPair(): Promise<{ privateKey: CryptoKey; pubB64: string }>;
   derivePairingMaterial(
     priv: CryptoKey,
@@ -255,6 +258,21 @@ describe('web/memory_card.js E2EE crypto', () => {
   test('formats and normalizes 6-character codes', () => {
     expect(g.Hell2kMemoryCard.formatShortCode('k7m4qp')).toBe('K7M-4QP');
     expect(g.Hell2kMemoryCard.normalizeShortCode('k7m-4qp')).toBe('K7M4QP');
+  });
+
+  test('checkRelayHealth detects online and offline relay states', async () => {
+    const raw = JSON.parse(readFileSync(resolve(import.meta.dir, '../config.json'), 'utf8')) as RawServerConfig;
+    const srv = startServer({ config: mapServerConfig(raw), port: 0, tickMs: 100 });
+    const url = srv.url;
+    try {
+      const up = await g.Hell2kMemoryCard.checkRelayHealth(url);
+      expect(up.online).toBe(true);
+      expect(up.latencyMs).toBeGreaterThanOrEqual(1);
+    } finally {
+      await srv.close();
+    }
+    const down = await g.Hell2kMemoryCard.checkRelayHealth(url);
+    expect(down.online).toBe(false);
   });
 });
 
