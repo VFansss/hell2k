@@ -79,6 +79,12 @@ public class LauncherActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (playButton != null) refreshState(false);
+    }
+
+    @Override
     protected void onDestroy() {
         io.shutdownNow();
         super.onDestroy();
@@ -161,8 +167,15 @@ public class LauncherActivity extends Activity {
         pickButton.setOnClickListener(v -> openIsoPicker());
         LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        pickLp.bottomMargin = dp(14);
+        pickLp.bottomMargin = dp(10);
         card.addView(pickButton, pickLp);
+
+        Button syncButton = makeButton("Memory Card Sync (E2EE)", Color.rgb(9, 125, 138), Color.WHITE);
+        syncButton.setOnClickListener(v -> startActivity(new Intent(this, MemoryCardActivity.class)));
+        LinearLayout.LayoutParams syncLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        syncLp.bottomMargin = dp(14);
+        card.addView(syncButton, syncLp);
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setMax(100);

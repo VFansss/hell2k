@@ -174,6 +174,15 @@ Measured natively on Windows with **Emscripten 7.0.1 + Ninja** and **Microsoft E
   - **Deployed Cloudflare Worker:** `https://hell2k-server.sss-net.workers.dev` (51.91 KiB / 14.83 KiB gzip, 3 ms startup).
 - **Web Memory Card Client (`web/savedata_parser.js`, `web/memory_card.js`, `web/shell.html`, `web/iso_bridge.js`):**
   - Clean-room MIT `BH2000.BIN` JS parser extracts player name, file/in-game date, money, jobs unlocked, tools unlocked, trinkets owned (unique & total), titles, play time, and SHA-256 hash.
-  - Zero-dependency WebCrypto E2EE: ECDH P-256 + HKDF-SHA256 + 4-digit SAS visual verification + AES-256-GCM + native `CompressionStream('gzip')`, paired auto-reconnect via HMAC-derived `pairId`, automatic `.bak` safety backup before overwriting, and awaited `FS.syncfs(false)` flush to IndexedDB.
-  - Accessible directly from the toolbar AND from the mobile ISO picker before loading an ISO.
+  - Zero-dependency WebCrypto E2EE: ECDH P-256 + HKDF-SHA256 + 4-digit SAS visual verification + AES-256-GCM + native `CompressionStream('gzip')` (auto-negotiates raw chunked mode via `supportsGzip` when talking to Windows C++), paired auto-reconnect via HMAC-derived `pairId`, live `GET /health` badge that disables Worker sync actions when offline, automatic `.bak` safety backup before overwriting, and awaited `FS.syncfs(false)` flush to IndexedDB.
+  - Accessible from the toolbar, from the mobile ISO picker before loading an ISO, and in-game via `System -> SAVE SYNC`.
+- **In-Game `System -> SAVE SYNC` (`src/profiles/wtf/wtf_hooks.cpp`):**
+  - Row 3 (`anim == 9`, previously blanked Auto Save) is now stamped as `SAVE SYNC` in the 4bpp Start Menu texture; pressing Cross triggers `consume_save_sync_requested()` across Web (`EM_ASM`), Windows SDL3 (`MemoryCardOverlay`), and Android (`GameActivity` JNI -> `MemoryCardActivity`).
+- **Windows Desktop Native Client (`src/platform/memory_card_sync.cpp`, `src/platform/memory_card_ui.cpp`):**
+  - Zero external libraries: uses Windows CNG `BCrypt` (ECDH P-256 with `BCRYPT_KDF_RAW_SECRET` byte-reversal to big-endian + AES-256-GCM + CSPRNG), portable C++20 SHA-256/HKDF-SHA256, and `WinHTTP` HTTPS + native WebSocket (`WinHttpWebSocketCompleteUpgrade`).
+  - Renders a 480×272 RGBA8888 retro PSP-style overlay via `GeGl::set_top_banner` (also toggleable with `F2`) with live `/health` status, offline gating, side-by-side Local/Remote save cards, 6-char code entry, 4-digit SAS verification, paired reconnect, and `.bak` restore.
+- **Android Native Client (`android/app/src/main/java/org/hell2k/app/`):**
+  - Pure Android SDK (`SaveSummary.java`, `WssClient.java` RFC 6455 over `SSLSocket`, `MemoryCardEngine.java` using `ECDH secp256r1` + `HKDF-SHA256` + `AES/GCM/NoPadding` + `GZIP`, `MemoryCardActivity.java`).
+  - Launchable immediately from `LauncherActivity` ("Memory Card Sync (E2EE)") OR in-game via `System -> SAVE SYNC` -> `GameActivity.nativeConsumeSaveSyncRequested()`.
+
 

@@ -35,6 +35,7 @@ public class GameActivity extends SDLActivity {
     private static native int nativeGetFps();
     private static native String nativeGetActiveOverlay();
     private static native boolean nativeHasGamepad();
+    private static native boolean nativeConsumeSaveSyncRequested();
 
     private final Runnable hudPoller = new Runnable() {
         @Override
@@ -46,6 +47,9 @@ public class GameActivity extends SDLActivity {
                         overlayView.setFps(nativeGetFps());
                     }
                     overlayView.setGamepadConnected(nativeHasGamepad());
+                    if (nativeConsumeSaveSyncRequested()) {
+                        startActivity(new Intent(GameActivity.this, MemoryCardActivity.class));
+                    }
                     String ov = nativeGetActiveOverlay();
                     if (ov == null) ov = "";
                     if (!ov.equals(lastOverlayId)) {
