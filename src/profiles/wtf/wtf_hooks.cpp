@@ -176,9 +176,60 @@ bool WtfHooks::filter_system_menu_input(const psprecomp::GuestMemory &mem, std::
     return anim == 8u;
 }
 
+// Erases a pixel rectangle (sets 4-bit CLUT nibble to 0 = transparent) inside a PSP-swizzled
+// 152x80 4bpp texture (stride = 80 bytes = 5 16x8 blocks per row).
+void clear_swizzled_4bpp_rect(std::uint8_t *pixels, int x0, int y0, int x1, int y1) noexcept {
+    constexpr int kBlocksPerRow = 5; // stride 80 / 16
+    for (int y = y0; y < y1; ++y) {
+        const int by = y / 8;
+        const int ly = y % 8;
+        for (int x = x0; x < x1; ++x) {
+            const int bx = (x / 2) / 16;
+            const int lx = (x / 2) % 16;
+            std::uint8_t &byte = pixels[(by * kBlocksPerRow + bx) * 128 + ly * 16 + lx];
+            if ((x & 1) != 0) byte &= 0x0Fu;
+            else byte &= 0xF0u;
+        }
+    }
+}
+
+// Finds the live 152x80 4bpp swizzled Start Menu texture (m99_tx010_001_start) in VRAM or RAM
+// via its 64-byte FNV-1a fingerprint and blanks out the unused single-slot labels ("Auto Save",
+// "Save", "Erase Data") to transparent (CLUT index 0).
+bool mask_start_menu_texture(psprecomp::GuestMemory &mem) noexcept {
+    constexpr std::uint64_t kStartTexHeadHash = 0x85F180594DF5F514ull;
+    constexpr std::uint32_t kPixSize = 80u * 80u;
+    auto scan_region = [&](std::uint32_t start, std::uint32_t size) -> bool {
+        std::uint8_t *base = mem.raw_pointer(start, size);
+        if (!base || size < kPixSize) return false;
+        const std::uint32_t limit = size - kPixSize;
+        bool patched = false;
+        for (std::uint32_t off = 0u; off <= limit; off += 16u) {
+            std::uint64_t h = 14695981039346656037ull;
+            const std::uint8_t *p = base + off;
+            for (std::uint32_t i = 0u; i < 64u; ++i) {
+                h ^= p[i];
+                h *= 1099511628211ull;
+            }
+            if (h != kStartTexHeadHash) continue;
+            clear_swizzled_4bpp_rect(base + off, 40, 0, 124, 8);   // "Auto Save"
+            clear_swizzled_4bpp_rect(base + off, 59, 45, 97, 53);  // "Save"
+            clear_swizzled_4bpp_rect(base + off, 0, 54, 90, 62);   // "Erase Data"
+            patched = true;
+        }
+        return patched;
+    };
+    const bool vram_hit = scan_region(0x04000000u, 0x00200000u);
+    const bool ram_hit = scan_region(0x08B00000u, 0x01400000u);
+    return vram_hit || ram_hit;
+}
+
 bool WtfHooks::step_system_menu_shortcut(psprecomp::GuestMemory &mem) noexcept {
     if (!config_.simplify_system_menu) return false;
     if (!mem.contains(kStartMenuAddress, 72u)) return false;
+    if (!masked_start_tex_ && mem.load32(kStartMenuAddress + 56u) != 0u) {
+        masked_start_tex_ = mask_start_menu_texture(mem);
+    }
     if (mem.load8(kStartMenuAddress + 52u) != 1u || mem.load8(kStartMenuAddress + 64u) != 1u) return false;
     // Safety guard: never allow Save (5), Erase Data (6), or Auto Save submenu (+65) to trigger.
     bool clamped = false;

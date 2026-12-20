@@ -98,6 +98,7 @@ private:
     int intro_frames_remaining_{0};
     int intro_frame_counter_{0};
     int sys_menu_pulse_{0};
+    bool masked_start_tex_{false};
     std::uint32_t prev_konami_buttons_{0u};
     std::size_t konami_pos_{0u};
     std::size_t debug_word_pos_{0u};
