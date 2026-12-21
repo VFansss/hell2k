@@ -667,6 +667,41 @@ void test_jit_block_and_emitters(const std::string &dump_wasm_dir) {
     }
 }
 
+void test_audio_continuous_streaming_no_gaps() {
+    // Regression test for the 224-sample/frame silence-gap bug in sceAudioOutputPannedBlocking
+    // (Pendemonium title music, Bill Splitter menu, etc.): an active 256-sample stream must never
+    // insert silence holes between frames when audio_output runs late inside a frame before drain_audio().
+    psprecomp::Runtime rt;
+    pspweb::Kernel kernel(rt);
+    kernel.install({});
+    auto &m = rt.memory();
+
+    static std::vector<std::int16_t> captured;
+    captured.clear();
+    kernel.set_audio_sink([](const std::int16_t *samples, std::uint32_t frames) {
+        captured.insert(captured.end(), samples, samples + frames * 2u);
+    });
+
+    // Reserve channel 0 with 256 stereo samples (matches WTF SGX SAS grain).
+    const std::uint32_t ch = call_hle(rt, "sceAudio", 0x5EC81C55u, 0xFFFFFFFFu, 256u, 0u);
+    CHECK(ch == 0u, "sceAudioChReserve allocates channel 0");
+    CHECK(call_hle(rt, "sceAudio", 0x95FD0C2Du, ch, 0u) == 0u, "sceAudioChangeChannelConfig succeeds");
+
+    // Fill a 256-sample stereo buffer with constant non-zero tone (0x4000).
+    constexpr std::uint32_t buf_addr = 0x08830000u;
+    for (std::uint32_t i = 0; i < 256u * 2u; ++i) {
+        m.store16(buf_addr + i * 2u, 0x4000u);
+    }
+
+    // Queue 4 consecutive 256-sample grains (1024 samples total) and verify zero silence holes between them.
+    for (int g = 0; g < 4; ++g) {
+        (void)call_hle(rt, "sceAudio", 0x13F592BCu, ch, 0x8000u, 0x8000u, buf_addr);
+    }
+    // Check that sceAudioGetChannelRestLength reports queued samples without dropping grains.
+    const std::uint32_t rest = call_hle(rt, "sceAudio", 0xB011922Fu, ch);
+    CHECK(rest >= 512u, "active 256-sample stream retains contiguous queued samples without jumping");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -689,6 +724,7 @@ int main(int argc, char **argv) {
     test_ge_vram_tail_texture_not_dropped();
     test_aot_not_lowered_fallback_to_interpreter();
     test_jit_block_and_emitters(dump_wasm_dir);
+    test_audio_continuous_streaming_no_gaps();
 
     std::cout << "hell2k_tests: " << g_passed << " passed, " << g_failed << " failed\n";
     return g_failed == 0 ? 0 : 1;

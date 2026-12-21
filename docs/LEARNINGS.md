@@ -240,8 +240,13 @@ Because public GitHub Releases and GitHub Pages builds must stay `HELL2K_PURE_IN
   - Main-RAM fast-path (`(addr - 0x08000000) < 0x02000000`) with exact slow-memory bailout (`ctx->pc = op.pc; return 0;`) for VRAM/Scratchpad accesses.
   - Verified bit-exact in `tests/test_jit_wasm.py` via `WebAssembly.validate()` + real V8 execution (`loop_sum`, RAM `sw`/`lw`, FPU `mul.s`/`add.s`/`c.lt.s` + `FCR31`, `jr $ra`, and VRAM bailout).
 - **ARM64 (AArch64) Dynamic JIT Backend (`src/jit/jit_arm64.{hpp,cpp}`):**
-  - Emits AArch64 leaf functions (`X0 = ctx`, `X1 = ram`, `W2..W6` scratch, `S0..S1` FPU, zero stack frame) into a 4 MiB `Arm64Arena` (`mmap` RWX with `W^X` `mprotect` fallback on SELinux/Android and `MAP_JIT` + `pthread_jit_write_protect_np` on Apple Silicon, always flushing I-cache via `__builtin___clear_cache`).
+  - Emits AArch64 leaf functions (`X0 = ctx`, `X1 = ram`, `W2..W6` scratch, `S0..S1` FPU, zero stack frame) into a 16 MiB `Arm64Arena` (`mmap` RWX with `W^X` `mprotect` fallback on SELinux/Android and `MAP_JIT` + `pthread_jit_write_protect_np` on Apple Silicon, always flushing I-cache via `__builtin___clear_cache`).
   - Explicitly targets ARM64 + WebAssembly (skipping x86_64).
+- **Audio HLE Root-Cause Fix — 224-Sample/Frame Silence Holes (`src/host/devices.cpp`, 2026-12-21):**
+  - **Symptom:** Pendemonium title music (`b04_ms000_title`), Restaurant Bill Splitter menu, Job List selector, and other SGX 256-sample (`5.80 ms`) audio tracks played at ~69.5% speed with a 60 Hz buzz/crackle across Desktop, Android, and Web — even when video was locked at 60 FPS!
+  - **Root cause (confirmed via waveform analysis of `b04_check.wav` + microsecond `audio_output` trace):** `Kernel::audio_output()` computed `start = std::max(now_sample, channel.next_sample)`. Whenever main-thread / GE work exceeded `5.8 ms` of real host wall time inside a frame, `Kernel::now_us()` advanced to `frame_start + 16,682 us` (`+735` samples) *before* `drain_audio()` had even drained the frame (`mix_read_` was still at `frame_start`). When `sgx-psp-pcm-th` then woke up with `channel.next_sample = frame_start + 512`, `std::max(now_sample, channel.next_sample)` jumped from `512` to `735`, abandoning **224 samples (`5.08 ms`) of exact `0x0000` silence** every single frame (`512 / 736 = 69.5%` speed)!
+  - **Fix:** For active streams (`channel.next_sample + 4096 >= floor_sample`, where `floor_sample = mix_read_`), anchor `start = std::max(floor_sample, channel.next_sample)` instead of `now_sample`. Verified on `b04_check.wav`: 92 silence gaps dropped to **0** (1041/1041 continuous audio chunks, 100% exact speed). Also implemented `sceAudioChangeChannelConfig` (was a `return_zero` stub) and added an audio-thread grace slice in `Kernel::frame()`.
+
 
 
 

@@ -188,10 +188,17 @@ void Kernel::write_pad(std::uint32_t data, std::uint32_t count) {
 void Kernel::audio_output(Ctx &ctx, AudioChannel &channel, std::uint32_t buffer,
                           std::uint32_t lvol, std::uint32_t rvol, bool blocking) {
     const std::uint32_t frames = channel.samples;
-    // A buffer starts when the channel's previous one ends, or now if it is idle.
+    // A buffer starts seamlessly where the channel's previous buffer ended as long as it has not
+    // already been drained to the host sink (`mix_read_`). Using `now_sample` for an active stream
+    // caused 224-sample (5.08 ms) silence holes every frame whenever main/GE work exceeded 5.8 ms
+    // of host wall time, slowing audio to 69% speed and causing a 60 Hz crackle even at 60 FPS!
     const std::uint64_t now = now_us();
     const std::uint64_t now_sample = now * kAudioRate / 1000000u;
-    const std::uint64_t start = std::max(now_sample, channel.next_sample);
+    const std::uint64_t floor_sample = (mix_read_ != 0u) ? mix_read_ : now_sample;
+    const bool active_stream = (channel.next_sample != 0u && channel.next_sample + 4096u >= floor_sample);
+    const std::uint64_t start = active_stream
+                                    ? std::max(floor_sample, channel.next_sample)
+                                    : std::max(now_sample, channel.next_sample);
     if (!blocking && start > now_sample) {
         finish(ctx, kErrorAudioChannelBusy); // the previous buffer has not started playing yet
         return;
