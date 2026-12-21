@@ -34,15 +34,13 @@ struct JitSlot {
     bool has_indirect_branch{false};
     std::uint32_t branch_target{0u};
     std::uint32_t fallthrough_pc{0u};
+    JitSlot *chain_target{nullptr};
+    JitSlot *chain_fallthrough{nullptr};
 };
 
 std::atomic<bool> g_jit_enabled{true};
-#if defined(__aarch64__) || defined(_M_ARM64)
-std::atomic<std::uint32_t> g_hot_threshold{32u};
-#else
-std::atomic<std::uint32_t> g_hot_threshold{64u};
-#endif
-std::atomic<std::uint32_t> g_max_blocks{4096u};
+std::atomic<std::uint32_t> g_hot_threshold{256u};
+std::atomic<std::uint32_t> g_max_blocks{16384u};
 
 thread_local std::array<JitSlot, kJitCacheSize> g_slots{};
 thread_local JitStats g_stats{};
@@ -206,8 +204,11 @@ void execute_jit_or_interpret(psprecomp::Runtime &rt, psprecomp::AllegrexContext
     }
 
     const std::uint32_t threshold = g_hot_threshold.load(std::memory_order_relaxed);
+    // Compute the overlay fingerprint ONCE per entry (overlays only swap via HLE file/DMA calls).
+    const std::uint64_t ov_tag = compute_overlay_tag(ram);
     std::uint32_t dispatches = 0u;
     bool check_registered = false;
+    JitSlot *chained_slot = nullptr;
 
     while (dispatches < kBudgetSteps) {
         const std::uint32_t pc = ctx.pc;
@@ -215,6 +216,43 @@ void execute_jit_or_interpret(psprecomp::Runtime &rt, psprecomp::AllegrexContext
             if (pc < kOverlayMinPc && rt.has_function(pc)) return;
             check_registered = false;
         }
+
+        // Fast direct-chained path for static BOOT.BIN compiled blocks (skips hash + RAM read).
+        if (chained_slot != nullptr && chained_slot->state == SlotState::Compiled &&
+            chained_slot->start_pc == pc && pc < kOverlayMinPc) {
+            JitSlot &slot = *chained_slot;
+            chained_slot = nullptr;
+            ++g_stats.jit_hits;
+            ++dispatches;
+            std::uint32_t next_pc = 0u;
+            if (slot.fn != nullptr) {
+                next_pc = slot.fn(&ctx, ram);
+            }
+#if defined(__EMSCRIPTEN__) && defined(HELL2K_ENABLE_JIT) && HELL2K_ENABLE_JIT
+            else if (slot.wasm_slot >= 0) {
+                next_pc = wasm_jit_call(slot.wasm_slot, &ctx, ram);
+            }
+#endif
+            if (next_pc == 0u) {
+                ++g_stats.jit_bailouts;
+                if (!psprecomp::interpret_one_block(rt, ctx)) return;
+                ++dispatches;
+                continue;
+            }
+            ctx.pc = next_pc;
+            if (next_pc == slot.branch_target) {
+                if (slot.target_is_registered) return;
+                if (slot.chain_target != nullptr) chained_slot = slot.chain_target;
+            } else if (next_pc == slot.fallthrough_pc) {
+                if (slot.fallthrough_is_registered) return;
+                if (slot.chain_fallthrough != nullptr) chained_slot = slot.chain_fallthrough;
+            } else if (slot.has_indirect_branch) {
+                check_registered = true;
+            }
+            continue;
+        }
+        chained_slot = nullptr;
+
         const std::uint32_t ram_off = pc - kMainRamBase;
         if ((pc & 3u) != 0u || ram_off > kMainRamSize - 8u) {
             ++g_stats.interp_fallbacks;
@@ -223,13 +261,10 @@ void execute_jit_or_interpret(psprecomp::Runtime &rt, psprecomp::AllegrexContext
         }
 
         JitSlot &slot = g_slots[(pc >> 2u) & (kJitCacheSize - 1u)];
-        const std::uint64_t ov_tag = (pc >= kOverlayMinPc) ? compute_overlay_tag(ram) : 0u;
         const std::uint32_t w0 = fast_read32(ram, mem, pc);
 
         const bool matches = (slot.start_pc == pc && slot.first_word == w0 &&
-                              (pc < kOverlayMinPc || slot.overlay_tag == ov_tag) &&
-                              (slot.state != SlotState::Compiled ||
-                               (slot.end_pc > pc && fast_read32(ram, mem, slot.end_pc - 4u) == slot.last_word)));
+                              (pc < kOverlayMinPc || slot.overlay_tag == ov_tag));
 
         if (!matches) {
             slot = JitSlot{};
@@ -264,9 +299,27 @@ void execute_jit_or_interpret(psprecomp::Runtime &rt, psprecomp::AllegrexContext
                 continue;
             }
             ctx.pc = next_pc;
-            if (next_pc == slot.branch_target && slot.target_is_registered) return;
-            if (next_pc == slot.fallthrough_pc && slot.fallthrough_is_registered) return;
-            if (slot.has_indirect_branch) check_registered = true;
+            if (next_pc == slot.branch_target) {
+                if (slot.target_is_registered) return;
+                if (next_pc < kOverlayMinPc) {
+                    JitSlot *cand = &g_slots[(next_pc >> 2u) & (kJitCacheSize - 1u)];
+                    if (cand->state == SlotState::Compiled && cand->start_pc == next_pc) {
+                        slot.chain_target = cand;
+                        chained_slot = cand;
+                    }
+                }
+            } else if (next_pc == slot.fallthrough_pc) {
+                if (slot.fallthrough_is_registered) return;
+                if (next_pc < kOverlayMinPc) {
+                    JitSlot *cand = &g_slots[(next_pc >> 2u) & (kJitCacheSize - 1u)];
+                    if (cand->state == SlotState::Compiled && cand->start_pc == next_pc) {
+                        slot.chain_fallthrough = cand;
+                        chained_slot = cand;
+                    }
+                }
+            } else if (slot.has_indirect_branch) {
+                check_registered = true;
+            }
             continue;
         }
 

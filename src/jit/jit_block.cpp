@@ -128,6 +128,20 @@ bool analyze_jit_block(psprecomp::Runtime &rt, const psprecomp::GuestMemory &mem
             // Avoid slow-memory bailout inside link-branch/jalr delay slots (where link_reg may alias rs).
             if (is_mem_op(slot.kind) && (d.kind == K::Jalr || is_link_branch(d.kind))) break;
 
+            // Superblock inlining: follow direct unconditional `J` jumps into the same JIT block
+            // (avoiding tiny 2-4 op blocks and cutting C++ dispatch round-trips dramatically).
+            if (d.kind == K::J && !is_mem_op(slot.kind) && out.body.size() + 4u < kMaxJitBlockOps) {
+                const std::uint32_t j_target = ((pc + 4u) & 0xF0000000u) | (d.target << 2u);
+                if (j_target != start_pc && j_target != pc && !rt.has_function(j_target) && mem.contains(j_target, 8u)) {
+                    if (slot.kind != K::Nop) {
+                        out.body.push_back(make_op(pc + 4u, slot));
+                    }
+                    out.last_word = sw;
+                    pc = j_target;
+                    continue;
+                }
+            }
+
             out.has_branch = true;
             out.branch = make_op(pc, d);
             out.delay_slot = make_op(pc + 4u, slot);

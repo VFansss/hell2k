@@ -585,7 +585,7 @@ std::vector<std::uint32_t> emit_arm64_block(const JitBlockIR &ir) {
 #if defined(__aarch64__) || defined(_M_ARM64)
 namespace {
 
-constexpr std::size_t kArenaBytes = 4u * 1024u * 1024u; // 4 MiB executable code cache
+constexpr std::size_t kArenaBytes = 16u * 1024u * 1024u; // 16 MiB executable code cache
 
 struct Arm64Arena {
     std::uint8_t *base{nullptr};
