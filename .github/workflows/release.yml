@@ -26,10 +26,15 @@ jobs:
           test ! -d work/generated
           python3 build.py publish-check
       - id: tag-info
-        name: Inspect release tag
+        name: Inspect release tag & verify VERSION match
         run: |
           tag="${GITHUB_REF_NAME}"
+          expected="v$(tr -d ' \r\n' < VERSION)"
           echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF}" == refs/tags/v* && "$tag" != "$expected" ]]; then
+            echo "::error::Tag '$tag' does not match VERSION file ('$expected'). Update VERSION before tagging."
+            exit 1
+          fi
           if [[ "$tag" == *-* ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else

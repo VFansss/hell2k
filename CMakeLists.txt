@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.24)
-project(hell2k LANGUAGES C CXX)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" HELL2K_VERSION_RAW)
+string(STRIP "${HELL2K_VERSION_RAW}" HELL2K_VERSION)
+if(NOT HELL2K_VERSION MATCHES "^([0-9]+\\.[0-9]+\\.[0-9]+)(-.*)?$")
+    message(FATAL_ERROR "Invalid VERSION file contents: '${HELL2K_VERSION}' (expected MAJOR.MINOR.PATCH[-prerelease])")
+endif()
+set(HELL2K_CMAKE_VERSION "${CMAKE_MATCH_1}")
+project(hell2k VERSION ${HELL2K_CMAKE_VERSION} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -110,6 +116,7 @@ target_include_directories(hell2k_host PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/wtf"
 )
 target_link_libraries(hell2k_host PUBLIC psprecomp_core pspjit hell2k_at3)
+target_compile_definitions(hell2k_host PUBLIC HELL2K_VERSION="${HELL2K_VERSION}")
 target_compile_options(hell2k_host PRIVATE -Wall -Wextra -Wno-unused-parameter)
 
 if(EMSCRIPTEN)

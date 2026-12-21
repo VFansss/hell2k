@@ -146,10 +146,15 @@ void save_settings(const std::filesystem::path &path, const hell2k::WtfConfig &c
     }
 }
 
+#ifndef HELL2K_VERSION
+#define HELL2K_VERSION "0.0.0-dev"
+#endif
+
 #ifndef __ANDROID__
 void update_window_title(SDL_Window *window, const hell2k::WtfConfig &cfg, int fps) {
     if (!window) return;
-    std::string title = "hell2k — WTF: Work Time Fun [" + std::to_string(std::clamp(cfg.render_scale, 1, 4)) + "X]";
+    std::string title = std::string("hell2k v") + HELL2K_VERSION + " — WTF: Work Time Fun [" +
+                        std::to_string(std::clamp(cfg.render_scale, 1, 4)) + "X]";
     if (cfg.show_fps && fps > 0) {
         title += " (" + std::to_string(fps) + " FPS)";
     }

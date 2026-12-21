@@ -3,6 +3,12 @@ plugins {
 }
 
 val repoRoot: File = rootDir.parentFile
+val hell2kVersion: String = repoRoot.resolve("VERSION").readText().trim()
+val hell2kVersionCode: Int = run {
+    val m = Regex("""^(\d+)\.(\d+)\.(\d+)(?:-.*)?$""").matchEntire(hell2kVersion)
+        ?: error("Invalid root VERSION file: '$hell2kVersion'")
+    m.groupValues[1].toInt() * 10000 + m.groupValues[2].toInt() * 100 + m.groupValues[3].toInt()
+}
 val hell2kAbis: List<String> =
     (findProperty("hell2k.abis") as String? ?: "arm64-v8a,x86_64")
         .split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -27,8 +33,8 @@ android {
         applicationId = "org.hell2k.app"
         minSdk = 29
         targetSdk = 37
-        versionCode = 100
-        versionName = "0.1.0"
+        versionCode = hell2kVersionCode
+        versionName = hell2kVersion
         buildConfigField("boolean", "HAS_BUNDLED_DISC", hell2kHasBundledDisc.toString())
 
         ndk {

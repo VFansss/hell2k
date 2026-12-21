@@ -143,6 +143,9 @@ bool start_session(const std::string &module_path, const std::string &disc_root,
         std::cerr << "[pspweb] no disc manifest at " << manifest << ", using local files\n";
     s.kernel->add_main_module(*module, image_start, image_end - image_start);
     s.kernel->install(imports);
+#ifdef HELL2K_VERSION
+    std::cerr << "[hell2k] version v" << HELL2K_VERSION << "\n";
+#endif
 #if defined(__EMSCRIPTEN__)
     s.kernel->set_savedata_boot_hold_frames(210);
 #endif

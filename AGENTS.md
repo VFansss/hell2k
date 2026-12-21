@@ -23,3 +23,10 @@
 ## 5. Testing & Incremental Commits
 - Write unit/regression tests alongside every new module (`tests/test_*.py` for Python tools, `tests/test_host.cpp` for C++ host/HLE/interpreter).
 - Make focused, verified commits using Conventional Commits (`feat(...): ...`, `fix(...): ...`, `docs(...): ...`).
+
+## 6. Versioning Policy (`VERSION`)
+- **Single source of truth:** Root [`VERSION`](VERSION) (`MAJOR.MINOR.PATCH`, optional `-prerelease` suffix) drives CMake (`HELL2K_VERSION`), Android (`versionName` / `versionCode`), runtime UI/diagnostics, and release tag validation.
+- **Minor bump (`0.X.0`):** Every feature branch merged into `master`/`main` MUST increment the **minor** version and reset `patch` to `0`.
+- **Patch bump (`0.X.Y`):** Small fixes and bugfixes increment only the **patch** version.
+- **Major bump (`X.0.0`):** Only the repository owner increments the **major** version manually — agents must NEVER bump `MAJOR`.
+- **Release tags:** Any `v*` release tag must match `v$(cat VERSION)` (enforced by `.github/workflows/release.yml`).

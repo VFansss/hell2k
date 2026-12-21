@@ -76,6 +76,14 @@ class BuildCliTests(unittest.TestCase):
             self.assertIn("From:", head, f"{patch.name} missing mbox 'From:' header for git am")
             self.assertIn("Subject:", head, f"{patch.name} missing mbox 'Subject:' header for git am")
 
+    def test_version_file_is_valid_semver(self) -> None:
+        import re
+
+        version_file = ROOT / "VERSION"
+        self.assertTrue(version_file.is_file(), "Root VERSION file must exist")
+        version = version_file.read_text(encoding="utf-8").strip()
+        self.assertRegex(version, r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
+
 
 if __name__ == "__main__":
     unittest.main()

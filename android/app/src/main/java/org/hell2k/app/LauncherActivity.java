@@ -123,7 +123,7 @@ public class LauncherActivity extends Activity {
         cardLp.gravity = Gravity.CENTER_HORIZONTAL;
 
         TextView title = new TextView(this);
-        title.setText("hell2k \u2014 Work Time Fun");
+        title.setText("hell2k v" + BuildConfig.VERSION_NAME + " \u2014 Work Time Fun");
         title.setTextColor(Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         title.setTypeface(Typeface.DEFAULT_BOLD);
