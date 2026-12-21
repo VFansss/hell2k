@@ -46,29 +46,15 @@ jobs:
           - os: windows-latest
             label: win-x64
             archive: hell2k-win-x64.zip
-          - os: ubuntu-latest
-            label: linux-x64
-            archive: hell2k-linux-x64.tar.gz
-          - os: macos-latest
-            label: macos-arm64
-            archive: hell2k-macos-arm64.tar.gz
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Install build dependencies (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libgl1-mesa-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libwayland-dev libxkbcommon-dev libasound2-dev libpulse-dev libdbus-1-dev libudev-dev
-      - name: Install build dependencies (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ninja
       - name: Setup PSPRecomp (clean runtime only, no game codegen)
         run: python build.py setup --no-tools --no-web-deps
-      - name: Build Zero-Game-Code SDL3 executable (JIT enabled on ARM64, 0 bytes game code)
+      - name: Build Zero-Game-Code SDL3 executable (0 bytes game code)
         run: |
           cmake --preset native-sdl3 -DHELL2K_PURE_INTERPRETER=ON -DHELL2K_ENABLE_JIT=ON
           cmake --build build/win-x64 --target hell2k_sdl3 -j4
@@ -76,7 +62,6 @@ jobs:
         run: |
           python -c "import pathlib, sys; sys.exit(1 if pathlib.Path('work/generated').exists() else 0)"
       - name: Stage & package (Windows)
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/hell2k/config | Out-Null
@@ -85,14 +70,6 @@ jobs:
           Copy-Item config/controls.json dist/hell2k/config/
           Copy-Item LICENSE, THIRD_PARTY_LICENSES.md, README.md dist/hell2k/
           Compress-Archive -Path dist/hell2k/* -DestinationPath ${{ matrix.archive }}
-      - name: Stage & package (Linux / macOS)
-        if: runner.os != 'Windows'
-        run: |
-          mkdir -p dist/hell2k/config
-          cp build/win-x64/hell2k dist/hell2k/
-          cp config/controls.json dist/hell2k/config/
-          cp LICENSE THIRD_PARTY_LICENSES.md README.md dist/hell2k/
-          tar -czf ${{ matrix.archive }} -C dist hell2k
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.label }}
@@ -177,12 +154,6 @@ jobs:
             fi
             if [[ -f release-assets/hell2k-win-x64.zip ]]; then
               printf -- '- **Windows (x64):** Download [hell2k-win-x64.zip](%s/hell2k-win-x64.zip). Extract it, place your `.iso` in `game/` or next to `hell2k.exe`, and launch.\n' "$downloads"
-            fi
-            if [[ -f release-assets/hell2k-macos-arm64.tar.gz ]]; then
-              printf -- '- **macOS (Apple Silicon — with Dynamic ARM64 JIT):** Download [hell2k-macos-arm64.tar.gz](%s/hell2k-macos-arm64.tar.gz), extract it, place your `.iso` in `game/`, and run `./hell2k`.\n' "$downloads"
-            fi
-            if [[ -f release-assets/hell2k-linux-x64.tar.gz ]]; then
-              printf -- '- **Linux (x64):** Download [hell2k-linux-x64.tar.gz](%s/hell2k-linux-x64.tar.gz), extract it, place your `.iso` in `game/`, and run `./hell2k`.\n' "$downloads"
             fi
             printf -- '- **Web (Browser — with Dynamic WebAssembly JIT):** Play directly on [GitHub Pages](https://%s.github.io/%s/) — drag & drop your `.iso`.\n\n' "$owner" "$repo"
             printf '**Legal & Copyright Notice:** Every binary in this release is built in **Zero-Game-Code mode** (`HELL2K_PURE_INTERPRETER=ON`, with Dynamic ARM64/WebAssembly JIT) and contains **0 bytes of copyrighted game data, assets, or translated game code**. Supply your own legally obtained *WTF: Work Time Fun* (`ULUS-10172`, USA v1.01) `.iso` file to play.\n\n'
