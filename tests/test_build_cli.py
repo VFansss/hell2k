@@ -35,6 +35,35 @@ class BuildCliTests(unittest.TestCase):
         urls = build.page_urls(5173, lan=False, query="?profile")
         self.assertEqual(urls, ["http://localhost:5173/?profile"])
 
+    def test_release_notes_parser(self) -> None:
+        args = build.build_parser().parse_args(["release-notes", "v0.1.0"])
+        self.assertEqual(args.tag, "v0.1.0")
+        self.assertIs(args.func, build.cmd_release_notes)
+
+    def test_render_direct_commit_notes_groups_and_skips_pr_squashes(self) -> None:
+        commits = [
+            ("aaaa111", "feat(jit): add dynamic WebAssembly backend"),
+            ("bbbb222", "fix(audio): eliminate sceAudio silence gaps"),
+            ("cccc333", "perf: hoist overlay tag check"),
+            ("dddd444", "docs: update compatibility matrix"),
+            ("eeee555", "ci: deploy web-zero on push to master"),
+            ("ffff666", "feat(save): cloud save sync (#42)"),
+            ("9999000", "Misc cleanup without prefix"),
+        ]
+        out = build.render_direct_commit_notes(commits)
+        self.assertIn("### Direct Commits", out)
+        self.assertIn("#### Features\n- **jit:** add dynamic WebAssembly backend (`aaaa111`)", out)
+        self.assertIn("#### Fixes\n- **audio:** eliminate sceAudio silence gaps (`bbbb222`)", out)
+        self.assertIn("#### Performance\n- hoist overlay tag check (`cccc333`)", out)
+        self.assertIn("#### Documentation\n- update compatibility matrix (`dddd444`)", out)
+        self.assertIn("#### Maintenance\n- deploy web-zero on push to master (`eeee555`)", out)
+        self.assertIn("#### Other\n- Misc cleanup without prefix (`9999000`)", out)
+        self.assertNotIn("ffff666", out)
+
+    def test_render_direct_commit_notes_empty(self) -> None:
+        self.assertEqual(build.render_direct_commit_notes([]), "")
+        self.assertEqual(build.render_direct_commit_notes([("1234567", "feat: merged PR (#7)")]), "")
+
 
 if __name__ == "__main__":
     unittest.main()

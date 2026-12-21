@@ -1,4 +1,4 @@
-name: Deploy Web (Zero-Build GitHub Pages)
+name: Deploy Web (Zero-Build WASM + Dynamic JIT to GitHub Pages)
 
 on:
   workflow_dispatch:
@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   build-web-zero:
+    name: Build WebAssembly + Dynamic WASM JIT (0 bytes game data)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,11 +28,11 @@ jobs:
           version: "latest"
       - name: Install Ninja
         run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Setup PSPRecomp
+      - name: Setup PSPRecomp (clean runtime only)
         run: python3 build.py setup --no-tools --no-web-deps
-      - name: Build Zero-Preload WebAssembly bundle (0 bytes game data)
+      - name: Build Zero-Preload WebAssembly + Dynamic WASM JIT bundle
         run: python3 build.py build web-zero -j4
-      - name: Prepare GitHub Pages artifact (legal check enforced)
+      - name: Prepare GitHub Pages artifact (legal check + asset verification)
         run: |
           python3 build.py publish-check
           mkdir -p dist-pages
@@ -42,6 +43,9 @@ jobs:
              build/web-zero/controls.json build/web-zero/favicon.ico \
              build/web-zero/favicon.svg build/web-zero/apple-touch-icon.png \
              build/web-zero/icon-192.png build/web-zero/icon-512.png dist-pages/
+          test -f dist-pages/index.wasm
+          test -f dist-pages/touch_overlay.js
+          test -f dist-pages/controls.json
           test ! -f dist-pages/index.data
       - uses: actions/upload-pages-artifact@v3
         with:

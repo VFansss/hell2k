@@ -25,6 +25,7 @@ import json
 import mimetypes
 import os
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -777,6 +778,103 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---- release notes (direct commits since previous v* tag) ----------------------------------
+
+RELEASE_NOTE_GROUPS: list[tuple[str, tuple[str, ...]]] = [
+    ("Features", ("feat",)),
+    ("Fixes", ("fix",)),
+    ("Performance", ("perf",)),
+    ("Refactoring", ("refactor",)),
+    ("Documentation", ("docs",)),
+    ("Maintenance", ("chore", "ci", "build", "test", "style")),
+]
+
+COMMIT_SUBJECT_RE = re.compile(r"^(?P<type>[a-z]+)(?:\((?P<scope>[^)]+)\))?(?P<breaking>!)?:\s*(?P<desc>.+)$")
+PR_SUFFIX_RE = re.compile(r"\(#\d+\)\s*$")
+
+
+def _git_lines(args: Sequence[str], cwd: Path = ROOT) -> list[str]:
+    proc = subprocess.run(
+        [tool("git"), *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if proc.returncode != 0:
+        return []
+    return [line for line in proc.stdout.splitlines() if line.strip()]
+
+
+def previous_release_tag(tag: str, cwd: Path = ROOT) -> str | None:
+    """Return the most recent v* tag reachable from `tag` before `tag` itself."""
+    is_prerelease = "-" in tag
+    tags = _git_lines(["tag", "--list", "v*", "--merged", tag, "--sort=-v:refname"], cwd=cwd)
+    for candidate in tags:
+        if candidate == tag:
+            continue
+        if not is_prerelease and "-" in candidate:
+            continue
+        return candidate
+    return None
+
+
+def render_direct_commit_notes(commits: Sequence[tuple[str, str]]) -> str:
+    """Group `(short_sha, subject)` pairs by Conventional Commit type into Markdown."""
+    type_to_group: dict[str, str] = {}
+    for group_name, prefixes in RELEASE_NOTE_GROUPS:
+        for prefix in prefixes:
+            type_to_group[prefix] = group_name
+
+    grouped: dict[str, list[str]] = {name: [] for name, _ in RELEASE_NOTE_GROUPS}
+    grouped["Other"] = []
+
+    for sha, subject in commits:
+        text = subject.strip()
+        if not text or PR_SUFFIX_RE.search(text):
+            continue
+        match = COMMIT_SUBJECT_RE.match(text)
+        if match:
+            ctype = match.group("type")
+            scope = match.group("scope")
+            desc = match.group("desc").strip()
+            group_name = type_to_group.get(ctype, "Other")
+            bullet = f"- **{scope}:** {desc} (`{sha}`)" if scope else f"- {desc} (`{sha}`)"
+        else:
+            group_name = "Other"
+            bullet = f"- {text} (`{sha}`)"
+        grouped[group_name].append(bullet)
+
+    sections: list[str] = []
+    for group_name in [name for name, _ in RELEASE_NOTE_GROUPS] + ["Other"]:
+        items = grouped[group_name]
+        if not items:
+            continue
+        sections.append(f"#### {group_name}\n" + "\n".join(items))
+
+    if not sections:
+        return ""
+    return "### Direct Commits\n\n" + "\n\n".join(sections)
+
+
+def cmd_release_notes(args: argparse.Namespace) -> int:
+    tag = args.tag
+    prev = previous_release_tag(tag)
+    rev_range = f"{prev}..{tag}" if prev else tag
+    lines = _git_lines(["log", "--first-parent", "--no-merges", "--format=%h%x09%s", rev_range])
+    commits: list[tuple[str, str]] = []
+    for line in lines:
+        if "\t" in line:
+            sha, subject = line.split("\t", 1)
+            commits.append((sha.strip(), subject.strip()))
+    rendered = render_direct_commit_notes(commits)
+    if rendered:
+        print(rendered)
+    return 0
+
+
 # ---- interactive menu (open-oca style) -----------------------------------------------------
 
 MENU: list[tuple[str, list[str]]] = [
@@ -899,6 +997,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("publish-check", help="Verify zero copyrighted game data or generated C++ in repo").set_defaults(
         func=cmd_publish_check
     )
+    p_rn = sub.add_parser(
+        "release-notes",
+        help="Print Markdown notes for direct commits pushed to master/main since the previous v* tag",
+    )
+    p_rn.add_argument("tag", help="Release tag (e.g. v0.1.0)")
+    p_rn.set_defaults(func=cmd_release_notes)
     sub.add_parser("info", help="Show detected tools, versions, and network addresses").set_defaults(func=cmd_info)
     return p
 

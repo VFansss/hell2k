@@ -51,6 +51,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "HELL2K_PURE_INTERPRETER": "ON",
+        "HELL2K_ENABLE_JIT": "ON",
         "HELL2K_ZERO_PRELOAD": "ON",
         "HELL2K_BUILD_TESTS": "OFF"
       }
