@@ -37,7 +37,11 @@ struct JitSlot {
 };
 
 std::atomic<bool> g_jit_enabled{true};
+#if defined(__aarch64__) || defined(_M_ARM64)
+std::atomic<std::uint32_t> g_hot_threshold{32u};
+#else
 std::atomic<std::uint32_t> g_hot_threshold{64u};
+#endif
 std::atomic<std::uint32_t> g_max_blocks{4096u};
 
 thread_local std::array<JitSlot, kJitCacheSize> g_slots{};
@@ -255,8 +259,9 @@ void execute_jit_or_interpret(psprecomp::Runtime &rt, psprecomp::AllegrexContext
             if (next_pc == 0u) {
                 // Slow-memory bailout (VRAM / scratchpad / unaligned): ctx.pc points at the exact op.
                 ++g_stats.jit_bailouts;
-                psprecomp::interpret(rt, ctx);
-                return;
+                if (!psprecomp::interpret_one_block(rt, ctx)) return;
+                ++dispatches;
+                continue;
             }
             ctx.pc = next_pc;
             if (next_pc == slot.branch_target && slot.target_is_registered) return;
@@ -265,10 +270,11 @@ void execute_jit_or_interpret(psprecomp::Runtime &rt, psprecomp::AllegrexContext
             continue;
         }
 
-        // Cold or rejected block: run one step in the fast basic-block interpreter and return control.
+        // Cold or rejected block: execute ONE basic block in the fast interpreter and stay in
+        // the JIT dispatch loop so inner loops & called functions are counted and compiled!
         ++g_stats.interp_fallbacks;
-        psprecomp::interpret(rt, ctx);
-        return;
+        if (!psprecomp::interpret_one_block(rt, ctx)) return;
+        ++dispatches;
     }
 }
 

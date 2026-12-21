@@ -62,6 +62,7 @@ public final class TouchOverlayView extends View {
     private boolean gamepadConnected = false;
     private boolean showFps = false;
     private int currentFps = 0;
+    private int currentJitBlocks = -1;
     private int currentButtons = 0;
     private int currentLx = 128;
     private int currentLy = 128;
@@ -148,9 +149,10 @@ public final class TouchOverlayView extends View {
     private boolean isTriangleEnabled() { return isFull() || activeProfile.triangle; }
     private boolean isStartSelectEnabled() { return isFull() || activeProfile.startSelect; }
 
-    public void setFps(int fps) {
-        if (this.currentFps != fps) {
+    public void setFps(int fps, int jitBlocks) {
+        if (this.currentFps != fps || this.currentJitBlocks != jitBlocks) {
             this.currentFps = fps;
+            this.currentJitBlocks = jitBlocks;
             if (showFps) invalidate();
         }
     }
@@ -164,7 +166,7 @@ public final class TouchOverlayView extends View {
         float pillH = 34f * dp;
         float menuW = 94f * dp;
         float toggleW = 64f * dp;
-        float fpsW = 72f * dp;
+        float fpsW = 132f * dp;
 
         padToggleRect.set(margin, topY, margin + toggleW, topY + pillH);
         fpsRect.set((w - fpsW) * 0.5f, topY, (w + fpsW) * 0.5f, topY + pillH);
@@ -256,7 +258,9 @@ public final class TouchOverlayView extends View {
             drawPill(c, padToggleRect, corner, padLabel, false, fillPaint, 11f * dp);
         }
         if (showFps) {
-            drawPill(c, fpsRect, corner, currentFps > 0 ? (currentFps + " FPS") : "-- FPS", false, fillPaint, 11f * dp);
+            String fpsTxt = currentFps > 0 ? (currentFps + " FPS") : "-- FPS";
+            String jitTxt = currentJitBlocks >= 0 ? (" \u2022 JIT " + currentJitBlocks + "b") : " \u2022 INT";
+            drawPill(c, fpsRect, corner, fpsTxt + jitTxt, false, fillPaint, 10f * dp);
         }
 
         // Neutral hold-to-exit MENU pill (modeled after smashset-forever: no distracting red,

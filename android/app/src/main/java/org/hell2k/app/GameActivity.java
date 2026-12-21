@@ -36,6 +36,7 @@ public class GameActivity extends SDLActivity {
     private static native void nativeSetTouchInput(int buttons, int lx, int ly);
     private static native void nativeRequestExit();
     private static native int nativeGetFps();
+    private static native int nativeGetJitBlocks();
     private static native String nativeGetActiveOverlay();
     private static native boolean nativeHasGamepad();
     private static native boolean nativeConsumeSaveSyncRequested();
@@ -49,7 +50,7 @@ public class GameActivity extends SDLActivity {
             if (overlayView != null) {
                 try {
                     if (showFps) {
-                        overlayView.setFps(nativeGetFps());
+                        overlayView.setFps(nativeGetFps(), nativeGetJitBlocks());
                     }
                     overlayView.setGamepadConnected(nativeHasGamepad());
                     if (nativeConsumeSaveSyncRequested()) {

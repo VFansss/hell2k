@@ -57,6 +57,7 @@ std::atomic<bool> g_android_paused{false};
 std::atomic<bool> g_request_reload{false};
 std::atomic<bool> g_mute_audio{false};
 std::atomic<int> g_last_fps{0};
+std::atomic<int> g_jit_blocks{-1}; // -1 = OFF/unavailable, >=0 = compiled blocks
 std::atomic<bool> g_gamepad_connected{false};
 std::mutex g_overlay_mutex;
 std::string g_active_overlay_id;
@@ -301,6 +302,10 @@ JNIEXPORT void JNICALL Java_org_hell2k_app_GameActivity_nativeRequestExit(JNIEnv
 
 JNIEXPORT jint JNICALL Java_org_hell2k_app_GameActivity_nativeGetFps(JNIEnv *, jclass) {
     return static_cast<jint>(g_last_fps.load(std::memory_order_relaxed));
+}
+
+JNIEXPORT jint JNICALL Java_org_hell2k_app_GameActivity_nativeGetJitBlocks(JNIEnv *, jclass) {
+    return static_cast<jint>(g_jit_blocks.load(std::memory_order_relaxed));
 }
 
 JNIEXPORT jstring JNICALL Java_org_hell2k_app_GameActivity_nativeGetActiveOverlay(JNIEnv *env, jclass) {
@@ -853,6 +858,11 @@ int main(int argc, char **argv) {
                 if (fps_ms >= 500) {
                     const int fps = static_cast<int>((fps_frames * 1000) / std::max<long long>(fps_ms, 1));
                     g_last_fps.store(fps, std::memory_order_relaxed);
+                    if (pspjit::jit_enabled()) {
+                        g_jit_blocks.store(static_cast<int>(pspjit::jit_stats().compiled_blocks), std::memory_order_relaxed);
+                    } else {
+                        g_jit_blocks.store(-1, std::memory_order_relaxed);
+                    }
 #ifndef __ANDROID__
                     update_window_title(window, wtf_cfg, fps);
 #endif
