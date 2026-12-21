@@ -225,5 +225,34 @@ Because public GitHub Releases and GitHub Pages builds must stay `HELL2K_PURE_IN
   - **In-game synced save reload (avoiding stale RAM & autosave clobber):** *Work Time Fun* loads `BH2000.BIN` once at boot into live guest RAM TBB tables and may auto-save that RAM copy back over `BH2000.BIN`. Receiving a save or restoring a backup while in-game now automatically triggers an instant soft-reboot of `Runtime`+`Kernel` on Close (preserving SDL window/GL context on Windows & Android via `nativeRequestReload()`, or `window.location.reload()` on Web), and `savedata.cpp` supplies fallback `PARAM.SFO` metadata so standalone synced `BH2000.BIN` files load cleanly on fresh devices.
   - **`hazure_db` trinket ownership uses `getyear0/1/2`, not `number`:** Confirmed in `BOOT.BIN` (`m09_hazurelist` references `getyear%d`, `f_ow_lock%d`, `readflag0`, never `"number"`): each trinket has up to 3 owned slots (`getyear0`, `getyear1`, `getyear2` != 0) while `number` stays `0`. Updated all four parsers (`memory_card_sync.cpp`, `savedata_parser.js`, `SaveSummary.java`, `savedata_inspect.py`) and `SAVEDATA.md`.
 
+---
+
+## 12. Decoupled Dynamic MIPS JIT Engine (`src/jit/`, `feature/jit-engine`, 2026-12-21)
+
+- **Architecture & Reuse Boundary:**
+  - Built as a completely standalone, clean-room MIT static library (`pspjit` in `src/jit/`) linking **only** `psprecomp_core` (zero `hell2k` / WTF dependencies), so it can be reused directly in any `PSPRecomp` title (e.g., *Smart Bomb*, *Coded Arms*, *MHFU*).
+  - **Shared IR & Dispatcher (`jit_block.{hpp,cpp}`, `jit_engine.{hpp,cpp}`):**
+    - 16K direct-mapped hot-block cache (`hot_threshold = 64`), O(1) overlay-tag validation (`0x09F19200` fingerprint), 36+ hot MIPS Allegrex ALU/bit/mul/load/store/scalar-FPU ops, conditional/unconditional/indirect branches, bounded 256-trip self-loop chaining, and clean truncation before unsupported VFPU/syscall ops.
+    - Compile-time flag `-DHELL2K_ENABLE_JIT=ON/OFF` + runtime A/B toggles: `?jit=0` / `?jit=1` (Web), `--no-jit` / `--jit` (Desktop/Headless), and Launcher checkbox `"Dynamic ARM64 JIT (faster non-AOT)"` (Android).
+- **WebAssembly Dynamic JIT Backend (`src/jit/jit_wasm.{hpp,cpp}`):**
+  - Emits valid MVP WebAssembly modules (`run(ctx: i32, ram: i32) -> i32`) importing Emscripten's linear `WebAssembly.Memory` (automatically matching `shared` `SharedArrayBuffer` flags when built with `-pthread`).
+  - Inserts compiled `instance.exports.run` directly into Emscripten's `wasmTable` (`-sALLOW_TABLE_GROWTH=1`, `-sEXPORTED_RUNTIME_METHODS=wasmMemory,wasmTable`) so C++ dispatches hot blocks via a single `call_indirect` (`JitBlockFn`) with zero JS crossing.
+  - Main-RAM fast-path (`(addr - 0x08000000) < 0x02000000`) with exact slow-memory bailout (`ctx->pc = op.pc; return 0;`) for VRAM/Scratchpad accesses.
+  - Verified bit-exact in `tests/test_jit_wasm.py` via `WebAssembly.validate()` + real V8 execution (`loop_sum`, RAM `sw`/`lw`, FPU `mul.s`/`add.s`/`c.lt.s` + `FCR31`, `jr $ra`, and VRAM bailout).
+- **ARM64 (AArch64) Dynamic JIT Backend (`src/jit/jit_arm64.{hpp,cpp}`):**
+  - Emits AArch64 leaf functions (`X0 = ctx`, `X1 = ram`, `W2..W6` scratch, `S0..S1` FPU, zero stack frame) into a 16 MiB `Arm64Arena` (`mmap` RWX with `W^X` `mprotect` fallback on SELinux/Android and `MAP_JIT` + `pthread_jit_write_protect_np` on Apple Silicon, always flushing I-cache via `__builtin___clear_cache`).
+  - Explicitly targets ARM64 + WebAssembly (skipping x86_64).
+- **Audio HLE Root-Cause Fix — 224-Sample/Frame Silence Holes (`src/host/devices.cpp`, 2026-12-21):**
+  - **Symptom:** Pendemonium title music (`b04_ms000_title`), Restaurant Bill Splitter menu, Job List selector, and other SGX 256-sample (`5.80 ms`) audio tracks played at ~69.5% speed with a 60 Hz buzz/crackle across Desktop, Android, and Web — even when video was locked at 60 FPS!
+  - **Root cause (confirmed via waveform analysis of `b04_check.wav` + microsecond `audio_output` trace):** `Kernel::audio_output()` computed `start = std::max(now_sample, channel.next_sample)`. Whenever main-thread / GE work exceeded `5.8 ms` of real host wall time inside a frame, `Kernel::now_us()` advanced to `frame_start + 16,682 us` (`+735` samples) *before* `drain_audio()` had even drained the frame (`mix_read_` was still at `frame_start`). When `sgx-psp-pcm-th` then woke up with `channel.next_sample = frame_start + 512`, `std::max(now_sample, channel.next_sample)` jumped from `512` to `735`, abandoning **224 samples (`5.08 ms`) of exact `0x0000` silence** every single frame (`512 / 736 = 69.5%` speed)!
+  - **Fix:** For active streams (`channel.next_sample + 4096 >= floor_sample`, where `floor_sample = mix_read_`), anchor `start = std::max(floor_sample, channel.next_sample)` instead of `now_sample`. Verified on `b04_check.wav`: 92 silence gaps dropped to **0** (1041/1041 continuous audio chunks, 100% exact speed). Also implemented `sceAudioChangeChannelConfig` (was a `return_zero` stub) and added an audio-thread grace slice in `Kernel::frame()`.
+- **Confirmed Real-Hardware Verification (2026-12-21):**
+  - **Android `arm64-v8a` Public APK (10.7 MB, 0 bytes of game code, Dynamic ARM64 JIT):** verified on OnePlus Nord 2 at **60 FPS** (`60 FPS • JIT 13499b` in Pendemonium) with crystal-clear, zero-crackle full-speed audio!
+  - **Chrome Mobile (Android, WebAssembly JIT):** verified smooth playability and clean audio across menus, emails, and Pendemonium.
+  - **Firefox Mobile (Android, WebAssembly JIT):** clean full-speed audio (frame rate still constrained by Firefox's single-thread WebGL/OffscreenCanvas limitations).
+
+
+
+
 
 

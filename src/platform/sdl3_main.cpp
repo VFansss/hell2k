@@ -3,6 +3,7 @@
 
 #include "ge_gl.hpp"
 #include "iso_extract.hpp"
+#include "jit_engine.hpp"
 #include "kernel.hpp"
 #include "overlay_dispatch.hpp"
 #include "wtf_hooks.hpp"
@@ -56,6 +57,7 @@ std::atomic<bool> g_android_paused{false};
 std::atomic<bool> g_request_reload{false};
 std::atomic<bool> g_mute_audio{false};
 std::atomic<int> g_last_fps{0};
+std::atomic<int> g_jit_blocks{-1}; // -1 = OFF/unavailable, >=0 = compiled blocks
 std::atomic<bool> g_gamepad_connected{false};
 std::mutex g_overlay_mutex;
 std::string g_active_overlay_id;
@@ -302,6 +304,10 @@ JNIEXPORT jint JNICALL Java_org_hell2k_app_GameActivity_nativeGetFps(JNIEnv *, j
     return static_cast<jint>(g_last_fps.load(std::memory_order_relaxed));
 }
 
+JNIEXPORT jint JNICALL Java_org_hell2k_app_GameActivity_nativeGetJitBlocks(JNIEnv *, jclass) {
+    return static_cast<jint>(g_jit_blocks.load(std::memory_order_relaxed));
+}
+
 JNIEXPORT jstring JNICALL Java_org_hell2k_app_GameActivity_nativeGetActiveOverlay(JNIEnv *env, jclass) {
     std::lock_guard<std::mutex> lock(g_overlay_mutex);
     return env->NewStringUTF(g_active_overlay_id.c_str());
@@ -370,6 +376,8 @@ int main(int argc, char **argv) {
         else if (arg == "--debug") wtf_cfg.debug_mode = true;
         else if (arg == "--show-fps") wtf_cfg.show_fps = true;
         else if (arg == "--no-fps") wtf_cfg.show_fps = false;
+        else if (arg == "--jit") pspjit::set_jit_enabled(true);
+        else if (arg == "--no-jit") pspjit::set_jit_enabled(false);
         else if (arg == "--scale" && i + 1 < argc) { wtf_cfg.render_scale = std::clamp(std::stoi(argv[++i]), 1, 4); scale_explicit = true; }
         else if (arg[0] != '-') module_path = arg;
     }
@@ -408,6 +416,8 @@ int main(int argc, char **argv) {
         std::cerr << "[hell2k-sdl3] SDL_Init failed: " << SDL_GetError() << "\n";
         return 1;
     }
+    std::cerr << "[hell2k-sdl3] JIT backend=" << pspjit::jit_stats().backend_name
+              << " enabled=" << (pspjit::jit_enabled() ? "on" : "off") << "\n";
 
 #ifndef __ANDROID__
     if (module_path.empty()) {
@@ -848,6 +858,11 @@ int main(int argc, char **argv) {
                 if (fps_ms >= 500) {
                     const int fps = static_cast<int>((fps_frames * 1000) / std::max<long long>(fps_ms, 1));
                     g_last_fps.store(fps, std::memory_order_relaxed);
+                    if (pspjit::jit_enabled()) {
+                        g_jit_blocks.store(static_cast<int>(pspjit::jit_stats().compiled_blocks), std::memory_order_relaxed);
+                    } else {
+                        g_jit_blocks.store(-1, std::memory_order_relaxed);
+                    }
 #ifndef __ANDROID__
                     update_window_title(window, wtf_cfg, fps);
 #endif

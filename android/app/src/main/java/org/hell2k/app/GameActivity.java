@@ -36,6 +36,7 @@ public class GameActivity extends SDLActivity {
     private static native void nativeSetTouchInput(int buttons, int lx, int ly);
     private static native void nativeRequestExit();
     private static native int nativeGetFps();
+    private static native int nativeGetJitBlocks();
     private static native String nativeGetActiveOverlay();
     private static native boolean nativeHasGamepad();
     private static native boolean nativeConsumeSaveSyncRequested();
@@ -49,7 +50,7 @@ public class GameActivity extends SDLActivity {
             if (overlayView != null) {
                 try {
                     if (showFps) {
-                        overlayView.setFps(nativeGetFps());
+                        overlayView.setFps(nativeGetFps(), nativeGetJitBlocks());
                     }
                     overlayView.setGamepadConnected(nativeHasGamepad());
                     if (nativeConsumeSaveSyncRequested()) {
@@ -268,6 +269,7 @@ public class GameActivity extends SDLActivity {
         boolean debugMode = prefs.getBoolean(LauncherActivity.PREF_DEBUG_MODE, false);
         boolean hdScale = prefs.getBoolean(LauncherActivity.PREF_HD_SCALE, false);
         boolean fpsOn = prefs.getBoolean(LauncherActivity.PREF_SHOW_FPS, false);
+        boolean jitOn = prefs.getBoolean(LauncherActivity.PREF_ENABLE_JIT, true);
 
         List<String> args = new ArrayList<>();
         args.add("--disc");
@@ -276,6 +278,7 @@ public class GameActivity extends SDLActivity {
         args.add(GameFiles.ms0Dir(this, debugMode).getAbsolutePath());
         args.add(skipIntro ? "--skip-intro" : "--no-skip-intro");
         args.add(fpsOn ? "--show-fps" : "--no-fps");
+        args.add(jitOn ? "--jit" : "--no-jit");
         args.add("--scale");
         args.add(hdScale ? "2" : "1");
         if (debugMode) {

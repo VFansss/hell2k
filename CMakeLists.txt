@@ -17,6 +17,7 @@ set(HELL2K_LINK_OPT "1" CACHE STRING "Emscripten link optimization level")
 option(HELL2K_PURE_INTERPRETER "Build Zero-Build Pure Interpreter mode (zero game code linked)" ON)
 option(HELL2K_ZERO_PRELOAD "Emscripten only: omit --preload-file for 0-byte game-data GitHub Pages bundle" OFF)
 option(HELL2K_ENABLE_SDL3 "Build native SDL3 desktop/Android GUI frontend (fetches SDL3 if missing)" OFF)
+option(HELL2K_ENABLE_JIT "Enable dynamic MIPS JIT engine (WebAssembly on Web, ARM64 on Android/Apple Silicon)" ON)
 option(HELL2K_BUILD_TESTS "Build native C++ regression test suite" ON)
 
 if(NOT EXISTS "${HELL2K_FRAMEWORK_DIR}/CMakeLists.txt")
@@ -53,6 +54,26 @@ target_include_directories(hell2k_at3 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/t
 target_include_directories(hell2k_at3 PUBLIC "${HELL2K_AT3_DIR}")
 target_compile_options(hell2k_at3 PRIVATE -O2 -w)
 
+# Standalone, zero-game-dependency dynamic MIPS Allegrex JIT engine (clean-room MIT).
+# Reusable across any PSPRecomp project: WebAssembly backend (Browser) + ARM64 backend (Android/Apple Silicon).
+add_library(pspjit STATIC
+    src/jit/jit_block.cpp
+    src/jit/jit_engine.cpp
+    src/jit/jit_wasm.cpp
+    src/jit/jit_arm64.cpp
+)
+target_include_directories(pspjit PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/jit")
+target_link_libraries(pspjit PUBLIC psprecomp_core)
+target_compile_options(pspjit PRIVATE -Wall -Wextra -Wno-unused-parameter)
+if(HELL2K_ENABLE_JIT)
+    target_compile_definitions(pspjit PUBLIC HELL2K_ENABLE_JIT=1)
+else()
+    target_compile_definitions(pspjit PUBLIC HELL2K_ENABLE_JIT=0)
+endif()
+if(EMSCRIPTEN)
+    target_compile_options(pspjit PRIVATE -O3 -msimd128)
+endif()
+
 # Shared PSP HLE host library (cross-platform: Windows / macOS / Linux / Emscripten).
 set(HELL2K_HOST_SOURCES
     src/host/kernel.cpp
@@ -88,7 +109,7 @@ target_include_directories(hell2k_host PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src/host"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/wtf"
 )
-target_link_libraries(hell2k_host PUBLIC psprecomp_core hell2k_at3)
+target_link_libraries(hell2k_host PUBLIC psprecomp_core pspjit hell2k_at3)
 target_compile_options(hell2k_host PRIVATE -Wall -Wextra -Wno-unused-parameter)
 
 if(EMSCRIPTEN)
@@ -152,6 +173,8 @@ function(hell2k_add_runner target_name is_interp)
             -sOFFSCREENCANVAS_SUPPORT=1
             -lidbfs.js
             "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_hell2k_start_web"
+            "-sEXPORTED_RUNTIME_METHODS=wasmMemory,wasmTable"
+            -sALLOW_TABLE_GROWTH=1
             -sMIN_WEBGL_VERSION=2
             -sMAX_WEBGL_VERSION=2
             "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html"
