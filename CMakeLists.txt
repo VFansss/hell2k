@@ -190,6 +190,8 @@ function(hell2k_add_runner target_name is_interp)
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/webcodecs_video.js"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/savedata_parser.js"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/memory_card.js"
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/touch_overlay.js"
+                "${CMAKE_CURRENT_SOURCE_DIR}/config/controls.json"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/favicon.ico"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/favicon.svg"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/apple-touch-icon.png"

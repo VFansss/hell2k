@@ -16,6 +16,7 @@
 <script src="./webcodecs_video.js"></script>
 <script src="./savedata_parser.js"></script>
 <script src="./memory_card.js"></script>
+<script src="./touch_overlay.js"></script>
 <style>
   :root {
     --bg: #f4f4f2; --panel: #ffffff; --text: #1b1b1f; --muted: #66666f;
@@ -58,56 +59,61 @@
     font: 12px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap;
   }
 
-  /* On-screen controls, shown on touch devices only. */
-  .controls { display: none; }
-  body.touch { overscroll-behavior: none; }
-  body.touch main { padding: 12px 12px 24px; }
-  body.touch .keys { display: none; }
-  body.touch pre { height: 140px; }
-  body.touch .controls {
-    display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: "mid mid" "left right";
-    gap: 12px 8px; align-items: end;
-    margin: 4px 0 16px; touch-action: none; user-select: none; -webkit-user-select: none;
+  /* Unified Android-parity Canvas Touch Overlay (shown on touch devices only). */
+  #touch-overlay {
+    display: none; position: fixed; inset: 0; z-index: 4;
+    touch-action: none; user-select: none; -webkit-user-select: none;
     -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
   }
-  .cluster { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-  .cluster.left { grid-area: left; } .cluster.right { grid-area: right; }
-  .cluster.mid { grid-area: mid; flex-direction: row; gap: 10px; justify-self: center; }
-  .ctl {
-    display: flex; align-items: center; justify-content: center; color: var(--ctl-text);
-    background: var(--ctl); border: 1px solid var(--ctl-line); font-weight: 600;
+  body.touch.touch-running { overscroll-behavior: none; background: #000; color: #fff; overflow: hidden; }
+  body.touch.touch-running main {
+    max-width: none; padding: 0; width: 100vw; height: 100vh; height: 100dvh;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
   }
-  .ctl.on, .dpad span.on { background: var(--ctl-on); }
-  .shoulder { width: 100%; max-width: 150px; height: 40px; border-radius: 12px 12px 6px 6px; }
-  .small { padding: 0 12px; height: 30px; border-radius: 15px; font-size: 12px; font-weight: 500; }
-  .face { display: grid; grid-template-columns: repeat(3, 50px); grid-template-rows: repeat(3, 50px); }
-  .face .ctl { border-radius: 50%; font-size: 20px; }
-  .face .tri { grid-area: 1 / 2; } .face .sq { grid-area: 2 / 1; }
-  .face .ci { grid-area: 2 / 3; } .face .cr { grid-area: 3 / 2; }
-  .dpad {
-    position: relative; width: 120px; height: 120px; display: grid;
-    grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(3, 40px);
+  body.touch.touch-running h1,
+  body.touch.touch-running .sub,
+  body.touch.touch-running .bar,
+  body.touch.touch-running .keys,
+  body.touch.touch-running pre { display: none; }
+  body.touch.touch-running .screen {
+    border: 0; border-radius: 0; margin: 0 auto;
+    width: min(100vw, calc(100vh * 480 / 272));
+    width: min(100vw, calc(100dvh * 480 / 272));
   }
-  .dpad span {
-    display: flex; align-items: center; justify-content: center; font-size: 14px;
-    color: var(--ctl-text); background: var(--ctl); border: 1px solid var(--ctl-line);
+  body.touch.touch-running #touch-overlay { display: block; }
+  body.touch.touch-running.no-controls #touch-overlay { display: none; }
+  body.touch.touch-running #profile:not([hidden]) {
+    display: block; position: fixed; left: 8px; right: 8px; bottom: 4px; z-index: 5;
+    pointer-events: none; text-align: center; font-size: 10px; color: rgba(230,235,245,0.8);
+    text-shadow: 0 1px 2px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .dpad .up { grid-area: 1 / 2; border-radius: 8px 8px 0 0; } .dpad .down { grid-area: 3 / 2; border-radius: 0 0 8px 8px; }
-  .dpad .left { grid-area: 2 / 1; border-radius: 8px 0 0 8px; } .dpad .right { grid-area: 2 / 3; border-radius: 0 8px 8px 0; }
-  .dpad .hub { grid-area: 2 / 2; border-radius: 0; }
-  .stick {
-    position: relative; width: 130px; height: 130px; border-radius: 50%;
-    background: var(--ctl); border: 1px solid var(--ctl-line);
-  }
-  .knob {
-    position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px;
-    border-radius: 50%; background: var(--ctl-on); border: 1px solid var(--ctl-line);
-  }
+  body.touch .keys { display: none; }
+  body.touch pre { height: 140px; }
 
-  body.touch.no-controls .controls { display: none; }
+  /* Mobile Menu sheet opened by holding HOLD MENU (650 ms) */
+  .touch-menu {
+    position: fixed; inset: 0; z-index: 15; display: flex; align-items: center; justify-content: center;
+    background: rgba(8, 10, 16, 0.78); padding: 16px; backdrop-filter: blur(4px);
+  }
+  .touch-menu[hidden] { display: none; }
+  .touch-menu-card {
+    background: #181c28; color: #eef2ff; border: 1px solid #343c54; border-radius: 16px;
+    width: min(360px, 100%); max-height: 90dvh; overflow-y: auto; padding: 18px;
+    display: flex; flex-direction: column; gap: 10px; box-shadow: 0 16px 48px rgba(0,0,0,0.6);
+  }
+  .touch-menu-card h2 { margin: 0 0 2px; font-size: 17px; color: #fff; }
+  .touch-menu-sub { font-size: 12px; color: #a5b0cc; margin: 0 0 6px; }
+  .touch-menu-card button, .touch-menu-card select {
+    font: inherit; color: #fff; background: #23293a; border: 1px solid #3c4664;
+    border-radius: 10px; padding: 10px 14px; font-weight: 600; width: 100%; text-align: center;
+  }
+  .touch-menu-card button.primary { background: #2ea05a; border-color: #2ea05a; }
+  .touch-menu-card button.accent { background: #097d8a; border-color: #097d8a; }
+  .touch-menu-row { display: flex; gap: 8px; }
+  .touch-menu-row > * { flex: 1; }
+  .touch-menu-label { font-size: 12px; color: #9eb0d8; font-weight: 600; margin-top: 4px; }
 
-  /* Immersive mode (fullscreen, or a phone held sideways): the picture fills
-     the viewport and the page around it goes away. */
+  /* Immersive mode (desktop fullscreen). */
   body.immersive { background: #000; color: #fff; }
   body.immersive main {
     max-width: none; padding: 0; min-height: 100vh; min-height: 100dvh;
@@ -129,25 +135,6 @@
     color: #fff; background: rgba(255, 255, 255, 0.15); border-color: rgba(255, 255, 255, 0.25);
   }
   body.immersive .bar select option { color: #000; }
-  body.immersive .ctl, body.immersive .dpad span, body.immersive .stick {
-    --ctl: rgba(255, 255, 255, 0.14); --ctl-on: rgba(255, 255, 255, 0.45); --ctl-line: rgba(255, 255, 255, 0.3); --ctl-text: #fff;
-  }
-  @media (orientation: portrait) {
-    body.immersive main { justify-content: flex-start; padding-top: 44px; }
-    body.immersive.touch .controls { margin: 20px 12px; }
-  }
-  /* Sideways, the controls float over the edges of the picture. */
-  @media (orientation: landscape) {
-    body.immersive.touch .controls { position: fixed; inset: 0; margin: 0; display: block; pointer-events: none; z-index: 1; }
-    body.immersive.touch.no-controls .controls { display: none; }
-    body.immersive .cluster { position: absolute; top: 8px; bottom: 8px; justify-content: space-between; pointer-events: auto; opacity: 0.6; }
-    body.immersive .cluster.left { left: calc(8px + env(safe-area-inset-left)); }
-    body.immersive .cluster.right { right: calc(8px + env(safe-area-inset-right)); }
-    body.immersive .cluster.mid { top: auto; bottom: 8px; left: 50%; transform: translateX(-50%); }
-    body.immersive .shoulder { width: 120px; }
-    body.immersive .dpad { width: 105px; height: 105px; grid-template-columns: repeat(3, 35px); grid-template-rows: repeat(3, 35px); }
-    body.immersive .stick { width: 115px; height: 115px; }
-  }
   .saves { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.55); padding: 12px; }
   .saves[hidden] { display: none; }
   .saves-panel {
@@ -331,26 +318,31 @@
       <div id="mc-backup-bar" class="mc-backup-bar" hidden></div>
     </div>
   </div>
-  <div id="touch" class="controls" aria-hidden="true">
-    <div class="cluster left">
-      <div class="ctl shoulder" data-btn="256">L</div>
-      <div class="dpad" data-dpad>
-        <span class="up" data-dir="16">▲</span><span class="left" data-dir="128">◀</span><span class="hub"></span>
-        <span class="right" data-dir="32">▶</span><span class="down" data-dir="64">▼</span>
+  <canvas id="touch-overlay" aria-hidden="true"></canvas>
+  <div id="touch-menu" class="touch-menu" hidden role="dialog" aria-modal="true" aria-label="Game Menu">
+    <div class="touch-menu-card">
+      <h2>hell2k — Menu</h2>
+      <p class="touch-menu-sub">Tap LITE / FULL (top-left) anytime to toggle per-game controls.</p>
+      <button id="tm-resume" type="button" class="primary">Resume Game</button>
+      <span class="touch-menu-label">Resolution</span>
+      <select id="tm-scale" aria-label="Resolution">
+        <option value="1">1× Native (480×272)</option>
+        <option value="2">2× HD (960×544)</option>
+        <option value="3">3× (1440×816)</option>
+        <option value="4">4× (1920×1088)</option>
+      </select>
+      <button id="tm-mc" type="button" class="accent">Memory Card Sync (E2EE)</button>
+      <div class="touch-menu-row">
+        <button id="tm-fps" type="button">Show FPS</button>
+        <button id="tm-mute" type="button">Mute</button>
       </div>
-      <div class="stick" data-stick><div class="knob" id="knob"></div></div>
-    </div>
-    <div class="cluster mid">
-      <div class="ctl small" data-btn="1">Select</div>
-      <div class="ctl small" data-btn="8">Start</div>
-    </div>
-    <div class="cluster right">
-      <div class="ctl shoulder" data-btn="512">R</div>
-      <div class="face">
-        <div class="ctl tri" data-btn="4096">△</div>
-        <div class="ctl sq" data-btn="32768">□</div>
-        <div class="ctl ci" data-btn="8192">○</div>
-        <div class="ctl cr" data-btn="16384">✕</div>
+      <div class="touch-menu-row">
+        <button id="tm-fullscreen" type="button">Fullscreen</button>
+        <button id="tm-diag" type="button">Copy Diag</button>
+      </div>
+      <div class="touch-menu-row">
+        <button id="tm-export" type="button">Export ZIP</button>
+        <button id="tm-import" type="button">Import ZIP</button>
       </div>
     </div>
   </div>
@@ -408,6 +400,13 @@
       var running = text === 'running';
       statusEl.textContent = running ? 'Running' : 'Stopped: ' + text;
       statusEl.className = 'status ' + (running || text === 'exit' ? 'ok' : 'err');
+      if (document.body.classList.contains('touch')) {
+        document.body.classList.toggle('touch-running', running);
+        if (running && touchOverlay) touchOverlay.resize();
+      }
+    },
+    pspOverlayChanged: function (ov) {
+      if (touchOverlay) touchOverlay.setOverlayId(ov);
     },
     pspPresent: function (pixels, width, height) {
       var ctx = Module.canvas.getContext('2d');
@@ -432,8 +431,10 @@
       var now = performance.now();
       if (now - lastFps >= 1000) {
         // CPU time per game frame: above ~16 ms the browser can no longer keep 60.
-        fpsEl.textContent = Math.round(frames * 1000 / (now - lastFps)) + ' FPS' +
+        var fpsNum = Math.round(frames * 1000 / (now - lastFps));
+        fpsEl.textContent = fpsNum + ' FPS' +
           (cpuTotal > 0 ? ' · CPU ' + (cpuTotal / stepTotal).toFixed(1) + ' ms' : '');
+        if (touchOverlay) touchOverlay.setFpsText(fpsNum + ' FPS');
         frames = 0; cpuTotal = 0; stepTotal = 0; lastFps = now;
       }
     }
@@ -457,65 +458,11 @@
   window.addEventListener('keydown', function (e) { onKey(e, true); });
   window.addEventListener('keyup', function (e) { onKey(e, false); });
 
-  // Touch controls. Each finger is tied to the stick or the D-pad if it lands
-  // there; any other finger presses whatever button it is over, so sliding
-  // from one button to the next works.
-  var touchRoot = document.getElementById('touch'), knob = document.getElementById('knob');
-  var touchPad = { buttons: 0, x: 0, y: 0, stick: false };
-  var fingers = {};
-  if (matchMedia('(pointer: coarse)').matches || /[?&]touch\b/.test(location.search)) document.body.classList.add('touch');
-  function circleOf(el) {
-    var r = el.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 };
-  }
-  function onTouch(e) {
-    e.preventDefault();
-    var seen = {}, buttons = 0, sx = 0, sy = 0, stick = false;
-    for (var i = 0; i < e.touches.length; i++) {
-      var t = e.touches[i];
-      seen[t.identifier] = true;
-      var f = fingers[t.identifier];
-      if (!f) {
-        var start = document.elementFromPoint(t.clientX, t.clientY);
-        var region = start && start.closest('[data-stick],[data-dpad]');
-        f = fingers[t.identifier] = region ? { kind: region.hasAttribute('data-stick') ? 'stick' : 'dpad', el: region } : { kind: 'button' };
-      }
-      if (f.kind === 'stick') {
-        var c = circleOf(f.el), dx = (t.clientX - c.x) / c.r, dy = (t.clientY - c.y) / c.r, len = Math.hypot(dx, dy);
-        if (len > 1) { dx /= len; dy /= len; }
-        sx = dx; sy = dy; stick = true;
-        knob.style.transform = 'translate(' + (dx * c.r * 0.6) + 'px,' + (dy * c.r * 0.6) + 'px)';
-      } else if (f.kind === 'dpad') {
-        var d = circleOf(f.el), ox = t.clientX - d.x, oy = t.clientY - d.y;
-        if (Math.hypot(ox, oy) > d.r * 0.2) {
-          var angle = Math.atan2(oy, ox) * 180 / Math.PI; // 0 = right, 90 = down
-          if (angle > -67.5 && angle < 67.5) buttons |= 0x20;
-          if (angle > 22.5 && angle < 157.5) buttons |= 0x40;
-          if (angle > 112.5 || angle < -112.5) buttons |= 0x80;
-          if (angle > -157.5 && angle < -22.5) buttons |= 0x10;
-        }
-      } else {
-        var over = document.elementFromPoint(t.clientX, t.clientY);
-        var button = over && over.closest('[data-btn]');
-        if (button && touchRoot.contains(button)) buttons |= Number(button.dataset.btn);
-      }
-    }
-    for (var id in fingers) if (!seen[id]) delete fingers[id];
-    if (!stick) knob.style.transform = '';
-    touchPad = { buttons: buttons, x: sx, y: sy, stick: stick };
-    touchRoot.querySelectorAll('[data-btn]').forEach(function (el) {
-      el.classList.toggle('on', (buttons & Number(el.dataset.btn)) !== 0);
-    });
-    touchRoot.querySelectorAll('[data-dir]').forEach(function (el) {
-      el.classList.toggle('on', (buttons & Number(el.dataset.dir)) !== 0);
-    });
-  }
-  ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(function (type) {
-    touchRoot.addEventListener(type, onTouch, { passive: false });
-  });
-
-  // Layout: hiding the on-screen controls, and fullscreen. Browsers without
-  // the Fullscreen API (iPhone Safari) get the same layout inside the page.
+  // Unified Android-parity Touch Overlay (web/touch_overlay.js + shared config/controls.json).
+  var touchCanvas = document.getElementById('touch-overlay');
+  var touchMenuEl = document.getElementById('touch-menu');
+  var touchPad = { buttons: 0, lx: 128, ly: 128 };
+  var touchOverlay = null;
   var body = document.body, root = document.documentElement;
   var controlsButton = document.getElementById('controls-toggle');
   var fullscreenButton = document.getElementById('fullscreen');
@@ -525,14 +472,91 @@
   var prefs = {}, fullscreen = false;
   try { prefs = JSON.parse(localStorage.getItem('pspweb-ui') || '{}') || {}; } catch (e) {}
   function savePrefs() { try { localStorage.setItem('pspweb-ui', JSON.stringify(prefs)); } catch (e) {} }
+  if (matchMedia('(pointer: coarse)').matches || /[?&]touch\b/.test(location.search)) body.classList.add('touch');
+
+  function openTouchMenu() {
+    if (!touchMenuEl) return;
+    if (touchOverlay) touchOverlay.clearInput();
+    var tmScale = document.getElementById('tm-scale');
+    if (tmScale) tmScale.value = String(wantedScale);
+    var tmFps = document.getElementById('tm-fps');
+    if (tmFps) tmFps.textContent = prefs.showTouchFps ? 'Hide FPS' : 'Show FPS';
+    var tmMute = document.getElementById('tm-mute');
+    if (tmMute) tmMute.textContent = sound.muted ? 'Unmute' : 'Mute';
+    var tmFs = document.getElementById('tm-fullscreen');
+    if (tmFs) tmFs.textContent = fullscreen ? 'Exit Fullscreen' : 'Fullscreen';
+    touchMenuEl.hidden = false;
+  }
+  function closeTouchMenu() {
+    if (touchMenuEl) touchMenuEl.hidden = true;
+  }
+  if (touchCanvas && window.hell2kCreateTouchOverlay) {
+    touchOverlay = window.hell2kCreateTouchOverlay(touchCanvas, {
+      initialMode: prefs.padMode === 'FULL' ? 'FULL' : 'LITE',
+      showFps: !!prefs.showTouchFps || /[?&]profile\b/.test(location.search),
+      onInputChanged: function (buttons, lx, ly) {
+        touchPad.buttons = buttons;
+        touchPad.lx = lx;
+        touchPad.ly = ly;
+      },
+      onModeChanged: function (mode) {
+        prefs.padMode = mode;
+        savePrefs();
+      },
+      onMenuRequested: openTouchMenu
+    });
+  }
+  if (touchMenuEl) {
+    touchMenuEl.addEventListener('click', function (e) { if (e.target === touchMenuEl) closeTouchMenu(); });
+    document.getElementById('tm-resume').addEventListener('click', closeTouchMenu);
+    document.getElementById('tm-scale').addEventListener('change', function (e) {
+      wantedScale = Number(e.target.value);
+      prefs.scale = wantedScale;
+      scaleSelect.value = String(wantedScale);
+      savePrefs();
+    });
+    document.getElementById('tm-mc').addEventListener('click', function () {
+      closeTouchMenu();
+      if (window.hell2kOpenMemoryCard) window.hell2kOpenMemoryCard();
+    });
+    document.getElementById('tm-fps').addEventListener('click', function (e) {
+      prefs.showTouchFps = !prefs.showTouchFps;
+      savePrefs();
+      if (touchOverlay) touchOverlay.setShowFps(prefs.showTouchFps);
+      e.target.textContent = prefs.showTouchFps ? 'Hide FPS' : 'Show FPS';
+    });
+    document.getElementById('tm-mute').addEventListener('click', function (e) {
+      soundButton.click();
+      e.target.textContent = sound.muted ? 'Unmute' : 'Mute';
+    });
+    document.getElementById('tm-fullscreen').addEventListener('click', function () {
+      toggleFullscreen();
+      closeTouchMenu();
+    });
+    document.getElementById('tm-diag').addEventListener('click', function () {
+      var btn = document.getElementById('copy-diag');
+      if (btn) btn.click();
+      closeTouchMenu();
+    });
+    document.getElementById('tm-export').addEventListener('click', function () {
+      document.getElementById('export-saves').click();
+      closeTouchMenu();
+    });
+    document.getElementById('tm-import').addEventListener('click', function () {
+      closeTouchMenu();
+      document.getElementById('import-saves').click();
+    });
+  }
+
   function nativeFullscreen() { return document.fullscreenElement || document.webkitFullscreenElement; }
   function updateLayout() {
     var touch = body.classList.contains('touch');
     body.classList.toggle('no-controls', !!prefs.hideControls);
-    body.classList.toggle('immersive', fullscreen || (touch && landscape.matches));
+    body.classList.toggle('immersive', !touch && fullscreen);
     controlsButton.hidden = !touch;
     controlsButton.textContent = prefs.hideControls ? 'Show controls' : 'Hide controls';
     fullscreenButton.textContent = fullscreen ? 'Exit fullscreen' : 'Fullscreen';
+    if (touchOverlay) touchOverlay.resize();
   }
   function toggleFullscreen() {
     if (fullscreen) {
@@ -697,18 +721,25 @@
       if (code in KEYS) buttons |= KEYS[code];
       if (code in STICK) { ax += STICK[code][0]; ay += STICK[code][1]; }
     }
-    if (touchPad.stick) { ax = touchPad.x; ay = touchPad.y; }
+    if (touchPad.lx !== 128) ax = (touchPad.lx - 128) / 127;
+    if (touchPad.ly !== 128) ay = (touchPad.ly - 128) / 127;
     var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    var hasPad = false;
     for (var i = 0; i < pads.length; i++) {
       var p = pads[i]; if (!p) continue;
+      hasPad = true;
       p.buttons.forEach(function (b, n) { if (b.pressed && PAD_BUTTONS[n]) buttons |= PAD_BUTTONS[n]; });
       if (Math.abs(p.axes[0]) > 0.15) ax = p.axes[0];
       if (Math.abs(p.axes[1]) > 0.15) ay = p.axes[1];
     }
+    if (touchOverlay) touchOverlay.setGamepadConnected(hasPad);
     applyScale();
     if (padQuiet) {
       if (buttons === 0) padQuiet = false;
       buttons = 0;
+    }
+    if (window.hell2kMemoryCardOpen || (touchMenuEl && !touchMenuEl.hidden)) {
+      buttons = 0; ax = 0; ay = 0;
     }
     if (Module._pspweb_set_pad) {
       var lx = Math.max(0, Math.min(255, Math.round(128 + ax * 127)));

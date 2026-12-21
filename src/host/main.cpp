@@ -65,6 +65,8 @@ struct Session {
     std::vector<std::uint8_t> banner_rgba;
     int banner_w{0}, banner_h{0};
     bool banner_was_active{false};
+    int overlay_poll_frames{0};
+    std::string last_overlay_id;
 };
 
 Session g_session;
@@ -176,6 +178,15 @@ bool step(double budget_ms) {
     s.running = s.kernel->frame(budget_ms);
     if (s.running && s.runtime) {
         (void)s.wtf_hooks.step_system_menu_shortcut(s.runtime->memory());
+#if defined(__EMSCRIPTEN__)
+        if ((s.overlay_poll_frames++ % 15) == 0) {
+            const std::string &ov = s.wtf_hooks.detect_active_overlay_id(s.runtime->memory());
+            if (ov != s.last_overlay_id) {
+                s.last_overlay_id = ov;
+                EM_ASM({ if (Module.pspOverlayChanged) Module.pspOverlayChanged(UTF8ToString($0)); }, ov.c_str());
+            }
+        }
+#endif
     }
     if (s.use_gl) {
 #if defined(__EMSCRIPTEN__)
@@ -345,7 +356,22 @@ void web_audio_sink(const std::int16_t *samples, std::uint32_t frames) {
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void pspweb_set_pad(std::uint32_t buttons, std::uint32_t lx, std::uint32_t ly) {
-    if (g_session.kernel) g_session.kernel->set_pad(buttons, static_cast<std::uint8_t>(lx), static_cast<std::uint8_t>(ly));
+    if (!g_session.kernel) return;
+    if (g_session.runtime) {
+        (void)g_session.wtf_hooks.filter_system_menu_input(g_session.runtime->memory(), buttons);
+        if (g_session.wtf_hooks.consume_config_changed()) {
+            const int sc = std::clamp(g_session.wtf_hooks.config().render_scale, 1, 4);
+            (void)pspweb_set_render_scale(sc);
+            g_session.kernel->ge().invalidate_textures();
+            g_session.kernel->ge_worker().post([] {
+                if (auto *gl = g_session.gl.get()) gl->invalidate_textures();
+            });
+        }
+        if (g_session.wtf_hooks.consume_save_sync_requested()) {
+            EM_ASM({ if (window.hell2kOpenMemoryCard) window.hell2kOpenMemoryCard(); });
+        }
+    }
+    g_session.kernel->set_pad(buttons, static_cast<std::uint8_t>(lx), static_cast<std::uint8_t>(ly));
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void pspweb_save_choice(int index) {
