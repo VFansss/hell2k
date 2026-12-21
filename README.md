@@ -4,16 +4,19 @@
 
 <p align="center">
   <a href="https://vfansss.github.io/hell2k/"><img src="https://img.shields.io/badge/%E2%96%B6%20play-in%20your%20browser-097D8A?style=for-the-badge" alt="Play in your browser" /></a>
+  <a href="https://github.com/VFansss/hell2k/releases"><img src="https://img.shields.io/badge/download-releases-1B4954?style=for-the-badge" alt="Download releases" /></a>
   <a href="BUILDING.md"><img src="https://img.shields.io/badge/build-from%20source-18A838?style=for-the-badge" alt="Build from source" /></a>
   <a href="COMPATIBILITY.md"><img src="https://img.shields.io/badge/compatibility-tracker-1B4954?style=for-the-badge" alt="Compatibility tracker" /></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/VFansss/hell2k/actions/workflows/ci.yml"><img src="https://github.com/VFansss/hell2k/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/VFansss/hell2k/actions/workflows/deploy-web.yml"><img src="https://github.com/VFansss/hell2k/actions/workflows/deploy-web.yml/badge.svg" alt="Deploy Web" /></a>
+  <a href="https://github.com/VFansss/hell2k/actions/workflows/ci.yml"><img src="https://github.com/VFansss/hell2k/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI" /></a>
+  <a href="https://github.com/VFansss/hell2k/actions/workflows/deploy-web.yml"><img src="https://github.com/VFansss/hell2k/actions/workflows/deploy-web.yml/badge.svg?branch=master" alt="Deploy Web" /></a>
+  <a href="https://github.com/VFansss/hell2k/actions/workflows/release.yml"><img src="https://github.com/VFansss/hell2k/actions/workflows/release.yml/badge.svg" alt="Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-097D8A" alt="License: AGPL-3.0-only" /></a>
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white" alt="C++20" />
   <img src="https://img.shields.io/badge/WebAssembly-WebGL%202-654FF0?logo=webassembly&logoColor=white" alt="WebAssembly and WebGL 2" />
+  <img src="https://img.shields.io/badge/dynamic%20JIT-WASM%20%7C%20ARM64-654FF0" alt="Dynamic JIT: WASM and ARM64" />
   <img src="https://img.shields.io/badge/SDL-3-1D4F91" alt="SDL3" />
   <img src="https://img.shields.io/badge/platforms-Web%20%7C%20Windows%20%7C%20Android-097D8A" alt="Platforms: Web, Windows, Android" />
   <img src="https://img.shields.io/badge/original%20assets-0%20bytes-18A838" alt="Zero original assets" />

@@ -64,6 +64,18 @@ class BuildCliTests(unittest.TestCase):
         self.assertEqual(build.render_direct_commit_notes([]), "")
         self.assertEqual(build.render_direct_commit_notes([("1234567", "feat: merged PR (#7)")]), "")
 
+    def test_patches_have_valid_utf8_mbox_headers(self) -> None:
+        patches = sorted((ROOT / "patches").glob("*.patch"))
+        self.assertGreater(len(patches), 0, "Expected at least one patch in patches/")
+        for patch in patches:
+            raw = patch.read_bytes()
+            self.assertFalse(raw.startswith(b"\xff\xfe") or raw.startswith(b"\xfe\xff"),
+                             f"{patch.name} must be UTF-8, not UTF-16")
+            text = raw.decode("utf-8")
+            head = "\n".join(text.splitlines()[:10])
+            self.assertIn("From:", head, f"{patch.name} missing mbox 'From:' header for git am")
+            self.assertIn("Subject:", head, f"{patch.name} missing mbox 'Subject:' header for git am")
+
 
 if __name__ == "__main__":
     unittest.main()

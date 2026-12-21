@@ -1,3 +1,10 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: hell2k <dev@localhost>
+Date: Sun, 20 Dec 2026 15:00:00 +0100
+Subject: [PATCH] interpreter: basic-block cache, fast RAM dispatch, and
+ single-block JIT hook
+
+---
 diff --git a/include/psprecomp/interpreter.hpp b/include/psprecomp/interpreter.hpp
 index cd8fc5f..e095dac 100644
 --- a/include/psprecomp/interpreter.hpp
