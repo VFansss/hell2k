@@ -18,6 +18,17 @@ bool is_link_branch(K kind) noexcept {
     return kind == K::Bltzal || kind == K::Bgezal || kind == K::Bltzall || kind == K::Bgezall;
 }
 
+bool is_mem_op(K kind) noexcept {
+    switch (kind) {
+    case K::Lw: case K::Sw: case K::Lb: case K::Lbu:
+    case K::Lh: case K::Lhu: case K::Sb: case K::Sh:
+    case K::Lwc1: case K::Swc1:
+        return true;
+    default:
+        return false;
+    }
+}
+
 JitOp make_op(std::uint32_t pc, const psprecomp::DecodedInstruction &d) noexcept {
     JitOp op{};
     op.pc = pc;
@@ -114,6 +125,8 @@ bool analyze_jit_block(psprecomp::Runtime &rt, const psprecomp::GuestMemory &mem
             const std::uint32_t sw = read_code_word(ram, mem, pc + 4u);
             const auto slot = psprecomp::decode_allegrex(sw);
             if (slot.is_control_flow() || !can_jit_body_op(slot.kind)) break;
+            // Avoid slow-memory bailout inside link-branch/jalr delay slots (where link_reg may alias rs).
+            if (is_mem_op(slot.kind) && (d.kind == K::Jalr || is_link_branch(d.kind))) break;
 
             out.has_branch = true;
             out.branch = make_op(pc, d);

@@ -184,7 +184,7 @@ struct A64Buf {
     }
 };
 
-void emit_a64_op(A64Buf &a, const JitOp &op) {
+void emit_a64_op(A64Buf &a, const JitOp &op, std::uint32_t bail_pc) {
     switch (op.kind) {
     case K::Nop: break;
     case K::Addiu:
@@ -366,46 +366,46 @@ void emit_a64_op(A64Buf &a, const JitOp &op) {
 
     // Memory ops
     case K::Lw:
-        a.emit_ram_check(op.rs, op.imm, 4u, 3u, op.pc);
+        a.emit_ram_check(op.rs, op.imm, 4u, 3u, bail_pc);
         if (op.rt != 0u) { a.ldr_w_reg(R_T1, R_RAM, R_T0); a.store_gpr(op.rt, R_T1); }
         break;
     case K::Sw:
-        a.emit_ram_check(op.rs, op.imm, 4u, 3u, op.pc);
+        a.emit_ram_check(op.rs, op.imm, 4u, 3u, bail_pc);
         a.load_gpr(R_T1, op.rt); a.str_w_reg(R_T1, R_RAM, R_T0);
         break;
     case K::Lbu:
-        a.emit_ram_check(op.rs, op.imm, 1u, 0u, op.pc);
+        a.emit_ram_check(op.rs, op.imm, 1u, 0u, bail_pc);
         if (op.rt != 0u) { a.ldrb_reg(R_T1, R_RAM, R_T0); a.store_gpr(op.rt, R_T1); }
         break;
     case K::Lb:
-        a.emit_ram_check(op.rs, op.imm, 1u, 0u, op.pc);
+        a.emit_ram_check(op.rs, op.imm, 1u, 0u, bail_pc);
         if (op.rt != 0u) { a.ldrsb_reg(R_T1, R_RAM, R_T0); a.store_gpr(op.rt, R_T1); }
         break;
     case K::Lhu:
-        a.emit_ram_check(op.rs, op.imm, 2u, 1u, op.pc);
+        a.emit_ram_check(op.rs, op.imm, 2u, 1u, bail_pc);
         if (op.rt != 0u) { a.ldrh_reg(R_T1, R_RAM, R_T0); a.store_gpr(op.rt, R_T1); }
         break;
     case K::Lh:
-        a.emit_ram_check(op.rs, op.imm, 2u, 1u, op.pc);
+        a.emit_ram_check(op.rs, op.imm, 2u, 1u, bail_pc);
         if (op.rt != 0u) { a.ldrsh_reg(R_T1, R_RAM, R_T0); a.store_gpr(op.rt, R_T1); }
         break;
     case K::Sb:
-        a.emit_ram_check(op.rs, op.imm, 1u, 0u, op.pc);
+        a.emit_ram_check(op.rs, op.imm, 1u, 0u, bail_pc);
         a.load_gpr(R_T1, op.rt); a.strb_reg(R_T1, R_RAM, R_T0);
         break;
     case K::Sh:
-        a.emit_ram_check(op.rs, op.imm, 2u, 1u, op.pc);
+        a.emit_ram_check(op.rs, op.imm, 2u, 1u, bail_pc);
         a.load_gpr(R_T1, op.rt); a.strh_reg(R_T1, R_RAM, R_T0);
         break;
 
     // Scalar FPU
     case K::Lwc1:
-        a.emit_ram_check(op.rs, op.imm, 4u, 3u, op.pc);
+        a.emit_ram_check(op.rs, op.imm, 4u, 3u, bail_pc);
         a.ldr_w_reg(R_T1, R_RAM, R_T0);
         a.str_w_off(R_T1, R_CTX, kOffFpr + static_cast<std::uint32_t>(op.rt) * 4u);
         break;
     case K::Swc1:
-        a.emit_ram_check(op.rs, op.imm, 4u, 3u, op.pc);
+        a.emit_ram_check(op.rs, op.imm, 4u, 3u, bail_pc);
         a.ldr_w_off(R_T1, R_CTX, kOffFpr + static_cast<std::uint32_t>(op.rt) * 4u);
         a.str_w_reg(R_T1, R_RAM, R_T0);
         break;
@@ -519,7 +519,7 @@ std::vector<std::uint32_t> emit_arm64_block(const JitBlockIR &ir) {
     }
 
     for (const auto &op : ir.body) {
-        emit_a64_op(a, op);
+        emit_a64_op(a, op, op.pc);
     }
 
     if (!ir.has_branch) {
@@ -534,7 +534,7 @@ std::vector<std::uint32_t> emit_arm64_block(const JitBlockIR &ir) {
             a.mov_imm32(R_T0, br.pc + 8u);
             a.store_gpr(31u, R_T0);
         }
-        emit_a64_op(a, ir.delay_slot);
+        emit_a64_op(a, ir.delay_slot, br.pc);
         a.mov_imm32(0u, ir.branch_target);
         a.ret();
     } else if (br.kind == K::Jr || br.kind == K::Jalr) {
@@ -543,7 +543,7 @@ std::vector<std::uint32_t> emit_arm64_block(const JitBlockIR &ir) {
             a.mov_imm32(R_T0, br.pc + 8u);
             a.store_gpr(br.rd == 0u ? 31u : br.rd, R_T0);
         }
-        emit_a64_op(a, ir.delay_slot);
+        emit_a64_op(a, ir.delay_slot, br.pc);
         a.orr_w(0u, R_ZR, R_COND); // MOV W0, W7
         a.ret();
     } else {
@@ -555,10 +555,10 @@ std::vector<std::uint32_t> emit_arm64_block(const JitBlockIR &ir) {
         if (ir.branch_is_likely) {
             const std::size_t skip = a.pos();
             a.cbz_w(R_COND, 0);
-            emit_a64_op(a, ir.delay_slot);
+            emit_a64_op(a, ir.delay_slot, br.pc);
             a.patch_b19(skip, a.pos());
         } else {
-            emit_a64_op(a, ir.delay_slot);
+            emit_a64_op(a, ir.delay_slot, br.pc);
         }
         if (ir.is_self_loop) {
             const std::size_t not_taken = a.pos();

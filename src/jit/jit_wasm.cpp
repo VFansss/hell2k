@@ -31,9 +31,10 @@ constexpr std::uint32_t L_ADDR  = 2u; // i32
 constexpr std::uint32_t L_TMP   = 3u; // i32
 constexpr std::uint32_t L_TMP2  = 4u; // i32
 constexpr std::uint32_t L_TRIP  = 5u; // i32
-constexpr std::uint32_t L_TMP64 = 6u; // i64
-constexpr std::uint32_t L_FTMP  = 7u; // f32
-constexpr std::uint32_t L_FTMP2 = 8u; // f32
+constexpr std::uint32_t L_BR    = 6u; // i32 (dedicated branch cond / indirect target)
+constexpr std::uint32_t L_TMP64 = 7u; // i64
+constexpr std::uint32_t L_FTMP  = 8u; // f32
+constexpr std::uint32_t L_FTMP2 = 9u; // f32
 
 struct WasmBuf {
     std::vector<std::uint8_t> b;
@@ -158,7 +159,7 @@ struct WasmBuf {
     }
 };
 
-void emit_op(WasmBuf &w, const JitOp &op) {
+void emit_op(WasmBuf &w, const JitOp &op, std::uint32_t bail_pc) {
     switch (op.kind) {
     case K::Nop:
         break;
@@ -399,7 +400,7 @@ void emit_op(WasmBuf &w, const JitOp &op) {
 
     // Memory ops (Main RAM fast path, bailout on VRAM/scratchpad/unaligned)
     case K::Lw:
-        w.emit_ram_addr_check(op.rs, op.imm, 4u, 3u, op.pc);
+        w.emit_ram_addr_check(op.rs, op.imm, 4u, 3u, bail_pc);
         if (op.rt != 0u) {
             w.begin_store_gpr(op.rt);
             w.local_get(L_ADDR); w.i32_load(2u, 0u);
@@ -407,11 +408,11 @@ void emit_op(WasmBuf &w, const JitOp &op) {
         }
         break;
     case K::Sw:
-        w.emit_ram_addr_check(op.rs, op.imm, 4u, 3u, op.pc);
+        w.emit_ram_addr_check(op.rs, op.imm, 4u, 3u, bail_pc);
         w.local_get(L_ADDR); w.load_gpr(op.rt); w.i32_store(2u, 0u);
         break;
     case K::Lbu:
-        w.emit_ram_addr_check(op.rs, op.imm, 1u, 0u, op.pc);
+        w.emit_ram_addr_check(op.rs, op.imm, 1u, 0u, bail_pc);
         if (op.rt != 0u) {
             w.begin_store_gpr(op.rt);
             w.local_get(L_ADDR); w.i32_load8_u(0u);
@@ -419,7 +420,7 @@ void emit_op(WasmBuf &w, const JitOp &op) {
         }
         break;
     case K::Lb:
-        w.emit_ram_addr_check(op.rs, op.imm, 1u, 0u, op.pc);
+        w.emit_ram_addr_check(op.rs, op.imm, 1u, 0u, bail_pc);
         if (op.rt != 0u) {
             w.begin_store_gpr(op.rt);
             w.local_get(L_ADDR); w.i32_load8_s(0u);
@@ -427,7 +428,7 @@ void emit_op(WasmBuf &w, const JitOp &op) {
         }
         break;
     case K::Lhu:
-        w.emit_ram_addr_check(op.rs, op.imm, 2u, 1u, op.pc);
+        w.emit_ram_addr_check(op.rs, op.imm, 2u, 1u, bail_pc);
         if (op.rt != 0u) {
             w.begin_store_gpr(op.rt);
             w.local_get(L_ADDR); w.i32_load16_u(0u);
@@ -435,7 +436,7 @@ void emit_op(WasmBuf &w, const JitOp &op) {
         }
         break;
     case K::Lh:
-        w.emit_ram_addr_check(op.rs, op.imm, 2u, 1u, op.pc);
+        w.emit_ram_addr_check(op.rs, op.imm, 2u, 1u, bail_pc);
         if (op.rt != 0u) {
             w.begin_store_gpr(op.rt);
             w.local_get(L_ADDR); w.i32_load16_s(0u);
@@ -443,22 +444,22 @@ void emit_op(WasmBuf &w, const JitOp &op) {
         }
         break;
     case K::Sb:
-        w.emit_ram_addr_check(op.rs, op.imm, 1u, 0u, op.pc);
+        w.emit_ram_addr_check(op.rs, op.imm, 1u, 0u, bail_pc);
         w.local_get(L_ADDR); w.load_gpr(op.rt); w.i32_store8(0u);
         break;
     case K::Sh:
-        w.emit_ram_addr_check(op.rs, op.imm, 2u, 1u, op.pc);
+        w.emit_ram_addr_check(op.rs, op.imm, 2u, 1u, bail_pc);
         w.local_get(L_ADDR); w.load_gpr(op.rt); w.i32_store16(0u);
         break;
 
     // Scalar FPU ops
     case K::Lwc1:
-        w.emit_ram_addr_check(op.rs, op.imm, 4u, 3u, op.pc);
+        w.emit_ram_addr_check(op.rs, op.imm, 4u, 3u, bail_pc);
         w.local_get(L_CTX); w.local_get(L_ADDR); w.i32_load(2u, 0u);
         w.i32_store(2u, kOffFpr + static_cast<std::uint32_t>(op.rt) * 4u);
         break;
     case K::Swc1:
-        w.emit_ram_addr_check(op.rs, op.imm, 4u, 3u, op.pc);
+        w.emit_ram_addr_check(op.rs, op.imm, 4u, 3u, bail_pc);
         w.local_get(L_ADDR); w.load_fpr_i32(op.rt); w.i32_store(2u, 0u);
         break;
     case K::Mfc1:
@@ -601,9 +602,9 @@ std::vector<std::uint8_t> emit_wasm_block(const JitBlockIR &ir, const WasmMemory
     // Section 10: Code
     {
         WasmBuf body;
-        // 3 local groups: 4x i32 (addr, tmp, tmp2, trip), 1x i64 (tmp64), 2x f32 (ftmp, ftmp2)
+        // 3 local groups: 5x i32 (addr, tmp, tmp2, trip, br), 1x i64 (tmp64), 2x f32 (ftmp, ftmp2)
         body.uleb(3u);
-        body.uleb(4u); body.u8(0x7F);
+        body.uleb(5u); body.u8(0x7F);
         body.uleb(1u); body.u8(0x7E);
         body.uleb(2u); body.u8(0x7D);
 
@@ -614,7 +615,7 @@ std::vector<std::uint8_t> emit_wasm_block(const JitBlockIR &ir, const WasmMemory
         }
 
         for (const auto &op : ir.body) {
-            emit_op(body, op);
+            emit_op(body, op, op.pc);
         }
 
         if (!ir.has_branch) {
@@ -627,19 +628,19 @@ std::vector<std::uint8_t> emit_wasm_block(const JitBlockIR &ir, const WasmMemory
                     body.i32_const_u(br.pc + 8u);
                     body.end_store_gpr(31u);
                 }
-                emit_op(body, ir.delay_slot);
+                emit_op(body, ir.delay_slot, br.pc);
                 body.i32_const_u(ir.branch_target);
             } else if (br.kind == K::Jr || br.kind == K::Jalr) {
                 body.load_gpr(br.rs);
-                body.local_set(L_TMP2);
+                body.local_set(L_BR);
                 if (br.kind == K::Jalr) {
                     const std::uint8_t link_reg = (br.rd == 0u) ? 31u : br.rd;
                     body.begin_store_gpr(link_reg);
                     body.i32_const_u(br.pc + 8u);
                     body.end_store_gpr(link_reg);
                 }
-                emit_op(body, ir.delay_slot);
-                body.local_get(L_TMP2);
+                emit_op(body, ir.delay_slot, br.pc);
+                body.local_get(L_BR);
             } else {
                 // Conditional branch
                 if (ir.branch_is_link) {
@@ -648,18 +649,18 @@ std::vector<std::uint8_t> emit_wasm_block(const JitBlockIR &ir, const WasmMemory
                     body.end_store_gpr(31u);
                 }
                 emit_branch_cond(body, br);
-                body.local_set(L_TMP2);
+                body.local_set(L_BR);
                 if (ir.branch_is_likely) {
-                    body.local_get(L_TMP2);
+                    body.local_get(L_BR);
                     body.u8(0x04); body.u8(0x40); // if (taken)
-                    emit_op(body, ir.delay_slot);
+                    emit_op(body, ir.delay_slot, br.pc);
                     body.u8(0x0B);
                 } else {
-                    emit_op(body, ir.delay_slot);
+                    emit_op(body, ir.delay_slot, br.pc);
                 }
                 if (ir.is_self_loop) {
                     // if (taken && --trip > 0) br 0 (loop!)
-                    body.local_get(L_TMP2);
+                    body.local_get(L_BR);
                     body.u8(0x04); body.u8(0x40);
                     body.local_get(L_TRIP); body.i32_const(1); body.op(0x6B); body.local_tee(L_TRIP);
                     body.i32_const(0); body.op(0x4A); // > 0
@@ -672,7 +673,7 @@ std::vector<std::uint8_t> emit_wasm_block(const JitBlockIR &ir, const WasmMemory
                 } else {
                     body.i32_const_u(ir.branch_target);
                     body.i32_const_u(br.pc + 8u);
-                    body.local_get(L_TMP2);
+                    body.local_get(L_BR);
                     body.op(0x1B); // select
                 }
             }

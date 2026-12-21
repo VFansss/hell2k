@@ -642,6 +642,15 @@ void test_jit_block_and_emitters(const std::string &dump_wasm_dir) {
     CHECK(trunc_ir.body.size() == 2u && !trunc_ir.has_branch && trunc_ir.end_pc == trunc_pc + 8u,
           "truncated block stops right before vcrs.t");
 
+    // 3b. Branch with memory op in delay slot: bailout must rewind ctx->pc to branch PC (not delay slot PC)!
+    constexpr std::uint32_t delay_pc = 0x08904000u;
+    m.store32(delay_pc + 0u, 0x2484FFFFu); // addiu $a0, $a0, -1
+    m.store32(delay_pc + 4u, 0x1480FFFEu); // bne $a0, $zero, -2 -> 0x08904000
+    m.store32(delay_pc + 8u, 0xACC50000u); // sw $a1, 0($a2) in delay slot!
+    pspjit::JitBlockIR delay_ir{};
+    CHECK(pspjit::analyze_jit_block(rt, m, ram, delay_pc, 0ull, delay_ir), "analyze_jit_block handles mem op in delay slot");
+    const auto wasm_delay = pspjit::emit_wasm_block(delay_ir, unshared_spec);
+
     // 4. Runtime toggle & reset
     pspjit::set_jit_enabled(false);
     CHECK(!pspjit::jit_config().enabled && !pspjit::jit_enabled(),
@@ -654,6 +663,7 @@ void test_jit_block_and_emitters(const std::string &dump_wasm_dir) {
         std::filesystem::create_directories(dump_wasm_dir);
         write_bytes_file(std::filesystem::path(dump_wasm_dir) / "loop_sum.wasm", wasm_loop);
         write_bytes_file(std::filesystem::path(dump_wasm_dir) / "alu_mem_fpu.wasm", wasm_alu);
+        write_bytes_file(std::filesystem::path(dump_wasm_dir) / "delay_bail.wasm", wasm_delay);
     }
 }
 

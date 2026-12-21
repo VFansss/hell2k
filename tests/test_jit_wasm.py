@@ -98,6 +98,18 @@ function loadBlock(name) {
   assertEq(u32[34], 0x08902000, 'bailout sets ctx->pc to faulting sw instruction');
 }
 
+// 4. Delay-slot VRAM bailout must rewind ctx->pc to the branch PC (0x08904004), NOT delay slot (0x08904008)!
+{
+  const run = loadBlock('delay_bail.wasm');
+  u32.fill(0, 0, 256);
+  u32[4] = 5;          // $a0 = 5
+  u32[5] = 0xCAFEBABE; // $a1
+  u32[6] = 0x04000000; // $a2 = VRAM (triggers bailout in delay slot)
+  const bail = run(CTX, RAM);
+  assertEq(bail, 0, 'delay-slot VRAM store bails out');
+  assertEq(u32[34], 0x08904004, 'delay-slot bailout rewinds ctx->pc to branch PC so branch is not lost');
+}
+
 console.log('jit_wasm V8 verification passed');
 """
 
