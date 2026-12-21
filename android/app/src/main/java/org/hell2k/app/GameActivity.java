@@ -268,6 +268,7 @@ public class GameActivity extends SDLActivity {
         boolean debugMode = prefs.getBoolean(LauncherActivity.PREF_DEBUG_MODE, false);
         boolean hdScale = prefs.getBoolean(LauncherActivity.PREF_HD_SCALE, false);
         boolean fpsOn = prefs.getBoolean(LauncherActivity.PREF_SHOW_FPS, false);
+        boolean jitOn = prefs.getBoolean(LauncherActivity.PREF_ENABLE_JIT, true);
 
         List<String> args = new ArrayList<>();
         args.add("--disc");
@@ -276,6 +277,7 @@ public class GameActivity extends SDLActivity {
         args.add(GameFiles.ms0Dir(this, debugMode).getAbsolutePath());
         args.add(skipIntro ? "--skip-intro" : "--no-skip-intro");
         args.add(fpsOn ? "--show-fps" : "--no-fps");
+        args.add(jitOn ? "--jit" : "--no-jit");
         args.add("--scale");
         args.add(hdScale ? "2" : "1");
         if (debugMode) {

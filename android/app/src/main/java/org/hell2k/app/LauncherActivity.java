@@ -40,6 +40,7 @@ public class LauncherActivity extends Activity {
     public static final String PREF_SKIP_INTRO = "skip_intro";
     public static final String PREF_SHOW_FPS = "show_fps";
     public static final String PREF_HD_SCALE = "hd_scale";
+    public static final String PREF_ENABLE_JIT = "enable_jit";
     public static final String PREF_DEBUG_MODE = "debug_mode";
     private static final int REQUEST_PICK_ISO = 1001;
 
@@ -203,6 +204,7 @@ public class LauncherActivity extends Activity {
         card.addView(makeToggle("Skip intro logos (D3 / Sony)", PREF_SKIP_INTRO, false, prefs));
         card.addView(makeToggle("Show FPS counter", PREF_SHOW_FPS, false, prefs));
         card.addView(makeToggle("2x HD resolution (960x544)", PREF_HD_SCALE, false, prefs));
+        card.addView(makeToggle("Dynamic ARM64 JIT (faster non-AOT)", PREF_ENABLE_JIT, true, prefs));
         card.addView(makeToggle("Debug mode (isolated save, unlocks all)", PREF_DEBUG_MODE, false, prefs));
 
         TextView footer = new TextView(this);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "overlay_dispatch.hpp"
+#include "jit_engine.hpp"
 #include "psprecomp/interpreter.hpp"
 
 #include <cstdio>
@@ -92,7 +93,7 @@ void dispatch_overlay_or_interpret(psprecomp::Runtime &rt, psprecomp::AllegrexCo
             }
         }
     }
-    psprecomp::interpret(rt, ctx);
+    pspjit::execute_jit_or_interpret(rt, ctx);
 }
 
 OverlayAotStats overlay_aot_stats() noexcept { return g_stats; }

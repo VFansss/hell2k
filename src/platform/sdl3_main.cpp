@@ -3,6 +3,7 @@
 
 #include "ge_gl.hpp"
 #include "iso_extract.hpp"
+#include "jit_engine.hpp"
 #include "kernel.hpp"
 #include "overlay_dispatch.hpp"
 #include "wtf_hooks.hpp"
@@ -370,6 +371,8 @@ int main(int argc, char **argv) {
         else if (arg == "--debug") wtf_cfg.debug_mode = true;
         else if (arg == "--show-fps") wtf_cfg.show_fps = true;
         else if (arg == "--no-fps") wtf_cfg.show_fps = false;
+        else if (arg == "--jit") pspjit::set_jit_enabled(true);
+        else if (arg == "--no-jit") pspjit::set_jit_enabled(false);
         else if (arg == "--scale" && i + 1 < argc) { wtf_cfg.render_scale = std::clamp(std::stoi(argv[++i]), 1, 4); scale_explicit = true; }
         else if (arg[0] != '-') module_path = arg;
     }
@@ -408,6 +411,8 @@ int main(int argc, char **argv) {
         std::cerr << "[hell2k-sdl3] SDL_Init failed: " << SDL_GetError() << "\n";
         return 1;
     }
+    std::cerr << "[hell2k-sdl3] JIT backend=" << pspjit::jit_stats().backend_name
+              << " enabled=" << (pspjit::jit_enabled() ? "on" : "off") << "\n";
 
 #ifndef __ANDROID__
     if (module_path.empty()) {

@@ -3,6 +3,7 @@
 // every frame to a <canvas> from requestAnimationFrame).
 
 #include "ge_gl.hpp"
+#include "jit_engine.hpp"
 #include "kernel.hpp"
 #include "overlay_dispatch.hpp"
 #include "wtf_hooks.hpp"
@@ -243,11 +244,16 @@ void report_web_profile() {
     // one the GE runs inside the guest's time.
     const double game_ms = p.step_ms / steps - (worker.threaded() ? wait_ms : ge_ms);
     auto &ge = s.kernel->ge();
-    char text[256];
-    std::snprintf(text, sizeof text, "game %.1f | GE %.1f%s (GL %.1f) | waiting for GE %.1f | draws %.0f | tris %.0fk | readbacks %.1f",
+    const auto js = pspjit::jit_stats();
+    char text[320];
+    std::snprintf(text, sizeof text,
+                  "game %.1f | GE %.1f%s (GL %.1f) | waiting for GE %.1f | draws %.0f | tris %.0fk | readbacks %.1f | JIT:%s %llub/%lluh",
                   game_ms, ge_ms, worker.threaded() ? " on its own thread" : "", gl_ms, wait_ms,
                   ready ? s.gl->draw_calls() / steps : 0.0, static_cast<double>(ge.stats().triangles) / steps / 1000.0,
-                  ready ? s.gl->downloads() / steps : 0.0);
+                  ready ? s.gl->downloads() / steps : 0.0,
+                  pspjit::jit_enabled() ? js.backend_name : "off",
+                  static_cast<unsigned long long>(js.compiled_blocks),
+                  static_cast<unsigned long long>(js.jit_hits));
     EM_ASM({ if (Module.pspProfile) Module.pspProfile(UTF8ToString($0)); }, text);
     ge.reset_stats();
     if (ready) s.gl->reset_counters();
@@ -349,6 +355,14 @@ void init_web_gl(bool threaded) {
 
 extern "C" EMSCRIPTEN_KEEPALIVE int hell2k_start_web() {
     if (g_session.running) return 1;
+    const bool jit_on = EM_ASM_INT({
+        if (/[?&]jit=0(&|$)/.test(location.search)) return 0;
+        if (/[?&]jit=1(&|$)/.test(location.search)) return 1;
+        return 1;
+    }) != 0;
+    pspjit::set_jit_enabled(jit_on);
+    std::cout << "[pspjit] backend=" << pspjit::jit_stats().backend_name
+              << " enabled=" << (pspjit::jit_enabled() ? "on" : "off") << "\n";
     const bool streamed = std::ifstream("/game/disc.manifest").good();
     if (!start_session("/game/EBOOT.BIN", "/game/disc", "/game/ms0", PSPWEB_GUEST_PATH,
                        streamed ? "/game/disc.manifest" : "", "disc"))
@@ -490,8 +504,11 @@ int main(int argc, char **argv) {
     std::vector<Press> presses; // --press frame:buttons_hex:length
     struct Stick { int frame, length, x, y; };
     std::vector<Stick> sticks;  // --stick frame:x,y:length (0..255, 128 = centre)
-    for (int i = 2; i + 1 < argc; i += 2) {
+    for (int i = 2; i < argc; ) {
         const std::string flag = argv[i];
+        if (flag == "--no-jit") { pspjit::set_jit_enabled(false); i += 1; continue; }
+        if (flag == "--jit") { pspjit::set_jit_enabled(true); i += 1; continue; }
+        if (i + 1 >= argc) break;
         if (flag == "--disc") disc = argv[i + 1];
         else if (flag == "--ms") memstick = argv[i + 1];
         else if (flag == "--frames") frames = std::stoi(argv[i + 1]);
@@ -513,6 +530,7 @@ int main(int argc, char **argv) {
             sticks.push_back({std::stoi(spec.substr(0, a)), std::stoi(spec.substr(b + 1u)),
                               std::stoi(spec.substr(a + 1u, comma - a - 1u)), std::stoi(spec.substr(comma + 1u, b - comma - 1u))});
         }
+        i += 2;
     }
     try {
         if (!start_session(argv[1], disc, memstick, PSPWEB_GUEST_PATH, manifest, disc)) return 1;
@@ -605,6 +623,13 @@ int main(int argc, char **argv) {
         }
         std::cout << "[pspweb] ran " << frame << " frames, vcount=" << g_session.kernel->display().vcount
                   << ", framebuffer=0x" << std::hex << g_session.kernel->display().framebuffer << std::dec << "\n";
+        const auto js = pspjit::jit_stats();
+        std::cout << "[pspjit] backend=" << js.backend_name
+                  << " enabled=" << (pspjit::jit_enabled() ? "on" : "off")
+                  << " compiled=" << js.compiled_blocks << " rejected=" << js.rejected_blocks
+                  << " hits=" << js.jit_hits << " bailouts=" << js.jit_bailouts
+                  << " fallbacks=" << js.interp_fallbacks
+                  << " compile_ms=" << js.compile_ms << "\n";
         capture_gl();
         write_ppm(dump, g_session.rgba, capture_width(), capture_height());
         std::cout << "[pspweb] wrote " << dump << "\n";

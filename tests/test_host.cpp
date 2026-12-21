@@ -1,6 +1,10 @@
 // Native C++ regression test suite for hell2k HLE & memory layout.
 // Runs on Windows / macOS / Linux without game assets.
 
+#include "jit_arm64.hpp"
+#include "jit_block.hpp"
+#include "jit_engine.hpp"
+#include "jit_wasm.hpp"
 #include "kernel.hpp"
 #include "memory_card_sync.hpp"
 #include "psmf_demuxer.hpp"
@@ -12,6 +16,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 
@@ -554,9 +560,113 @@ void test_memory_card_sync() {
     CHECK(hell2k::native_e2ee_self_test(crypto_err), "native E2EE ECDH/HKDF/AES-GCM roundtrip");
 }
 
+void write_bytes_file(const std::filesystem::path &p, const std::vector<std::uint8_t> &bytes) {
+    std::ofstream out(p, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+void test_jit_block_and_emitters(const std::string &dump_wasm_dir) {
+    psprecomp::Runtime rt;
+    auto &m = rt.memory();
+
+    // 1. Self-loop sum 1..10:
+    //   0x08901000: addu $v0, $v0, $a0    (0x00441021)
+    //   0x08901004: addiu $a0, $a0, -1    (0x2484FFFF)
+    //   0x08901008: bne $a0, $zero, -3    (0x1480FFFD) -> target 0x08901000
+    //   0x0890100C: nop                   (0x00000000)
+    constexpr std::uint32_t loop_pc = 0x08901000u;
+    m.store32(loop_pc + 0u, 0x00441021u);
+    m.store32(loop_pc + 4u, 0x2484FFFFu);
+    m.store32(loop_pc + 8u, 0x1480FFFDu);
+    m.store32(loop_pc + 12u, 0x00000000u);
+
+    const std::uint8_t *ram = m.raw_pointer(pspjit::kMainRamBase, pspjit::kMainRamSize);
+    pspjit::JitBlockIR loop_ir{};
+    CHECK(pspjit::analyze_jit_block(rt, m, ram, loop_pc, 0ull, loop_ir), "analyze_jit_block succeeds on self-loop");
+    CHECK(loop_ir.is_self_loop, "self-loop detected");
+    CHECK(loop_ir.has_branch && loop_ir.branch_target == loop_pc, "self-loop branch target matches start_pc");
+    CHECK(loop_ir.body.size() == 2u, "self-loop has 2 body ops");
+
+    // Emit WASM (unshared + shared) and ARM64 for self-loop.
+    const pspjit::WasmMemorySpec unshared_spec{false, 1u, 0u};
+    const pspjit::WasmMemorySpec shared_spec{true, 4096u, 4096u};
+    const auto wasm_loop = pspjit::emit_wasm_block(loop_ir, unshared_spec);
+    const auto wasm_loop_shared = pspjit::emit_wasm_block(loop_ir, shared_spec);
+    CHECK(wasm_loop.size() > 32u && wasm_loop[0] == 0x00u && wasm_loop[1] == 0x61u &&
+              wasm_loop[2] == 0x73u && wasm_loop[3] == 0x6Du,
+          "emit_wasm_block produces valid WASM header (unshared)");
+    CHECK(wasm_loop_shared.size() > 32u && wasm_loop_shared[0] == 0x00u && wasm_loop_shared[1] == 0x61u,
+          "emit_wasm_block produces valid WASM header (shared)");
+
+    const auto arm64_loop = pspjit::emit_arm64_block(loop_ir);
+    CHECK(!arm64_loop.empty() && arm64_loop.back() == 0xD65F03C0u,
+          "emit_arm64_block emits non-empty AArch64 code ending with RET");
+
+    // 2. ALU + RAM load/store + scalar FPU block:
+    //   0x08902000: sw $a1, 0($a0)        (0xAC850000)
+    //   0x08902004: lw $v0, 0($a0)        (0x8C820000)
+    //   0x08902008: addiu $v0, $v0, 7     (0x24420007)
+    //   0x0890200C: mul.s $f2, $f0, $f1   (0x46010082)
+    //   0x08902010: add.s $f4, $f2, $f3   (0x46031100)
+    //   0x08902014: c.lt.s $f2, $f4       (0x4604103C)
+    //   0x08902018: jr $ra                (0x03E00008)
+    //   0x0890201C: nop                   (0x00000000)
+    constexpr std::uint32_t alu_pc = 0x08902000u;
+    m.store32(alu_pc + 0u, 0xAC850000u);
+    m.store32(alu_pc + 4u, 0x8C820000u);
+    m.store32(alu_pc + 8u, 0x24420007u);
+    m.store32(alu_pc + 12u, 0x46010082u);
+    m.store32(alu_pc + 16u, 0x46031100u);
+    m.store32(alu_pc + 20u, 0x4604103Cu);
+    m.store32(alu_pc + 24u, 0x03E00008u);
+    m.store32(alu_pc + 28u, 0x00000000u);
+
+    pspjit::JitBlockIR alu_ir{};
+    CHECK(pspjit::analyze_jit_block(rt, m, ram, alu_pc, 0ull, alu_ir), "analyze_jit_block succeeds on ALU+MEM+FPU+JR");
+    CHECK(alu_ir.body.size() == 6u && alu_ir.has_branch && !alu_ir.is_self_loop,
+          "ALU+MEM+FPU+JR block has 6 body ops + JR terminator");
+
+    const auto wasm_alu = pspjit::emit_wasm_block(alu_ir, unshared_spec);
+    const auto arm64_alu = pspjit::emit_arm64_block(alu_ir);
+    CHECK(wasm_alu.size() > 64u, "emit_wasm_block emits ALU+MEM+FPU+JR module");
+    CHECK(arm64_alu.size() > 20u && arm64_alu.back() == 0xD65F03C0u,
+          "emit_arm64_block emits ALU+MEM+FPU+JR AArch64 code");
+
+    // 3. Truncation before unsupported VFPU (vcrs.t)
+    constexpr std::uint32_t trunc_pc = 0x08903000u;
+    m.store32(trunc_pc + 0u, 0x24420001u); // addiu $v0, $v0, 1
+    m.store32(trunc_pc + 4u, 0x24420002u); // addiu $v0, $v0, 2
+    m.store32(trunc_pc + 8u, 0x6686830Cu); // vcrs.t (unsupported -> truncate before)
+    pspjit::JitBlockIR trunc_ir{};
+    CHECK(pspjit::analyze_jit_block(rt, m, ram, trunc_pc, 0ull, trunc_ir), "analyze_jit_block truncates cleanly before VFPU");
+    CHECK(trunc_ir.body.size() == 2u && !trunc_ir.has_branch && trunc_ir.end_pc == trunc_pc + 8u,
+          "truncated block stops right before vcrs.t");
+
+    // 4. Runtime toggle & reset
+    pspjit::set_jit_enabled(false);
+    CHECK(!pspjit::jit_config().enabled && !pspjit::jit_enabled(),
+          "set_jit_enabled(false) disables JIT at runtime");
+    pspjit::set_jit_enabled(true);
+    CHECK(pspjit::jit_config().enabled, "set_jit_enabled(true) re-enables JIT config at runtime");
+    pspjit::reset_jit();
+
+    if (!dump_wasm_dir.empty()) {
+        std::filesystem::create_directories(dump_wasm_dir);
+        write_bytes_file(std::filesystem::path(dump_wasm_dir) / "loop_sum.wasm", wasm_loop);
+        write_bytes_file(std::filesystem::path(dump_wasm_dir) / "alu_mem_fpu.wasm", wasm_alu);
+    }
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    std::string dump_wasm_dir;
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (std::string(argv[i]) == "--dump-jit-wasm") {
+            dump_wasm_dir = argv[i + 1];
+        }
+    }
+
     test_rtc_roundtrip_and_calendar();
     test_et_exec_memory_reservation();
     test_psmf_header_parsing();
@@ -568,6 +678,7 @@ int main() {
     test_ge_texflush_invalidates_ram_texture();
     test_ge_vram_tail_texture_not_dropped();
     test_aot_not_lowered_fallback_to_interpreter();
+    test_jit_block_and_emitters(dump_wasm_dir);
 
     std::cout << "hell2k_tests: " << g_passed << " passed, " << g_failed << " failed\n";
     return g_failed == 0 ? 0 : 1;
