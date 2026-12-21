@@ -481,6 +481,7 @@ private:
     void sceAudioOutputPannedBlocking(Ctx &ctx);
     void sceAudioOutputPanned(Ctx &ctx);
     void sceAudioSetChannelDataLen(Ctx &ctx);
+    void sceAudioChangeChannelConfig(Ctx &ctx);
     void sceAudioGetChannelRestLength(Ctx &ctx);
     void sceAudioOutput2Reserve(Ctx &ctx);
     void sceAudioOutput2OutputBlocking(Ctx &ctx);

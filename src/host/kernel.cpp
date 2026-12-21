@@ -732,6 +732,52 @@ bool Kernel::frame(double budget_ms) {
         halt_reason_ = reason;
     }
 
+    // Audio starvation guard: if the frame hit its wall-clock budget during a heavy spike (overlay load / JIT),
+    // give any due WaitType::Delay audio thread a brief 3 ms grace slice before drain_audio() so we never
+    // emit a 16.68 ms hole of silence (crackles/slowdown while video stays at 60 FPS).
+    if (!halted_) {
+        const std::uint64_t frame_end_us = frame_start_guest_us_ + kFrameUs;
+        const auto audio_grace = Clock::now() + std::chrono::milliseconds(3);
+        while (!halted_ && Clock::now() < audio_grace) {
+            poll_waits();
+            Thread *ready_audio = nullptr;
+            for (auto &[uid, t] : threads_) {
+                (void)uid;
+                if (t.state == ThreadState::Ready && t.priority < 0x20) {
+                    if (ready_audio == nullptr || t.priority < ready_audio->priority) ready_audio = &t;
+                }
+            }
+            if (ready_audio == nullptr) {
+                const std::uint64_t wake_at = earliest_timed_wake();
+                const std::uint64_t now = now_us();
+                if (wake_at != 0u && wake_at < frame_end_us - 1u) {
+                    if (wake_at > now) warp_us_ += wake_at - now;
+                    continue;
+                }
+                break;
+            }
+            if (Thread *running = current(); running != nullptr && running != ready_audio) {
+                running->ctx = rt_.cpu();
+                make_ready(*running, true);
+                current_uid_ = -1;
+            }
+            if (current() == nullptr) load_thread(*ready_audio);
+            g_slice_deadline = audio_grace;
+            try {
+                rt_.run(rt_.cpu().pc, std::numeric_limits<std::uint64_t>::max());
+            } catch (const std::exception &e) {
+                halted_ = true;
+                halt_reason_ = e.what();
+                break;
+            }
+            const std::string &reason = rt_.stop_reason();
+            if (reason == "idle" || reason == "interrupt") continue;
+            if (reason == "slice") break;
+            halted_ = true;
+            halt_reason_ = reason;
+        }
+    }
+
     drain_audio(frame_start_guest_us_ + kFrameUs);
     if (halted_) {
         if (halt_reason_ != "exit") std::cerr << "[kernel] halted: " << halt_reason_ << "\n";

@@ -61,7 +61,7 @@ void Kernel::install_devices() {
     hle(audio, 0xCB2E439Eu, "sceAudioSetChannelDataLen", &Kernel::sceAudioSetChannelDataLen);
     hle(audio, 0xB011922Fu, "sceAudioGetChannelRestLength", &Kernel::sceAudioGetChannelRestLength);
     hle(audio, 0x647CEF33u, "sceAudioGetChannelRestLen", &Kernel::sceAudioGetChannelRestLength);
-    hle(audio, 0x95FD0C2Du, "sceAudioChangeChannelConfig", &Kernel::return_zero);
+    hle(audio, 0x95FD0C2Du, "sceAudioChangeChannelConfig", &Kernel::sceAudioChangeChannelConfig);
     hle(audio, 0xB7E1D8E7u, "sceAudioChangeChannelVolume", &Kernel::return_zero);
     hle(audio, 0x01562BA3u, "sceAudioOutput2Reserve", &Kernel::sceAudioOutput2Reserve);
     hle(audio, 0x2D53F36Eu, "sceAudioOutput2OutputBlocking", &Kernel::sceAudioOutput2OutputBlocking);
@@ -314,6 +314,12 @@ void Kernel::sceAudioOutputPanned(Ctx &ctx) {
 void Kernel::sceAudioSetChannelDataLen(Ctx &ctx) {
     const std::uint32_t channel = ctx.gpr[4];
     if (channel < audio_channels_.size()) audio_channels_[channel].samples = ctx.gpr[5];
+    finish(ctx, 0u);
+}
+
+void Kernel::sceAudioChangeChannelConfig(Ctx &ctx) {
+    const std::uint32_t channel = ctx.gpr[4];
+    if (channel < audio_channels_.size()) audio_channels_[channel].format = ctx.gpr[5];
     finish(ctx, 0u);
 }
 

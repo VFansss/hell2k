@@ -15,7 +15,8 @@ namespace pspjit {
 namespace {
 
 constexpr std::size_t kJitCacheSize = 16384u;
-constexpr std::uint32_t kBudgetSteps = 1u << 19u;
+// Yield back to Runtime::run() frequently so high-priority 5.8 ms SAS audio threads can preempt cleanly.
+constexpr std::uint32_t kBudgetSteps = 4096u;
 
 enum class SlotState : std::uint8_t { Empty, Counting, Pending, Compiled, Rejected };
 
