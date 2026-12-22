@@ -165,7 +165,7 @@ var Module = {
   setStatus: function (text) {
     if (!text) return;
     statusEl.textContent = text;
-    statusEl.className = text.startsWith('ISO error:') ? 'status err' : 'status';
+    statusEl.className = /^(ISO|Start) error:/.test(text) ? 'status err' : 'status';
   },
   pspVersion: function (ver) { if (versionBadge && ver) versionBadge.textContent = ver; },
   pspStatus: function (text) {

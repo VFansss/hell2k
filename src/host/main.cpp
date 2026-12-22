@@ -494,13 +494,14 @@ int main() {
     std::cerr << "[hell2k] version v" << HELL2K_VERSION << "\n";
     EM_ASM({ if (Module.pspVersion) Module.pspVersion("v" + UTF8ToString($0)); }, HELL2K_VERSION);
 #endif
-    if (std::ifstream("/game/EBOOT.BIN").good()) {
-        return hell2k_start_web() ? 0 : 1;
-    }
+    const bool preloaded = std::ifstream("/game/EBOOT.BIN").good();
     EM_ASM({
-        if (Module.pspStatus) Module.pspStatus("Drop your WTF: Work Time Fun (USA) .iso to play");
-        if (Module.pspNeedIso) Module.pspNeedIso();
-    });
+        if ($0) {
+            if (Module.pspReadyToPlay) Module.pspReadyToPlay();
+        } else if (Module.pspNeedIso) {
+            Module.pspNeedIso();
+        }
+    }, preloaded);
     return 0;
 }
 

@@ -98,7 +98,7 @@
     if (window.Module && Module.setStatus) Module.setStatus(message);
   }
 
-  async function bootIsoFile(file, cacheInOpfs) {
+  async function mountIsoFile(file, cacheInOpfs) {
     status("Indexing ISO9660 (" + formatMb(file.size) + ")…");
     const { entries, byLower } = await parseIso9660(file);
     const bootEntry = byLower.get("psp_game/sysdir/boot.bin");
@@ -124,14 +124,13 @@
     };
 
     if (cacheInOpfs) saveToOpfs(file);
-    if (window.hell2kOnBeforeStart) window.hell2kOnBeforeStart();
-    status("Booting hell2k…");
-    Module._hell2k_start_web();
   }
 
   let selectedFile = null;
   let selectedFromOpfs = false;
   let wired = false;
+  let preloaded = false;
+  let starting = false;
 
   function setStageState(state) {
     const stage = document.getElementById("stage");
@@ -159,7 +158,10 @@
     const stepDrop = document.getElementById("step-drop");
     const readyArchive = document.getElementById("ready-archive");
 
-    if (btn) btn.disabled = !selectedFile;
+    const canPlay = preloaded || !!selectedFile;
+    if (btn) btn.disabled = !canPlay || starting;
+    const clear = document.getElementById("btn-clear-iso");
+    if (clear) clear.hidden = preloaded;
     if (stepDrop) stepDrop.classList.toggle("is-done", !!selectedFile);
     if (dropzone) dropzone.classList.toggle("has-file", !!selectedFile);
     if (isoStatus) {
@@ -167,11 +169,13 @@
         ? selectedFile.name + " (" + formatMb(selectedFile.size) + ")"
         : "Nothing selected yet.";
     }
-    if (readyArchive && selectedFile) {
-      readyArchive.textContent = selectedFile.name + " (" + formatMb(selectedFile.size) + ") cached in this browser";
+    if (readyArchive) {
+      readyArchive.textContent = preloaded ? "Game data is ready."
+        : selectedFromOpfs && selectedFile
+          ? selectedFile.name + " (" + formatMb(selectedFile.size) + ") cached in this browser" : "";
     }
     if (reason) {
-      reason.textContent = selectedFile ? "" : "Choose your legal ISO file first.";
+      reason.textContent = canPlay ? "" : "Choose your legal ISO file first.";
     }
   }
 
@@ -187,7 +191,7 @@
     const reason = document.getElementById("play-reason");
 
     const pickFile = (file) => {
-      if (!file) return;
+      if (!file || starting) return;
       selectedFile = file;
       selectedFromOpfs = false;
       updatePlayUi();
@@ -211,30 +215,53 @@
 
     if (btnStart) {
       btnStart.addEventListener("click", async () => {
-        if (!selectedFile) return;
+        if (btnStart.disabled || starting || (!preloaded && !selectedFile)) return;
+        starting = true;
         btnStart.disabled = true;
+        if (btnClear) btnClear.disabled = true;
         if (reason) reason.textContent = "Starting…";
-        const shouldCache = !selectedFromOpfs && !!(rememberBox && rememberBox.checked);
+        let errorLabel = preloaded ? "Start error: " : "ISO error: ";
         try {
-          await bootIsoFile(selectedFile, shouldCache);
+          if (!preloaded) {
+            const shouldCache = !selectedFromOpfs && !!(rememberBox && rememberBox.checked);
+            await mountIsoFile(selectedFile, shouldCache);
+          }
+          errorLabel = "Start error: ";
+          if (window.hell2kOnBeforeStart) window.hell2kOnBeforeStart();
+          status("Starting…");
+          if (!Module._hell2k_start_web()) throw new Error("Unable to start the game.");
         } catch (err) {
+          starting = false;
           btnStart.disabled = false;
-          if (reason) reason.textContent = "ISO error: " + err.message;
-          status("ISO error: " + err.message);
+          if (btnClear) btnClear.disabled = false;
+          if (reason) reason.textContent = errorLabel + err.message;
+          status(errorLabel + err.message);
         }
       });
     }
 
     if (btnClear) {
       btnClear.addEventListener("click", async () => {
+        if (starting || preloaded) return;
+        btnClear.disabled = true;
+        if (btnStart) btnStart.disabled = true;
         await removeFromOpfs();
         selectedFile = null;
         selectedFromOpfs = false;
         setStageState("setup");
         updatePlayUi();
+        btnClear.disabled = false;
         status("Select your ISO to play");
       });
     }
+  }
+
+  function showPreloadedGame() {
+    preloaded = true;
+    wirePortalControls();
+    setStageState("ready");
+    updatePlayUi();
+    status("Ready to play");
   }
 
   function showIsoPicker() {
@@ -256,6 +283,7 @@
 
   window.hell2kSetStageState = setStageState;
   window.hell2kAttachIsoBridge = function (mod) {
+    mod.pspReadyToPlay = showPreloadedGame;
     mod.pspNeedIso = showIsoPicker;
   };
 })();
