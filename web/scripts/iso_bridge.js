@@ -94,8 +94,11 @@
     } catch {}
   }
 
+  function status(message) {
+    if (window.Module && Module.setStatus) Module.setStatus(message);
+  }
+
   async function bootIsoFile(file, cacheInOpfs) {
-    const status = (msg) => { if (window.Module && Module.setStatus) Module.setStatus(msg); };
     status("Indexing ISO9660 (" + formatMb(file.size) + ")…");
     const { entries, byLower } = await parseIso9660(file);
     const bootEntry = byLower.get("psp_game/sysdir/boot.bin");
@@ -188,6 +191,7 @@
       selectedFile = file;
       selectedFromOpfs = false;
       updatePlayUi();
+      status("ISO selected. Press Play.");
     };
 
     if (dropzone && input) {
@@ -216,7 +220,7 @@
         } catch (err) {
           btnStart.disabled = false;
           if (reason) reason.textContent = "ISO error: " + err.message;
-          if (window.Module && Module.setStatus) Module.setStatus("ISO error: " + err.message);
+          status("ISO error: " + err.message);
         }
       });
     }
@@ -228,6 +232,7 @@
         selectedFromOpfs = false;
         setStageState("setup");
         updatePlayUi();
+        status("Select your ISO to play");
       });
     }
   }
@@ -245,9 +250,7 @@
         setStageState("setup");
       }
       updatePlayUi();
-      if (window.Module && Module.setStatus) {
-        Module.setStatus(cached ? "Ready to play" : "Select your ISO to play");
-      }
+      status(cached ? "Ready to play" : "Select your ISO to play");
     });
   }
 

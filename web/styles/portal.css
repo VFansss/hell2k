@@ -297,7 +297,7 @@ body.immersive .portal-notice { display: none !important; }
 .saves {
   width: 100%; max-width: 900px; margin: 40px auto 0; scroll-margin-top: 16px;
 }
-.mobile-native { display: none; }
+.mobile-play { display: none; }
 .btn-platforms {
   display: inline-flex; align-items: center; gap: 4px;
   margin-left: 4px; padding-left: 8px;
@@ -423,7 +423,7 @@ body.touch.touch-running { overscroll-behavior: none; background: #000; color: #
 body.touch.touch-running .page { max-width: none; padding: 0; }
 body.touch.touch-running .site-header,
 body.touch.touch-running .stage-bar,
-body.touch.touch-running .mobile-native,
+body.touch.touch-running .mobile-play,
 body.touch.touch-running .saves,
 body.touch.touch-running .details,
 body.touch.touch-running .native-section,
@@ -475,7 +475,7 @@ body.touch.touch-running #profile:not([hidden]) {
 body.immersive { background: #000; color: #fff; overflow: hidden; }
 body.immersive .page { max-width: none; padding: 0; }
 body.immersive .site-header,
-body.immersive .mobile-native,
+body.immersive .mobile-play,
 body.immersive .saves,
 body.immersive .details,
 body.immersive .native-section,
@@ -634,23 +634,18 @@ body.immersive .stage-bar select option { color: #000; }
   .details { grid-template-columns: 1fr; gap: 28px; }
 }
 
-/* Keep the optional native download compact above the browser player. */
+/* Keep the play routes compact beneath Memory Card on a phone. */
 @media (max-width: 680px), (hover: none) and (pointer: coarse) {
-  .mobile-native {
+  .mobile-play {
     display: flex;
-    flex-direction: column;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 8px;
     width: 100%;
     max-width: 900px;
     margin: 0 auto 16px;
   }
-  .mobile-native-card {
-    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
-    padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm);
-    background: var(--panel);
-  }
-  .mobile-native-card p { margin: 0; font-size: 0.9rem; font-weight: 700; color: var(--text); }
-  .saves-head p { display: none; }
+  .mobile-play .btn { flex: 1 1 auto; min-height: 44px; }
+  .saves { margin: 0 auto 16px; }
 }
 
 @media (max-width: 560px) {

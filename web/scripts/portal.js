@@ -1,3 +1,24 @@
+// Keep keyboard and screen reader order aligned with the visible mobile layout.
+(function prioritizeMobileMemoryCard() {
+  var compact = matchMedia('(max-width: 680px), (hover: none) and (pointer: coarse)');
+  var memoryCard = document.getElementById('saves-section');
+  var play = document.getElementById('mobile-play');
+  var notice = document.getElementById('portal-notice');
+  var player = document.getElementById('player');
+
+  function updateOrder() {
+    if (compact.matches) {
+      notice.before(memoryCard, play);
+    } else {
+      notice.after(play);
+      player.after(memoryCard);
+    }
+  }
+
+  updateOrder();
+  compact.addEventListener('change', updateOrder);
+})();
+
 (function initPortalNotice() {
   var features = document.documentElement.dataset;
   var nativeDownloads = features.nativeDownloads === 'true';

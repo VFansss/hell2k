@@ -79,7 +79,7 @@
       <img class="logo" src="./icons/favicon.svg" alt="" width="44" height="44">
       <span class="brand-text">
         <span class="brand-name">@projectName@</span>
-        <span class="brand-tag">@gameTitle@ · portable PSP runtime in WebAssembly</span>
+        <span class="brand-tag">@gameTitle@</span>
       </span>
     </a>
     <nav class="header-nav" aria-label="Site">
@@ -103,19 +103,14 @@
       <button id="portal-notice-close" type="button" class="portal-notice-close" aria-label="Dismiss notice" title="Dismiss">&times;</button>
     </div>
 
-    <div class="mobile-native" data-feature="native-downloads">
-      <div class="mobile-native-card">
-        <p>Play offline on Windows or Android</p>
-        <a class="btn btn-accent mobile-native-btn" href="#download-native">
-          <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
-          <span>Download</span>
-          <span class="btn-platforms" aria-hidden="true">
-            <svg class="icon" aria-hidden="true"><use href="#i-windows" /></svg>
-            <svg class="icon" aria-hidden="true"><use href="#i-android" /></svg>
-          </span>
-        </a>
-      </div>
-    </div>
+    <nav id="mobile-play" class="mobile-play" aria-label="Play options">
+      <a class="btn btn-accent" href="#player">
+        <svg class="icon" aria-hidden="true"><use href="#i-play" /></svg><span>Play in browser</span>
+      </a>
+      <a class="btn" href="#download-native" data-feature="native-downloads">
+        <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg><span>Download native</span>
+      </a>
+    </nav>
 
     <section id="player" class="stage-area" aria-label="Game">
       <div id="stage" class="stage" data-state="loading">
@@ -222,7 +217,7 @@
     <section id="saves-section" class="saves" aria-labelledby="saves-heading">
       <div class="saves-head">
         <h2 id="saves-heading">Memory Card</h2>
-        <p>Inspect your save progress or back it up as a ZIP file.</p>
+        <p>Inspect your save progress, <span data-feature="memory-card-sync">sync it across devices, </span>or back it up as a ZIP file.</p>
       </div>
 
       <div class="tabs" role="tablist" aria-label="Manage savedata">
