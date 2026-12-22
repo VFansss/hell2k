@@ -39,23 +39,32 @@
     else if (force[1] === 'mobile') { isFirefox = false; isMobile = true; }
   }
 
-  var message = '';
-  if (isFirefox && features.firefoxNotice === 'true') {
-    message = isMobile
-      ? 'Firefox on mobile may run the game more slowly. Try a Chromium-based browser for better performance.'
-      : 'Firefox may run the game more slowly with its single-threaded WebGL path. Try a Chromium-based browser for better performance.';
+  var showFirefoxNotice = isFirefox && features.firefoxNotice === 'true';
+  if (showFirefoxNotice) {
+    var praise = document.createElement('strong');
+    praise.textContent = 'We love Firefox, but…';
+    var performanceNote = isMobile
+      ? ' This port uses single-threaded WebGL in Firefox, which can lower frame rates on mobile.'
+      : ' This port uses single-threaded WebGL in Firefox, which can lower frame rates.';
+    textEl.replaceChildren(
+      praise,
+      performanceNote + ' For smoother play, try a Chromium-based browser'
+    );
   } else if (isMobile && nativeDownloads && features.mobileNotice === 'true') {
-    message = 'On mobile, the native build can run faster and use less battery.';
+    textEl.textContent = 'On mobile, the native build can run faster and use less battery.';
+  } else {
+    return;
   }
-  if (!message) return;
 
-  textEl.textContent = message;
   if (nativeDownloads) {
     var downloadLink = document.createElement('a');
     downloadLink.href = '#download-native';
-    downloadLink.textContent = 'Get the native build.';
-    textEl.append(' ', downloadLink);
+    downloadLink.textContent = showFirefoxNotice ? 'try the native build' : 'Get the native build';
+    textEl.append(showFirefoxNotice ? ' or ' : ' ', downloadLink, '.');
+  } else {
+    textEl.append('.');
   }
+  if (showFirefoxNotice) textEl.append(' Thanks for helping keep the web open and independent.');
   box.hidden = false;
   if (closeBtn) {
     closeBtn.addEventListener('click', function () {
