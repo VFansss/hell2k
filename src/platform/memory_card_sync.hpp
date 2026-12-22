@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Cross-platform Memory Card Sync engine for hell2k (BH2000.BIN parser, HKDF-SHA256,
 // Windows CNG BCrypt ECDH P-256 + AES-256-GCM E2EE, and WinHTTP HTTPS/WSS relay client).
-// Wire-compatible with web/memory_card.js and Android MemoryCardEngine.java.
+// Wire-compatible with web/scripts/memory_card.js and Android MemoryCardEngine.java.
 
 #pragma once
 

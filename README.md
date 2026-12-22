@@ -182,6 +182,7 @@ See [`BUILDING.md`](BUILDING.md) for native desktop/SDL3 builds, Android APK bui
 ## Documentation
 
 - [`BUILDING.md`](BUILDING.md) — Prerequisites, native/web/Android build profiles, local ISO extraction, and AOT recompilation
+- [`docs/WEB_PORTAL.md`](docs/WEB_PORTAL.md) ? Web portal UX, architecture, and customization guide
 - [`COMPATIBILITY.md`](COMPATIBILITY.md) — Playtest compatibility matrix for all 40 jobs, 10 tools, and core system modes
 - [`SAVEDATA.md`](SAVEDATA.md) — Complete `ULUS10172DATA00/BH2000.BIN` and `TBB 151` savegame binary specification
 - [`docs/LEARNINGS.md`](docs/LEARNINGS.md) — Living engineering journal of verified addresses, HLE coverage, traps, and architecture decisions

@@ -45,3 +45,20 @@ The standalone MIT dynamic JIT library (`src/jit/`, WebAssembly + ARM64 backends
 - **Web A/B benchmark:** append `?profile&jit=1` vs `?profile&jit=0` to the URL.
 - **Native / Headless A/B benchmark:** pass `--jit` or `--no-jit` on the command line.
 - **Android A/B benchmark:** toggle **"Dynamic ARM64 JIT (faster non-AOT)"** in the launcher screen.
+
+## Web portal configuration
+
+See the [web portal design and reuse guide](docs/WEB_PORTAL.md) for UX principles, source layout, and how to adapt the portal to another game.
+
+Edit [`config/web-portal.json`](config/web-portal.json) to set the site title, repository URL, and disc label. Choose a stylesheet by its name in [`web/themes/`](web/themes), or set `theme` to an empty string to use the base layout and palette. Set `themeColor` to match the browser chrome to your theme.
+
+| Switch | Effect when disabled |
+| --- | --- |
+| `nativeDownloads` | Hides native download links, the download section, and the mobile download prompt. |
+| `memoryCardSync` | Disables the web sync dialog and its entry points. Local save status and ZIP backups remain available. |
+| `firefoxNotice` | Suppresses the Firefox performance notice. |
+| `mobileNotice` | Suppresses the mobile performance notice. This notice requires native downloads. |
+
+Vite reads this file live. Static builds resolve it when CMake configures the portal. The shared [asset manifest](web/assets.json) maps source files to their published URLs, including original icons in [`packaging/web/icons/`](packaging/web/icons). GitHub Pages installs the `web-portal` component from the zero-preload interpreter build. That component is available only for zero-preload interpreter builds.
+
+To reuse the portal, keep the page, scripts, and base styles in `web/`, and supply your own project config, theme, and icons. Adapt the runtime and game-specific integrations in the ISO bridge, save parser, and touch controls to match your target.

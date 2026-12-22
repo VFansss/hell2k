@@ -1,0 +1,15 @@
+{
+  "projectName": "hell2k",
+  "gameTitle": "WTF: Work Time Fun",
+  "alternateTitle": "Baito Hell 2000",
+  "discId": "ULUS-10172",
+  "discVersion": "v1.01",
+  "isoLabel": "WTF (USA).iso",
+  "repository": "https://github.com/VFansss/hell2k",
+  "theme": "wtf",
+  "themeColor": "#202223",
+  "nativeDownloads": true,
+  "memoryCardSync": true,
+  "firefoxNotice": true,
+  "mobileNotice": true
+}

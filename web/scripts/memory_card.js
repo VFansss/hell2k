@@ -641,7 +641,7 @@
         });
       }
     }
-    this.emit("status", "Savegame sent — waiting for verification...");
+    this.emit("status", "Savegame sent, waiting for verification...");
   };
 
   MemoryCardSession.prototype.requestSaveFromPeer = async function () {
@@ -748,10 +748,13 @@
       "</div>"
     );
   }
+  if (typeof window !== "undefined") {
+    window.hell2kRenderSaveCardHtml = renderSaveCardHtml;
+  }
 
   function initMemoryCardUi() {
     var modal = document.getElementById("mc-modal");
-    if (!modal) return;
+    if (!modal || document.documentElement.dataset.memoryCardSync === "false") return;
 
     var openBtn = document.getElementById("memory-card-btn");
     var closeBtn = document.getElementById("mc-close");
@@ -840,7 +843,7 @@
         healthBadge.textContent = "\u25CF Offline";
         healthBadge.className = "mc-health err";
         showError("Sync service is offline (" + (res.error || "unreachable") + "). Sync actions are disabled.");
-        setStatus("Offline — local save recap is still available.");
+        setStatus("Offline. Local save recap is still available.");
       }
       applyOnlineState();
     }

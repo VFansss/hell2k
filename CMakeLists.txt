@@ -184,32 +184,18 @@ function(hell2k_add_runner target_name is_interp)
             -sALLOW_TABLE_GROWTH=1
             -sMIN_WEBGL_VERSION=2
             -sMAX_WEBGL_VERSION=2
-            "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html"
+            "--shell-file=${CMAKE_CURRENT_BINARY_DIR}/portal-shell.html"
         )
         if(NOT HELL2K_ZERO_PRELOAD)
             target_link_options(${target_name} PRIVATE "--preload-file=${HELL2K_PRELOAD_DIR}@/game")
         endif()
-        set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
-        add_custom_command(TARGET ${target_name} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${CMAKE_CURRENT_SOURCE_DIR}/web/coi-serviceworker.js"
-                "${CMAKE_CURRENT_SOURCE_DIR}/web/iso_bridge.js"
-                "${CMAKE_CURRENT_SOURCE_DIR}/web/webcodecs_video.js"
-                "${CMAKE_CURRENT_SOURCE_DIR}/web/savedata_parser.js"
-                "${CMAKE_CURRENT_SOURCE_DIR}/web/memory_card.js"
-                "${CMAKE_CURRENT_SOURCE_DIR}/web/touch_overlay.js"
-                "${CMAKE_CURRENT_SOURCE_DIR}/config/controls.json"
-                "${CMAKE_CURRENT_SOURCE_DIR}/web/favicon.ico"
-                "${CMAKE_CURRENT_SOURCE_DIR}/web/favicon.svg"
-                "${CMAKE_CURRENT_SOURCE_DIR}/web/apple-touch-icon.png"
-                "${CMAKE_CURRENT_SOURCE_DIR}/web/icon-192.png"
-                "${CMAKE_CURRENT_SOURCE_DIR}/web/icon-512.png"
-                "$<TARGET_FILE_DIR:${target_name}>"
-        )
+        set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/portal-shell.html")
     endif()
 endfunction()
 
 if(EMSCRIPTEN)
+    include(cmake/WebPortal.cmake)
+    hell2k_prepare_web_portal()
     if(HELL2K_PURE_INTERPRETER)
         hell2k_add_runner(hell2k_web ON)
     else()

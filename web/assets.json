@@ -1,0 +1,16 @@
+{
+  "coi-serviceworker.js": "web/scripts/coi-serviceworker.js",
+  "scripts/iso_bridge.js": "web/scripts/iso_bridge.js",
+  "scripts/portal.js": "web/scripts/portal.js",
+  "scripts/webcodecs_video.js": "web/scripts/webcodecs_video.js",
+  "scripts/savedata_parser.js": "web/scripts/savedata_parser.js",
+  "scripts/memory_card.js": "web/scripts/memory_card.js",
+  "scripts/touch_overlay.js": "web/scripts/touch_overlay.js",
+  "styles/portal.css": "web/styles/portal.css",
+  "controls.json": "config/controls.json",
+  "icons/favicon.ico": "packaging/web/icons/favicon.ico",
+  "icons/favicon.svg": "media/logo.svg",
+  "icons/apple-touch-icon.png": "packaging/web/icons/apple-touch-icon.png",
+  "icons/icon-192.png": "packaging/web/icons/icon-192.png",
+  "icons/icon-512.png": "packaging/web/icons/icon-512.png"
+}

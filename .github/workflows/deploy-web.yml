@@ -35,16 +35,9 @@ jobs:
       - name: Prepare GitHub Pages artifact (legal check + asset verification)
         run: |
           python3 build.py publish-check
-          mkdir -p dist-pages
-          cp build/web-zero/index.html build/web-zero/index.js build/web-zero/index.wasm \
-             build/web-zero/coi-serviceworker.js build/web-zero/iso_bridge.js \
-             build/web-zero/webcodecs_video.js build/web-zero/savedata_parser.js \
-             build/web-zero/memory_card.js build/web-zero/touch_overlay.js \
-             build/web-zero/controls.json build/web-zero/favicon.ico \
-             build/web-zero/favicon.svg build/web-zero/apple-touch-icon.png \
-             build/web-zero/icon-192.png build/web-zero/icon-512.png dist-pages/
+          cmake --install build/web-zero --component web-portal --prefix dist-pages
           test -f dist-pages/index.wasm
-          test -f dist-pages/touch_overlay.js
+          test -f dist-pages/scripts/portal.js
           test -f dist-pages/controls.json
           test ! -f dist-pages/index.data
       - uses: actions/upload-pages-artifact@v3
