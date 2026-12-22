@@ -129,7 +129,7 @@ Measured natively on Windows with **Emscripten 7.0.1 + Ninja** and **Microsoft E
 - **GE Lines & Line Strips (`type == 1, 2`):** Implemented screen-space quad line rasterization in `src/host/ge.cpp` (previously unimplemented no-op).
 - **VFPU Completeness Audit:** Scanned all `BOOT.BIN` `.text` instructions (`0x08900000`–`0x089F0448`) — **0 remaining unhandled VFPU0/1/4/7 opcodes** after patch `0011` (`vcrs.t` + `vdet.p`).
 - **Real `.pmf` MPEG-PS Demuxing + WebCodecs H.264:** Wired `hell2k::demux_psmf_packs()` + `web/webcodecs_video.js` into `src/host/mpeg.cpp` (`sceMpegGetAvcAu` / `sceMpegAvcDecode`) with clean drain fallback when WebCodecs is unavailable.
-- **Copyable Diagnostics (`Copy diag` button in `web/shell.html`):** One-click clipboard export of URL, browser UA, `crossOriginIsolated`, FPS, `?profile` metrics (`game | GE | GL | draws | readbacks`), and last 80 log lines.
+- **Copyable Diagnostics (`Copy diag` button in `web/index.html`):** One-click clipboard export of URL, browser UA, `crossOriginIsolated`, FPS, `?profile` metrics (`game | GE | GL | draws | readbacks`), and last 80 log lines.
 
 ---
 
@@ -167,7 +167,7 @@ Measured natively on Windows with **Emscripten 7.0.1 + Ninja** and **Microsoft E
 - **Tier 1 — Fast Basic-Block MIPS Interpreter (`patches/0012-interpreter-basic-block-cache-and-fast-ram-dispatch.patch`):**
   - 16K direct-mapped pre-decoded `BasicBlock` cache (up to 64 inline `FastOp`s per block, O(1) overlay-tag validation for `>= 0x09F00000`), direct Main-RAM pointer fast-path for loads/stores, cached `target_is_registered`/`fallthrough_is_registered` flags, self-loop fast chaining (`goto RUN_BB`), and inlined hot ALU/bit/mul/scalar-FPU ops (`Lw`/`Sw`/`Addiu`/`Lwc1`/`Swc1`/`AddS`/`MulS`/`Seb`/`Seh`/`Ext`/`Ins`/`Mult`/`Mflo`/`FpuCompare`, etc.).
   - Measured on 300 frames of `BOOT.BIN`: **5.75× faster** on heavy CPU boot/decompression (`92.2 ms → 16.0 ms/frame`) and **2.2× faster** in steady-state (`5.9 ms → 2.7 ms/frame`).
-  - Enabled `-O3 -msimd128` on `psprecomp_core` under Emscripten and tuned `web/shell.html` AudioWorklet pacing (120 ms target, soft fade on underrun).
+  - Enabled `-O3 -msimd128` on `psprecomp_core` under Emscripten and tuned AudioWorklet pacing (120 ms target, soft fade on underrun).
 - **100% Local AOT Static Recompilation (`BOOT.BIN` + all 50 overlays):**
   - `tools/recomp_overlays.py` (invoked by `py build.py recomp`) extracts all 50 CodeWarrior `MWo3` overlays (`64-byte header + pre-linked code + bss`, zero relocations, all mapped at `0x09F19200`) and generates 16 KB-span AOT units (`91,849` entry points across 50 overlays) + `overlay_table.cpp` with O(1) entry bitsets.
   - `src/host/overlay_dispatch.cpp` resolves the active overlay via its 256-byte FNV-1a hash and dispatches directly to native AOT units, logging any miss once and falling back to the basic-block interpreter.
@@ -204,7 +204,7 @@ Because public GitHub Releases and GitHub Pages builds must stay `HELL2K_PURE_IN
     - **Live & Rolling Monitor (`/monitor`, `/monitor/api/{live,summary,events}`):** token-gated (`MONITOR_TOKEN`, 404 when unset, 401 at edge before waking `HubObject`), zero PII/payloads, live breakdown (`memory-card` vs `adhoc`), hourly/7d/30d rolling summaries, daily Cloudflare Free Tier quota meter (100k req/day, soft cap 80k).
     - **Preserved mock API:** `/api/health`, `/api/daily`, `/api/leaderboard/:game`, `/api/rooms` kept intact.
   - **Deployed Cloudflare Worker:** `https://hell2k-server.sss-net.workers.dev` (51.91 KiB / 14.83 KiB gzip, 3 ms startup).
-- **Web Memory Card Client (`web/savedata_parser.js`, `web/memory_card.js`, `web/shell.html`, `web/iso_bridge.js`):**
+- **Web Memory Card Client (`web/scripts/savedata_parser.js`, `web/scripts/memory_card.js`, `web/index.html`, `web/scripts/iso_bridge.js`):**
   - Clean-room MIT `BH2000.BIN` JS parser extracts player name, file/in-game date, money, jobs unlocked, tools unlocked, trinkets owned (unique & total), titles, play time, and SHA-256 hash.
   - Zero-dependency WebCrypto E2EE: ECDH P-256 + HKDF-SHA256 + 4-digit SAS visual verification + AES-256-GCM + native `CompressionStream('gzip')` (auto-negotiates raw chunked mode via `supportsGzip` when talking to Windows C++), paired auto-reconnect via HMAC-derived `pairId`, live `GET /health` badge that disables Worker sync actions when offline, automatic `.bak` safety backup before overwriting, and awaited `FS.syncfs(false)` flush to IndexedDB.
   - Accessible from the toolbar, from the mobile ISO picker before loading an ISO, and in-game via `System -> SAVE SYNC`.
@@ -218,7 +218,7 @@ Because public GitHub Releases and GitHub Pages builds must stay `HELL2K_PURE_IN
   - Launchable immediately from `LauncherActivity` ("Memory Card Sync (E2EE)") OR in-game via `System -> SAVE SYNC` -> `GameActivity.nativeConsumeSaveSyncRequested()`.
 - **Confirmed Cross-Platform Sync Fixes & Traps (2026-12-20):**
   - **Android `WssClient` 32-bit shift overflow (`message is too large: 525755536760361 > 33554432`):** When sending a raw Base64 chunk (`> 65535` bytes) to Windows (`supportsGzip: false`), `WssClient.sendFrame` shifted a 32-bit `int len` right by `56..32` bits (`len >>> (i * 8)`). In Java, `int` shifts wrap mod 32, duplicating the low 32 bits into the high 32 bits of the 64-bit WebSocket payload length (`0x0001DE280001DE28`!). Fixed by widening `long len64 = len & 0xFFFFFFFFL;` AND lowering chunk size to `44000` Base64 chars across Web, Desktop, and Android (so encrypted frames stay ~59 KB < 65,535 B 16-bit WS length and well under the 160 KB server frame cap). Also bumped `server/config.json` `memory_card.session_max_kb` to `2048` so multiple round-trip transfers comfortably fit in one session.
-  - **`BH2000.BIN` `main_db.money` is stored in cents:** `147` represents `$1.47` and `14` represents `$0.14` (matches in-game display where jobs pay e.g. `$0.01`–`$0.50` per task). All three clients (`web/memory_card.js`, `memory_card_sync.cpp`, `SaveSummary.java`, `LauncherActivity.java`) now format money with 2 decimal places (`$X.XX`).
+  - **`BH2000.BIN` `main_db.money` is stored in cents:** `147` represents `$1.47` and `14` represents `$0.14` (matches in-game display where jobs pay e.g. `$0.01`–`$0.50` per task). All three clients (`web/scripts/memory_card.js`, `memory_card_sync.cpp`, `SaveSummary.java`, `LauncherActivity.java`) now format money with 2 decimal places (`$X.XX`).
   - **Android in-game `Close` crash:** Starting an opaque `MemoryCardActivity` on top of `GameActivity` (`SDLActivity`) caused Android to tear down `SDLSurface` (`onNativeSurfaceDestroyed`), invalidating the EGL context while `GeGl` still held live GL objects. Fixed by rendering a reusable `MemoryCardView` directly inside `GameActivity.mLayout` while pausing emulation cleanly via JNI `nativeSetPaused(true/false)` (and routing key events via `getWindow().superDispatchKeyEvent` with `mSurface.setFocusable(false)` so gamepad navigation works cleanly without touching the EGL surface).
   - **Android AOT speed trap in fresh worktrees:** A fresh git worktree does not contain gitignored `work/generated/hell2k/`, so building Android without `-Phell2k.aot=true` (or missing `work/generated/`) falls back to `no_generated.cpp` (Pure MIPS Interpreter, very slow on phone). Always ensure `work/generated/hell2k/` is generated (or copied from the main workspace) and build Android with AOT enabled (`py build.py build android --abis arm64-v8a --aot` / `-Phell2k.aot=true`).
   - **Android `NetworkOnMainThreadException` on Back/Cancel & Windows `(Non risponde)` on Disconnect:** Calling `WssClient.close()` synchronously from Android UI handlers wrote a WebSocket CLOSE frame on the main thread (crashing Android), while Windows `stop_ws()` called blocking `WinHttpWebSocketClose` + `ws_thread.join()` on the SDL main thread (freezing the window). Fixed by making `WssClient.close()` fully asynchronous on a daemon thread + `AtomicLong sessionGen` in `MemoryCardEngine`, and refactoring Windows `MemoryCardController` to `std::shared_ptr<Impl>` + `WsHandleBox` with detached handle-close & generation tokens (0 ms main-thread disconnect).
@@ -251,8 +251,10 @@ Because public GitHub Releases and GitHub Pages builds must stay `HELL2K_PURE_IN
   - **Chrome Mobile (Android, WebAssembly JIT):** verified smooth playability and clean audio across menus, emails, and Pendemonium.
   - **Firefox Mobile (Android, WebAssembly JIT):** clean full-speed audio (frame rate still constrained by Firefox's single-thread WebGL/OffscreenCanvas limitations).
 
+---
 
+## 13. Reusable Web Portal
 
-
-
-
+- `web/index.html` doubles as the Emscripten shell. Its classic `scripts/portal.js` must run before Emscripten's generated script so the runtime receives the global `Module` configuration.
+- `config/web-portal.json` selects project identity, theme, notices, native downloads, and Memory Card Sync. The sync switch controls the web UI and its entry points while preserving status and ZIP import/export.
+- CMake and Vite share `web/assets.json`. The service worker stays at the published root to control the whole site. The zero-preload interpreter's CMake install component stages only the manifest assets, the selected theme, and the HTML/JS/WASM runtime.

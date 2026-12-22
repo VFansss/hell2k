@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Cross-platform E2EE Memory Card Sync engine for Android.
-// 100% wire-compatible with web/memory_card.js and Windows C++ memory_card_sync.cpp.
+// 100% wire-compatible with web/scripts/memory_card.js and Windows C++ memory_card_sync.cpp.
 package org.hell2k.app;
 
 import android.content.Context;

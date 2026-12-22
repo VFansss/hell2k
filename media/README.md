@@ -16,7 +16,7 @@ Derived from [`logo.svg`](logo.svg) (committed so builds work without extra imag
 | Platform | Files |
 | :--- | :--- |
 | **Windows** | `packaging/windows/hell2k.ico` (embedded in `hell2k.exe` via `packaging/windows/hell2k.rc`) |
-| **Web** | `web/favicon.ico`, `web/favicon.svg`, `web/apple-touch-icon.png`, `web/icon-192.png`, `web/icon-512.png` |
+| **Web** | [`packaging/web/icons/`](../packaging/web/icons) and [`logo.svg`](logo.svg) as the SVG favicon |
 | **Android** | `android/app/src/main/res/mipmap-*/ic_launcher.png` (`mdpi` through `xxxhdpi`) |
 
 ## Regenerating `social-preview.png`

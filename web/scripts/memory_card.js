@@ -754,7 +754,7 @@
 
   function initMemoryCardUi() {
     var modal = document.getElementById("mc-modal");
-    if (!modal) return;
+    if (!modal || document.documentElement.dataset.memoryCardSync === "false") return;
 
     var openBtn = document.getElementById("memory-card-btn");
     var closeBtn = document.getElementById("mc-close");

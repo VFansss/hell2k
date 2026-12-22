@@ -5,8 +5,8 @@ import { startServer } from '../src/bun/server';
 import { mapServerConfig, type RawServerConfig } from '../src/core/config';
 
 // Load clean-room browser modules directly in Bun (WebCrypto + TextDecoder are standard globals).
-await import('../../web/savedata_parser.js');
-await import('../../web/memory_card.js');
+await import('../../web/scripts/savedata_parser.js');
+await import('../../web/scripts/memory_card.js');
 
 interface SaveParserApi {
   summarizeSave(bytes: Uint8Array, mtimeMs?: number): {
@@ -218,7 +218,7 @@ function buildSyntheticSave(): Uint8Array {
   return out;
 }
 
-describe('web/savedata_parser.js', () => {
+describe('web/scripts/savedata_parser.js', () => {
   test('extracts player name, date, money, jobs, tools, and trinkets accurately', async () => {
     const bin = buildSyntheticSave();
     const mtime = Date.UTC(2026, 11, 20, 14, 30, 0);
@@ -242,7 +242,7 @@ describe('web/savedata_parser.js', () => {
   });
 });
 
-describe('web/memory_card.js E2EE crypto', () => {
+describe('web/scripts/memory_card.js E2EE crypto', () => {
   test('ECDH P-256 derives identical AES-256-GCM key, pairId, and 4-digit SAS on both peers', async () => {
     const a = await g.Hell2kMemoryCard.generateEcdhPair();
     const b = await g.Hell2kMemoryCard.generateEcdhPair();
