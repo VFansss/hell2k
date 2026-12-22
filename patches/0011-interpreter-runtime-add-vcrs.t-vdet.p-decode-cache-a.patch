@@ -1,0 +1,114 @@
+From ffe54f7ea6c8018c87e4518a354c11e453f85e0a Mon Sep 17 00:00:00 2001
+From: hell2k <dev@localhost>
+Date: Sat, 19 Dec 2026 23:41:38 +0100
+Subject: [PATCH] interpreter, runtime: add vcrs.t/vdet.p, decode cache, and
+ AOT internal-entry fallback
+
+---
+ src/interpreter.cpp | 43 +++++++++++++++++++++++++++++++++++++++++--
+ src/runtime.cpp     |  9 +++++++++
+ 2 files changed, 50 insertions(+), 2 deletions(-)
+
+diff --git a/src/interpreter.cpp b/src/interpreter.cpp
+index efc08c2..8ac944d 100644
+--- a/src/interpreter.cpp
++++ b/src/interpreter.cpp
+@@ -3,6 +3,7 @@
+ #include "psprecomp/common.hpp"
+ #include "psprecomp/decoder.hpp"
+ 
++#include <array>
+ #include <bit>
+ #include <cmath>
+ #include <cstdint>
+@@ -213,6 +214,28 @@ void vmmul(AllegrexContext &ctx, std::uint32_t w) {
+ bool extra_vfpu(Runtime &rt, AllegrexContext &ctx, std::uint32_t w) {
+     const std::uint32_t major = w >> 26u, group = (w >> 21u) & 31u, op = (w >> 16u) & 31u;
+     const std::uint32_t length = vector_length(w), destination = w & 0x7Fu, source = (w >> 8u) & 0x7Fu;
++    if (major == 0x19u) {
++        const std::uint32_t sub = (w >> 23u) & 7u;
++        const std::uint32_t target = (w >> 16u) & 0x7Fu;
++        if (sub == 5u) { // vcrs.t: (s.y*t.z, s.z*t.x, s.x*t.y)
++            float a[4]{}, b[4]{}, r[4]{};
++            ctx.read_vfpu_vector_with_source_prefix(a, source, 3u, 0u);
++            ctx.read_vfpu_vector_with_source_prefix(b, target, 3u, 1u);
++            r[0] = a[1] * b[2];
++            r[1] = a[2] * b[0];
++            r[2] = a[0] * b[1];
++            ctx.write_vfpu_vector_with_destination_prefix(r, destination, 3u);
++            return true;
++        }
++        if (sub == 6u) { // vdet.p: s.x*t.y - s.y*t.x
++            float a[4]{}, b[4]{}, r[4]{};
++            ctx.read_vfpu_vector_with_source_prefix(a, source, 2u, 0u);
++            ctx.read_vfpu_vector_with_source_prefix(b, target, 2u, 1u);
++            r[0] = a[0] * b[1] - a[1] * b[0];
++            ctx.write_vfpu_vector_with_destination_prefix(r, destination, 1u);
++            return true;
++        }
++    }
+     if (major == 0x34u && group == 1u && op <= 3u) {
+         ctx.execute_vfpu_vrnd(destination, source, length, op);
+         return true;
+@@ -616,6 +639,22 @@ void run_dynamic_code(Runtime &rt, AllegrexContext &ctx) {
+     else interpret(rt, ctx);
+ }
+ 
++struct DecodeCacheSlot {
++    std::uint32_t word{0xFFFFFFFFu};
++    DecodedInstruction decoded{};
++};
++
++thread_local std::array<DecodeCacheSlot, 65536u> g_decode_cache{};
++
++inline const DecodedInstruction &cached_decode(std::uint32_t pc, std::uint32_t word) {
++    auto &slot = g_decode_cache[(pc >> 2u) & 0xFFFFu];
++    if (slot.word != word) {
++        slot.decoded = decode_allegrex(word);
++        slot.word = word;
++    }
++    return slot.decoded;
++}
++
+ void interpret(Runtime &rt, AllegrexContext &ctx) {
+     auto &m = rt.memory();
+     for (std::uint32_t step = 0; step < kBudget; ++step) {
+@@ -625,13 +664,13 @@ void interpret(Runtime &rt, AllegrexContext &ctx) {
+             rt.stop("No recompiled function registered at " + hex32(pc));
+             return;
+         }
+-        const DecodedInstruction d = decode_allegrex(m.load32(pc));
++        const DecodedInstruction &d = cached_decode(pc, m.load32(pc));
+         if (!d.has_delay_slot()) {
+             if (!execute(rt, ctx, d, pc)) return;
+             ctx.pc = pc + 4u;
+             continue;
+         }
+-        const DecodedInstruction slot = decode_allegrex(m.load32(pc + 4u));
++        const DecodedInstruction &slot = cached_decode(pc + 4u, m.load32(pc + 4u));
+         if (slot.is_control_flow()) {
+             rt.unsupported(pc + 4u, slot.word, "control flow in delay slot");
+             return;
+diff --git a/src/runtime.cpp b/src/runtime.cpp
+index 99778b3..d784f7c 100644
+--- a/src/runtime.cpp
++++ b/src/runtime.cpp
+@@ -1125,6 +1125,15 @@ bool Runtime::stopped() const noexcept { return stopped_; }
+ const std::string &Runtime::stop_reason() const noexcept { return stop_reason_; }
+ 
+ void Runtime::unsupported(std::uint32_t pc, std::uint32_t instruction, const std::string &reason) {
++    if (g_missing_code_handler != nullptr &&
++        ((instruction == 0u && reason == "invalid internal function entry") ||
++         reason.find("not lowered yet") != std::string::npos)) {
++        if (pc != 0u) {
++            cpu_.pc = pc;
++        }
++        g_missing_code_handler(*this, cpu_);
++        return;
++    }
+     stop("Unsupported Allegrex instruction " + hex32(instruction) + " at " + hex32(pc) + ": " + reason);
+ }
+ 
+-- 
+2.56.1.windows.1
+

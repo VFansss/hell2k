@@ -1,2 +1,44 @@
-# Reference materials (ISOs, third-party repositories, etc.)
+# Reference materials (ISOs, third-party repositories, local notes)
 .references/
+
+# Local working directories (extracted disc assets, generated C++, fetched framework)
+_local/
+work/
+build/
+dist/
+out/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+*.apk
+*.aab
+
+# Copyrighted PSP game data (never commit anywhere in the repo)
+*.iso
+*.cso
+*.pbp
+*.prx
+*.pmf
+*.sgb
+*.pkb
+*.pkh
+BOOT.BIN
+EBOOT.BIN
+PARAM.SFO
+*_bootbin.dat
+*_ol_rel.bin
+
+# Python / Node / OS / Editor
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+node_modules/
+.DS_Store
+Thumbs.db
+*.user
+*.suo
+.vscode/
+.idea/

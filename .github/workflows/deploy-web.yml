@@ -1,0 +1,62 @@
+name: Deploy Web (Zero-Build WASM + Dynamic JIT to GitHub Pages)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master, main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build-web-zero:
+    name: Build WebAssembly + Dynamic WASM JIT (0 bytes game data)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: "latest"
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Setup PSPRecomp (clean runtime only)
+        run: python3 build.py setup --no-tools --no-web-deps
+      - name: Build Zero-Preload WebAssembly + Dynamic WASM JIT bundle
+        run: python3 build.py build web-zero -j4
+      - name: Prepare GitHub Pages artifact (legal check + asset verification)
+        run: |
+          python3 build.py publish-check
+          mkdir -p dist-pages
+          cp build/web-zero/index.html build/web-zero/index.js build/web-zero/index.wasm \
+             build/web-zero/coi-serviceworker.js build/web-zero/iso_bridge.js \
+             build/web-zero/webcodecs_video.js build/web-zero/savedata_parser.js \
+             build/web-zero/memory_card.js build/web-zero/touch_overlay.js \
+             build/web-zero/controls.json build/web-zero/favicon.ico \
+             build/web-zero/favicon.svg build/web-zero/apple-touch-icon.png \
+             build/web-zero/icon-192.png build/web-zero/icon-512.png dist-pages/
+          test -f dist-pages/index.wasm
+          test -f dist-pages/touch_overlay.js
+          test -f dist-pages/controls.json
+          test ! -f dist-pages/index.data
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-pages
+
+  deploy:
+    needs: build-web-zero
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

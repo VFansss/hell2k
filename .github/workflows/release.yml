@@ -1,0 +1,181 @@
+name: Release (Zero-Game-Code Public Builds)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  hygiene-gate:
+    name: Legal Hygiene Gate (publish_check)
+    runs-on: ubuntu-latest
+    outputs:
+      prerelease: ${{ steps.tag-info.outputs.prerelease }}
+      release_tag: ${{ steps.tag-info.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Verify zero game assets or generated C++
+        run: |
+          test ! -d work/generated
+          python3 build.py publish-check
+      - id: tag-info
+        name: Inspect release tag & verify VERSION match
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          expected="v$(tr -d ' \r\n' < VERSION)"
+          echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF}" == refs/tags/v* && "$tag" != "$expected" ]]; then
+            echo "::error::Tag '$tag' does not match VERSION file ('$expected'). Update VERSION before tagging."
+            exit 1
+          fi
+          if [[ "$tag" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-desktop:
+    name: Desktop Zero-Game-Code (${{ matrix.label }})
+    needs: hygiene-gate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: win-x64
+            archive: hell2k-win-x64.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Setup PSPRecomp (clean runtime only, no game codegen)
+        run: python build.py setup --no-tools --no-web-deps
+      - name: Build Zero-Game-Code SDL3 executable (0 bytes game code)
+        run: |
+          cmake --preset native-sdl3 -DHELL2K_PURE_INTERPRETER=ON -DHELL2K_ENABLE_JIT=ON
+          cmake --build build/win-x64 --target hell2k_sdl3 -j4
+      - name: Verify zero generated game code
+        run: |
+          python -c "import pathlib, sys; sys.exit(1 if pathlib.Path('work/generated').exists() else 0)"
+      - name: Stage & package (Windows)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/hell2k/config | Out-Null
+          Copy-Item build/win-x64/hell2k.exe dist/hell2k/
+          Copy-Item build/win-x64/SDL3.dll dist/hell2k/
+          Copy-Item config/controls.json dist/hell2k/config/
+          Copy-Item LICENSE, THIRD_PARTY_LICENSES.md, README.md dist/hell2k/
+          Compress-Archive -Path dist/hell2k/* -DestinationPath ${{ matrix.archive }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.label }}
+          path: ${{ matrix.archive }}
+
+  build-android:
+    name: Android Dynamic ARM64 JIT APK (arm64-v8a)
+    needs: hygiene-gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Setup PSPRecomp (clean runtime only)
+        run: python3 build.py setup --no-tools --no-web-deps
+      - name: Build Zero-Game-Code ARM64 JIT APK (0 bytes game code, BYO-ISO)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug -Phell2k.abis=arm64-v8a -Phell2k.aot=false
+      - name: Verify zero game assets inside APK
+        run: |
+          python3 -c "
+          import zipfile, sys
+          with zipfile.ZipFile('android/app/build/outputs/apk/debug/app-debug.apk') as z:
+              bad = [n for n in z.namelist() if n.lower().endswith(('.iso','.pkb','.pkh','.pmf','.prx')) or 'boot.bin' in n.lower()]
+              if bad:
+                  print('FORBIDDEN GAME ASSETS IN APK:', bad)
+                  sys.exit(1)
+          print('APK verified clean: 0 game assets.')
+          "
+          cp android/app/build/outputs/apk/debug/app-debug.apk hell2k-android-arm64.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android-arm64
+          path: hell2k-android-arm64.apk
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [hygiene-gate, build-desktop, build-android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # full history + tags for direct-commit release notes
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: sha256sum * > SHA256SUMS.txt
+      - name: Create GitHub Release (auto-generated PR + direct-commit notes)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.hygiene-gate.outputs.release_tag }}
+          IS_PRERELEASE: ${{ needs.hygiene-gate.outputs.prerelease }}
+        run: |
+          flags=()
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            flags+=(--prerelease)
+          fi
+          shopt -s nullglob
+          assets=(release-assets/*)
+          downloads="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
+          owner="${GITHUB_REPOSITORY%%/*}"
+          repo="${GITHUB_REPOSITORY#*/}"
+          {
+            printf '## Which file should I download?\n\n'
+            printf 'Choose the package for your device from **Assets**. The **Source code** archives are for building from source.\n\n'
+            if [[ -f release-assets/hell2k-android-arm64.apk ]]; then
+              printf -- '- **Android (ARM64 — with Dynamic ARM64 JIT):** Download [hell2k-android-arm64.apk](%s/hell2k-android-arm64.apk). Install it and select your legal `.iso` in the built-in launcher.\n' "$downloads"
+            fi
+            if [[ -f release-assets/hell2k-win-x64.zip ]]; then
+              printf -- '- **Windows (x64):** Download [hell2k-win-x64.zip](%s/hell2k-win-x64.zip). Extract it, place your `.iso` in `game/` or next to `hell2k.exe`, and launch.\n' "$downloads"
+            fi
+            printf -- '- **Web (Browser — with Dynamic WebAssembly JIT):** Play directly on [GitHub Pages](https://%s.github.io/%s/) — drag & drop your `.iso`.\n\n' "$owner" "$repo"
+            printf '**Legal & Copyright Notice:** Every binary in this release is built in **Zero-Game-Code mode** (`HELL2K_PURE_INTERPRETER=ON`, with Dynamic ARM64/WebAssembly JIT) and contains **0 bytes of copyrighted game data, assets, or translated game code**. Supply your own legally obtained *WTF: Work Time Fun* (`ULUS-10172`, USA v1.01) `.iso` file to play.\n\n'
+          } > notes.md
+
+          # 1. GitHub's auto-generated notes (merged PRs, new contributors, full changelog)
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$RELEASE_TAG" --jq .body >> notes.md
+
+          # 2. Direct commits pushed straight to master/main since the previous release tag
+          direct="$(python3 build.py release-notes "$RELEASE_TAG")"
+          if [[ -n "$direct" ]]; then
+            printf '\n\n%s\n' "$direct" >> notes.md
+          fi
+
+          gh release create "$RELEASE_TAG" "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "$RELEASE_TAG" \
+            --notes-file notes.md \
+            "${flags[@]}"

@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene-and-python:
+    name: Hygiene (publish_check) & Python tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Run publish_check and Python unit tests
+        run: python3 build.py test
+
+  native-cpp:
+    name: Native C++ & Tests (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Setup PSPRecomp & build native tools
+        run: python build.py setup --no-web-deps
+      - name: Build native tests & headless interpreter
+        run: cmake --preset native && cmake --build build/win-x64-headless --target hell2k_tests hell2k_headless_interp -j4
+      - name: Run full test suite
+        run: python build.py test
+
+  web-zero:
+    name: WebAssembly Zero-Preload (GitHub Pages bundle)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: "latest"
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Setup PSPRecomp (no host tools needed for web-zero)
+        run: python3 build.py setup --no-tools --no-web-deps
+      - name: Build web-zero (0 bytes game data)
+        run: python3 build.py build web-zero -j4
+      - name: Verify zero game data in bundle
+        run: |
+          test -f build/web-zero/index.html
+          test -f build/web-zero/index.wasm
+          test -f build/web-zero/coi-serviceworker.js
+          test -f build/web-zero/iso_bridge.js
+          test ! -f build/web-zero/index.data
+          python3 build.py publish-check
