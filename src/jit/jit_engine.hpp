@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// PSP-V JIT dynamic Allegrex CPU engine for WebAssembly and ARM64.
+// PSP-V-JIT dynamic Allegrex CPU engine for WebAssembly and ARM64.
 
 #pragma once
 

@@ -1,6 +1,6 @@
-# PSP-V JIT
+# PSP-V-JIT
 
-PSP-V JIT (`psp-v-jit`) is an MIT-licensed dynamic recompiler for PSP Allegrex code. It lives in [`src/jit/`](../src/jit), builds as the `pspvjit` static library, and links to `psprecomp_core`. The library compiles frequently executed guest basic blocks to WebAssembly in the browser or AArch64 machine code on native ARM64 hosts. Unsupported instructions and cold blocks use the PSPRecomp interpreter. A host may also dispatch functions it has recompiled ahead of time.
+PSP-V-JIT (`psp-v-jit`) is an MIT-licensed dynamic recompiler for PSP Allegrex code. It lives in [`src/jit/`](../src/jit), builds as the `pspvjit` static library, and links to `psprecomp_core`. The library compiles frequently executed guest basic blocks to WebAssembly in the browser or AArch64 machine code on native ARM64 hosts. Unsupported instructions and cold blocks use the PSPRecomp interpreter. A host may also dispatch functions it has recompiled ahead of time.
 
 ## Scope and versioning
 

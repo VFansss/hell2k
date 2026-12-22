@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// PSP-V JIT basic-block analyzer for the PSPRecomp CPU runtime.
+// PSP-V-JIT basic-block analyzer for the PSPRecomp CPU runtime.
 // The current overlay window comes from Work Time Fun.
 
 #pragma once

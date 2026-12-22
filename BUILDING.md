@@ -39,15 +39,15 @@ py build.py recomp                   # Generates work/generated/hell2k/ + overla
 py build.py build web-aot -j4
 ```
 
-## PSP-V JIT build and benchmark flags
+## PSP-V-JIT build and benchmark flags
 
 The standalone MIT dynamic JIT library (`src/jit/`, WebAssembly + ARM64 backends) is enabled by default (`-DHELL2K_ENABLE_JIT=ON`):
 - **Compile-time toggle:** pass `-DHELL2K_ENABLE_JIT=OFF` to CMake to disable runtime JIT execution.
 - **Web A/B benchmark:** append `?profile&jit=1` vs `?profile&jit=0` to the URL.
 - **Native / Headless A/B benchmark:** pass `--jit` or `--no-jit` on the command line.
-- **Android A/B benchmark:** toggle **"PSP-V JIT (ARM64)"** in the launcher screen.
+- **Android A/B benchmark:** toggle **"PSP-V-JIT (ARM64)"** in the launcher screen.
 
-See [PSP-V JIT](docs/PSP-V-JIT.md) for backend scope, date versions, tested games, and integration pitfalls.
+See [PSP-V-JIT](docs/PSP-V-JIT.md) for backend scope, date versions, tested games, and integration pitfalls.
 
 ## Web portal configuration
 

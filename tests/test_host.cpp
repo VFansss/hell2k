@@ -655,7 +655,7 @@ void test_jit_block_and_emitters(const std::string &dump_wasm_dir) {
     // 4. Runtime toggle & reset
     const std::string_view jit_version = pspvjit::version();
     CHECK(jit_version.size() == 8u && jit_version.find_first_not_of("0123456789") == std::string_view::npos,
-          "PSP-V JIT version uses YYYYMMDD format");
+          "PSP-V-JIT version uses YYYYMMDD format");
     pspvjit::set_jit_enabled(false);
     CHECK(!pspvjit::jit_config().enabled && !pspvjit::jit_enabled(),
           "set_jit_enabled(false) disables JIT at runtime");

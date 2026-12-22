@@ -60,7 +60,7 @@ target_include_directories(hell2k_at3 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/t
 target_include_directories(hell2k_at3 PUBLIC "${HELL2K_AT3_DIR}")
 target_compile_options(hell2k_at3 PRIVATE -O2 -w)
 
-# PSP-V JIT is a reusable MIT Allegrex CPU engine with WebAssembly and ARM64 backends.
+# PSP-V-JIT is a reusable MIT Allegrex CPU engine with WebAssembly and ARM64 backends.
 set(pspvjit_version_file "${CMAKE_CURRENT_SOURCE_DIR}/src/jit/VERSION.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pspvjit_version_file}")
 file(READ "${pspvjit_version_file}" pspvjit_version)
