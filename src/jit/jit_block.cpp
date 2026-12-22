@@ -4,7 +4,7 @@
 
 #include <cstring>
 
-namespace pspjit {
+namespace pspvjit {
 
 namespace {
 using K = psprecomp::OpcodeKind;
@@ -172,4 +172,4 @@ bool analyze_jit_block(psprecomp::Runtime &rt, const psprecomp::GuestMemory &mem
     return out.body.size() >= kMinJitBlockOps;
 }
 
-} // namespace pspjit
+} // namespace pspvjit

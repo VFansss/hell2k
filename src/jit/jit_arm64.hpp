@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace pspjit {
+namespace pspvjit {
 
 // Emits raw 32-bit AArch64 machine code words for `ir` (leaf function: X0=ctx, X1=ram -> W0=next_pc).
 [[nodiscard]] std::vector<std::uint32_t> emit_arm64_block(const JitBlockIR &ir);
@@ -22,4 +22,4 @@ namespace pspjit {
 void arm64_jit_reset() noexcept;
 #endif
 
-} // namespace pspjit
+} // namespace pspvjit

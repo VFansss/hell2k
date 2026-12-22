@@ -16,7 +16,7 @@
 #endif
 #endif
 
-namespace pspjit {
+namespace pspvjit {
 
 namespace {
 
@@ -672,4 +672,4 @@ JitBlockFn arm64_jit_compile(const JitBlockIR &ir) noexcept {
 void arm64_jit_reset() noexcept { g_arm64_arena.reset(); }
 #endif
 
-} // namespace pspjit
+} // namespace pspvjit

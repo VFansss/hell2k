@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace pspjit {
+namespace pspvjit {
 
 struct WasmMemorySpec {
     bool shared = false;
@@ -33,4 +33,4 @@ struct WasmMemorySpec {
 void wasm_jit_reset() noexcept;
 #endif
 
-} // namespace pspjit
+} // namespace pspvjit

@@ -281,14 +281,14 @@ void report_web_profile() {
     // one the GE runs inside the guest's time.
     const double game_ms = p.step_ms / steps - (worker.threaded() ? wait_ms : ge_ms);
     auto &ge = s.kernel->ge();
-    const auto js = pspjit::jit_stats();
+    const auto js = pspvjit::jit_stats();
     char text[320];
     std::snprintf(text, sizeof text,
                   "game %.1f | GE %.1f%s (GL %.1f) | waiting for GE %.1f | draws %.0f | tris %.0fk | readbacks %.1f | JIT:%s %llub/%lluh",
                   game_ms, ge_ms, worker.threaded() ? " on its own thread" : "", gl_ms, wait_ms,
                   ready ? s.gl->draw_calls() / steps : 0.0, static_cast<double>(ge.stats().triangles) / steps / 1000.0,
                   ready ? s.gl->downloads() / steps : 0.0,
-                  pspjit::jit_enabled() ? js.backend_name : "off",
+                  pspvjit::jit_enabled() ? js.backend_name : "off",
                   static_cast<unsigned long long>(js.compiled_blocks),
                   static_cast<unsigned long long>(js.jit_hits));
     EM_ASM({ if (Module.pspProfile) Module.pspProfile(UTF8ToString($0)); }, text);
@@ -359,7 +359,7 @@ void web_audio_sink(const std::int16_t *samples, std::uint32_t frames) {
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void pspweb_set_extra_options(int skip_intro, int debug_mode, int jit_enabled) {
-    pspjit::set_jit_enabled(jit_enabled != 0);
+    pspvjit::set_jit_enabled(jit_enabled != 0);
     auto cfg = g_session.wtf_hooks.config();
     cfg.skip_intro = (skip_intro != 0);
     cfg.debug_mode = (debug_mode != 0);
@@ -443,13 +443,13 @@ extern "C" EMSCRIPTEN_KEEPALIVE int hell2k_start_web() {
             return p.debugMode ? 1 : 0;
         } catch (e) { return 0; }
     }) != 0;
-    pspjit::set_jit_enabled(jit_on);
+    pspvjit::set_jit_enabled(jit_on);
     hell2k::WtfConfig wcfg{};
     wcfg.skip_intro = skip_intro;
     wcfg.debug_mode = debug_mode;
     g_session.wtf_hooks.set_config(wcfg);
-    std::cout << "[pspjit] backend=" << pspjit::jit_stats().backend_name
-              << " enabled=" << (pspjit::jit_enabled() ? "on" : "off") << "\n";
+    std::cout << "[pspvjit] version=" << pspvjit::version() << " backend=" << pspvjit::jit_stats().backend_name
+              << " enabled=" << (pspvjit::jit_enabled() ? "on" : "off") << "\n";
     const bool streamed = std::ifstream("/game/disc.manifest").good();
     const std::string ms0_root = debug_mode ? "/game/ms0_debug" : "/game/ms0";
     if (!start_session("/game/EBOOT.BIN", "/game/disc", ms0_root, PSPWEB_GUEST_PATH,
@@ -607,8 +607,8 @@ int main(int argc, char **argv) {
     std::vector<Stick> sticks;  // --stick frame:x,y:length (0..255, 128 = centre)
     for (int i = 2; i < argc; ) {
         const std::string flag = argv[i];
-        if (flag == "--no-jit") { pspjit::set_jit_enabled(false); i += 1; continue; }
-        if (flag == "--jit") { pspjit::set_jit_enabled(true); i += 1; continue; }
+        if (flag == "--no-jit") { pspvjit::set_jit_enabled(false); i += 1; continue; }
+        if (flag == "--jit") { pspvjit::set_jit_enabled(true); i += 1; continue; }
         if (i + 1 >= argc) break;
         if (flag == "--disc") disc = argv[i + 1];
         else if (flag == "--ms") memstick = argv[i + 1];
@@ -724,9 +724,9 @@ int main(int argc, char **argv) {
         }
         std::cout << "[pspweb] ran " << frame << " frames, vcount=" << g_session.kernel->display().vcount
                   << ", framebuffer=0x" << std::hex << g_session.kernel->display().framebuffer << std::dec << "\n";
-        const auto js = pspjit::jit_stats();
-        std::cout << "[pspjit] backend=" << js.backend_name
-                  << " enabled=" << (pspjit::jit_enabled() ? "on" : "off")
+        const auto js = pspvjit::jit_stats();
+        std::cout << "[pspvjit] version=" << pspvjit::version() << " backend=" << js.backend_name
+                  << " enabled=" << (pspvjit::jit_enabled() ? "on" : "off")
                   << " compiled=" << js.compiled_blocks << " rejected=" << js.rejected_blocks
                   << " hits=" << js.jit_hits << " bailouts=" << js.jit_bailouts
                   << " fallbacks=" << js.interp_fallbacks

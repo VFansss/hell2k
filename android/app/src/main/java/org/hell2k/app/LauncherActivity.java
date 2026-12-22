@@ -204,7 +204,7 @@ public class LauncherActivity extends Activity {
         card.addView(makeToggle("Skip intro logos (D3 / Sony)", PREF_SKIP_INTRO, false, prefs));
         card.addView(makeToggle("Show FPS counter", PREF_SHOW_FPS, false, prefs));
         card.addView(makeToggle("2x HD resolution (960x544)", PREF_HD_SCALE, false, prefs));
-        card.addView(makeToggle("Dynamic ARM64 JIT (faster non-AOT)", PREF_ENABLE_JIT, true, prefs));
+        card.addView(makeToggle("PSP-V-JIT (ARM64)", PREF_ENABLE_JIT, true, prefs));
         card.addView(makeToggle("Debug mode (isolated save, unlocks all)", PREF_DEBUG_MODE, false, prefs));
 
         TextView footer = new TextView(this);
