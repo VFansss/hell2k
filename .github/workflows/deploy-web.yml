@@ -37,7 +37,7 @@ jobs:
           python3 build.py publish-check
           mkdir -p dist-pages
           cp build/web-zero/index.html build/web-zero/index.js build/web-zero/index.wasm \
-             build/web-zero/coi-serviceworker.js build/web-zero/iso_bridge.js \
+             build/web-zero/style.css build/web-zero/coi-serviceworker.js build/web-zero/iso_bridge.js \
              build/web-zero/webcodecs_video.js build/web-zero/savedata_parser.js \
              build/web-zero/memory_card.js build/web-zero/touch_overlay.js \
              build/web-zero/controls.json build/web-zero/favicon.ico \

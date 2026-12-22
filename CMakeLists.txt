@@ -192,6 +192,7 @@ function(hell2k_add_runner target_name is_interp)
         set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
         add_custom_command(TARGET ${target_name} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/style.css"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/coi-serviceworker.js"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/iso_bridge.js"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/webcodecs_video.js"

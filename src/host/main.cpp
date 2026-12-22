@@ -358,9 +358,24 @@ void web_audio_sink(const std::int16_t *samples, std::uint32_t frames) {
     EM_ASM({ if (Module.pspAudio) Module.pspAudio(HEAP16.subarray($0 >> 1, ($0 >> 1) + $1 * 2)); }, samples, frames);
 }
 
+extern "C" EMSCRIPTEN_KEEPALIVE void pspweb_set_extra_options(int skip_intro, int debug_mode, int jit_enabled) {
+    pspjit::set_jit_enabled(jit_enabled != 0);
+    auto cfg = g_session.wtf_hooks.config();
+    cfg.skip_intro = (skip_intro != 0);
+    cfg.debug_mode = (debug_mode != 0);
+    g_session.wtf_hooks.set_config(cfg);
+    if (cfg.debug_mode && g_session.runtime) {
+        (void)g_session.wtf_hooks.apply_debug_patches(g_session.runtime->memory());
+    }
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE void pspweb_set_pad(std::uint32_t buttons, std::uint32_t lx, std::uint32_t ly) {
     if (!g_session.kernel) return;
     if (g_session.runtime) {
+        std::uint32_t injected = buttons;
+        if (g_session.wtf_hooks.step_intro_skip(buttons, injected)) {
+            buttons = injected;
+        }
         (void)g_session.wtf_hooks.filter_system_menu_input(g_session.runtime->memory(), buttons);
         if (g_session.wtf_hooks.consume_config_changed()) {
             const int sc = std::clamp(g_session.wtf_hooks.config().render_scale, 1, 4);
@@ -410,15 +425,44 @@ extern "C" EMSCRIPTEN_KEEPALIVE int hell2k_start_web() {
     const bool jit_on = EM_ASM_INT({
         if (/[?&]jit=0(&|$)/.test(location.search)) return 0;
         if (/[?&]jit=1(&|$)/.test(location.search)) return 1;
+        try {
+            var p = JSON.parse(localStorage.getItem('pspweb-ui') || '{}') || {};
+            if (typeof p.enableJit === 'boolean') return p.enableJit ? 1 : 0;
+        } catch (e) {}
         return 1;
     }) != 0;
+    const bool skip_intro = EM_ASM_INT({
+        try {
+            var p = JSON.parse(localStorage.getItem('pspweb-ui') || '{}') || {};
+            return p.skipIntro ? 1 : 0;
+        } catch (e) { return 0; }
+    }) != 0;
+    const bool debug_mode = EM_ASM_INT({
+        try {
+            var p = JSON.parse(localStorage.getItem('pspweb-ui') || '{}') || {};
+            return p.debugMode ? 1 : 0;
+        } catch (e) { return 0; }
+    }) != 0;
     pspjit::set_jit_enabled(jit_on);
+    hell2k::WtfConfig wcfg{};
+    wcfg.skip_intro = skip_intro;
+    wcfg.debug_mode = debug_mode;
+    g_session.wtf_hooks.set_config(wcfg);
     std::cout << "[pspjit] backend=" << pspjit::jit_stats().backend_name
               << " enabled=" << (pspjit::jit_enabled() ? "on" : "off") << "\n";
     const bool streamed = std::ifstream("/game/disc.manifest").good();
-    if (!start_session("/game/EBOOT.BIN", "/game/disc", "/game/ms0", PSPWEB_GUEST_PATH,
+    const std::string ms0_root = debug_mode ? "/game/ms0_debug" : "/game/ms0";
+    if (!start_session("/game/EBOOT.BIN", "/game/disc", ms0_root, PSPWEB_GUEST_PATH,
                        streamed ? "/game/disc.manifest" : "", "disc"))
         return 0;
+    g_session.kernel->set_savedata_boot_hold_frames(skip_intro ? 0 : 210);
+    g_session.kernel->set_savedata_observer([](std::uint32_t addr, std::uint32_t size, bool is_load) {
+        if (!g_session.runtime) return;
+        g_session.wtf_hooks.on_savedata_access(g_session.runtime->memory(), addr, size, is_load);
+        if (g_session.wtf_hooks.config().debug_mode) {
+            (void)g_session.wtf_hooks.apply_debug_patches(g_session.runtime->memory());
+        }
+    });
     // The GE gets a thread of its own (with the canvas) unless ?threads=0, Firefox
     // (where OffscreenCanvas worker compositing throttles to ~24 FPS; override with ?threads=1),
     // or the browser cannot draw WebGL2 on an OffscreenCanvas.
@@ -446,6 +490,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE int hell2k_start_web() {
 }
 
 int main() {
+#ifdef HELL2K_VERSION
+    std::cerr << "[hell2k] version v" << HELL2K_VERSION << "\n";
+    EM_ASM({ if (Module.pspVersion) Module.pspVersion("v" + UTF8ToString($0)); }, HELL2K_VERSION);
+#endif
     if (std::ifstream("/game/EBOOT.BIN").good()) {
         return hell2k_start_web() ? 0 : 1;
     }

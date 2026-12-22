@@ -13,6 +13,10 @@
     return (buf[off] | (buf[off + 1] << 8) | (buf[off + 2] << 16) | (buf[off + 3] << 24)) >>> 0;
   }
 
+  function formatMb(bytes) {
+    return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  }
+
   async function parseIso9660(file) {
     const pvd = await readSlice(file, 16 * SECTOR, SECTOR);
     if (pvd[0] !== 1 || String.fromCharCode(pvd[1], pvd[2], pvd[3], pvd[4], pvd[5]) !== "CD001") {
@@ -82,9 +86,17 @@
     }
   }
 
+  async function removeFromOpfs() {
+    if (!navigator.storage || !navigator.storage.getDirectory) return;
+    try {
+      const root = await navigator.storage.getDirectory();
+      await root.removeEntry(OPFS_ISO_NAME);
+    } catch {}
+  }
+
   async function bootIsoFile(file, cacheInOpfs) {
-    const status = (msg) => { if (window.Module && Module.pspStatus) Module.pspStatus(msg); };
-    status("Indexing ISO9660 (" + (file.size / (1024 * 1024)).toFixed(1) + " MB)...");
+    const status = (msg) => { if (window.Module && Module.setStatus) Module.setStatus(msg); };
+    status("Indexing ISO9660 (" + formatMb(file.size) + ")…");
     const { entries, byLower } = await parseIso9660(file);
     const bootEntry = byLower.get("psp_game/sysdir/boot.bin");
     if (!bootEntry) throw new Error("PSP_GAME/SYSDIR/BOOT.BIN not found in ISO");
@@ -108,57 +120,138 @@
       return file.slice(ent.lba * SECTOR + s, ent.lba * SECTOR + e + 1).arrayBuffer();
     };
 
-    const panel = document.getElementById("iso-drop-panel");
-    if (panel) panel.style.display = "none";
     if (cacheInOpfs) saveToOpfs(file);
-    status("Booting hell2k...");
+    if (window.hell2kOnBeforeStart) window.hell2kOnBeforeStart();
+    status("Booting hell2k…");
     Module._hell2k_start_web();
   }
 
-  function showIsoPicker() {
-    let panel = document.getElementById("iso-drop-panel");
-    if (!panel) {
-      panel = document.createElement("div");
-      panel.id = "iso-drop-panel";
-      panel.style.cssText =
-        "margin:12px 0;padding:20px;border:2px dashed var(--accent,#6c9cff);border-radius:10px;text-align:center;background:var(--panel,#1b1b1f);";
-      panel.innerHTML =
-        "<p style='margin:0 0 10px;font-weight:600'>Drop your legal <code>WTF: Work Time Fun (USA).iso</code> here</p>" +
-        "<p style='margin:0 0 12px;color:var(--muted,#9a9aa6);font-size:13px'>Processed 100% locally in your browser via File.slice() &amp; OPFS — never uploaded.</p>" +
-        "<label style='display:inline-flex;align-items:center;gap:6px;margin-right:12px;font-size:13px'><input id='iso-opfs' type='checkbox' checked> Save in browser (OPFS)</label>" +
-        "<button id='iso-pick-btn' type='button'>Choose .iso file</button>" +
-        " <button id='iso-mc-btn' type='button' style='margin-left:6px'>Memory Card Sync</button>" +
-        "<input id='iso-pick-input' type='file' accept='.iso' style='display:none'>";
-      const screen = document.querySelector(".screen");
-      if (screen && screen.parentNode) screen.parentNode.insertBefore(panel, screen);
-      else document.body.prepend(panel);
+  let selectedFile = null;
+  let selectedFromOpfs = false;
+  let wired = false;
 
-      const input = document.getElementById("iso-pick-input");
-      document.getElementById("iso-pick-btn").addEventListener("click", () => input.click());
-      const mcBtn = document.getElementById("iso-mc-btn");
-      if (mcBtn) mcBtn.addEventListener("click", () => { if (window.hell2kOpenMemoryCard) window.hell2kOpenMemoryCard(); });
-      const handleFile = (f) => {
-        if (!f) return;
-        const cache = !!document.getElementById("iso-opfs").checked;
-        bootIsoFile(f, cache).catch((err) => {
-          if (window.Module && Module.pspStatus) Module.pspStatus("ISO error: " + err.message);
-        });
-      };
-      input.addEventListener("change", () => handleFile(input.files[0]));
-      panel.addEventListener("dragover", (e) => { e.preventDefault(); panel.style.opacity = "0.85"; });
-      panel.addEventListener("dragleave", () => { panel.style.opacity = "1"; });
-      panel.addEventListener("drop", (e) => {
+  function setStageState(state) {
+    const stage = document.getElementById("stage");
+    const loadingPanel = document.getElementById("loading-overlay");
+    const setupPanel = document.getElementById("onboarding-overlay");
+    const readyPanel = document.getElementById("ready-overlay");
+    if (stage) stage.dataset.state = state;
+    if (loadingPanel) loadingPanel.hidden = state !== "loading";
+    if (setupPanel) setupPanel.hidden = state !== "setup";
+    if (readyPanel) readyPanel.hidden = state !== "ready";
+
+    // Move shared #play-control into whichever panel is visible (smashset-forever pattern).
+    const playControl = document.getElementById("play-control");
+    const targetSlot = document.querySelector('.play-row[data-slot="' + state + '"]');
+    if (playControl && targetSlot && playControl.parentNode !== targetSlot) {
+      targetSlot.appendChild(playControl);
+    }
+  }
+
+  function updatePlayUi() {
+    const btn = document.getElementById("btn-start");
+    const reason = document.getElementById("play-reason");
+    const dropzone = document.getElementById("dropzone");
+    const isoStatus = document.getElementById("iso-status");
+    const stepDrop = document.getElementById("step-drop");
+    const readyArchive = document.getElementById("ready-archive");
+
+    if (btn) btn.disabled = !selectedFile;
+    if (stepDrop) stepDrop.classList.toggle("is-done", !!selectedFile);
+    if (dropzone) dropzone.classList.toggle("has-file", !!selectedFile);
+    if (isoStatus) {
+      isoStatus.textContent = selectedFile
+        ? selectedFile.name + " (" + formatMb(selectedFile.size) + ")"
+        : "Nothing selected yet.";
+    }
+    if (readyArchive && selectedFile) {
+      readyArchive.textContent = selectedFile.name + " (" + formatMb(selectedFile.size) + ") cached in this browser";
+    }
+    if (reason) {
+      reason.textContent = selectedFile ? "" : "Choose your legal ISO file first.";
+    }
+  }
+
+  function wirePortalControls() {
+    if (wired) return;
+    wired = true;
+
+    const dropzone = document.getElementById("dropzone");
+    const input = document.getElementById("iso-pick-input");
+    const btnStart = document.getElementById("btn-start");
+    const btnClear = document.getElementById("btn-clear-iso");
+    const rememberBox = document.getElementById("iso-opfs");
+    const reason = document.getElementById("play-reason");
+
+    const pickFile = (file) => {
+      if (!file) return;
+      selectedFile = file;
+      selectedFromOpfs = false;
+      updatePlayUi();
+    };
+
+    if (dropzone && input) {
+      dropzone.addEventListener("click", () => input.click());
+      dropzone.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); }
+      });
+      input.addEventListener("change", () => pickFile(input.files[0]));
+      dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("drag-over"); });
+      dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag-over"));
+      dropzone.addEventListener("drop", (e) => {
         e.preventDefault();
-        panel.style.opacity = "1";
-        handleFile(e.dataTransfer && e.dataTransfer.files[0]);
+        dropzone.classList.remove("drag-over");
+        pickFile(e.dataTransfer && e.dataTransfer.files[0]);
       });
     }
-    panel.style.display = "block";
+
+    if (btnStart) {
+      btnStart.addEventListener("click", async () => {
+        if (!selectedFile) return;
+        btnStart.disabled = true;
+        if (reason) reason.textContent = "Starting…";
+        const shouldCache = !selectedFromOpfs && !!(rememberBox && rememberBox.checked);
+        try {
+          await bootIsoFile(selectedFile, shouldCache);
+        } catch (err) {
+          btnStart.disabled = false;
+          if (reason) reason.textContent = "ISO error: " + err.message;
+          if (window.Module && Module.setStatus) Module.setStatus("ISO error: " + err.message);
+        }
+      });
+    }
+
+    if (btnClear) {
+      btnClear.addEventListener("click", async () => {
+        await removeFromOpfs();
+        selectedFile = null;
+        selectedFromOpfs = false;
+        setStageState("setup");
+        updatePlayUi();
+      });
+    }
+  }
+
+  function showIsoPicker() {
+    wirePortalControls();
     loadFromOpfs().then((cached) => {
-      if (cached) bootIsoFile(cached, false).catch(() => {});
+      if (cached) {
+        selectedFile = cached;
+        selectedFromOpfs = true;
+        setStageState("ready");
+      } else {
+        selectedFile = null;
+        selectedFromOpfs = false;
+        setStageState("setup");
+      }
+      updatePlayUi();
+      if (window.Module && Module.setStatus) {
+        Module.setStatus(cached ? "Ready to play" : "Select your ISO to play");
+      }
     });
   }
 
+  window.hell2kSetStageState = setStageState;
   window.hell2kAttachIsoBridge = function (mod) {
     mod.pspNeedIso = showIsoPicker;
   };

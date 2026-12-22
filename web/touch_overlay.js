@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Unified Canvas Touch Overlay for hell2k Web — 1:1 visual & ergonomic parity with Android TouchOverlayView.java.
+// Unified Canvas Touch Overlay for hell2k Web: 1:1 visual & ergonomic parity with Android TouchOverlayView.java.
 // Reads the shared config/controls.json single source of truth so LITE mode shows only the buttons needed
 // by the active minigame/tool, auto-hides on physical gamepad, and provides a neutral 650 ms HOLD MENU pill.
 (function () {
