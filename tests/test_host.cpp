@@ -12,6 +12,7 @@
 #include "psprecomp/interpreter.hpp"
 #include "psprecomp/runtime.hpp"
 
+#include <string_view>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -580,25 +581,25 @@ void test_jit_block_and_emitters(const std::string &dump_wasm_dir) {
     m.store32(loop_pc + 8u, 0x1480FFFDu);
     m.store32(loop_pc + 12u, 0x00000000u);
 
-    const std::uint8_t *ram = m.raw_pointer(pspjit::kMainRamBase, pspjit::kMainRamSize);
-    pspjit::JitBlockIR loop_ir{};
-    CHECK(pspjit::analyze_jit_block(rt, m, ram, loop_pc, 0ull, loop_ir), "analyze_jit_block succeeds on self-loop");
+    const std::uint8_t *ram = m.raw_pointer(pspvjit::kMainRamBase, pspvjit::kMainRamSize);
+    pspvjit::JitBlockIR loop_ir{};
+    CHECK(pspvjit::analyze_jit_block(rt, m, ram, loop_pc, 0ull, loop_ir), "analyze_jit_block succeeds on self-loop");
     CHECK(loop_ir.is_self_loop, "self-loop detected");
     CHECK(loop_ir.has_branch && loop_ir.branch_target == loop_pc, "self-loop branch target matches start_pc");
     CHECK(loop_ir.body.size() == 2u, "self-loop has 2 body ops");
 
     // Emit WASM (unshared + shared) and ARM64 for self-loop.
-    const pspjit::WasmMemorySpec unshared_spec{false, 1u, 0u};
-    const pspjit::WasmMemorySpec shared_spec{true, 4096u, 4096u};
-    const auto wasm_loop = pspjit::emit_wasm_block(loop_ir, unshared_spec);
-    const auto wasm_loop_shared = pspjit::emit_wasm_block(loop_ir, shared_spec);
+    const pspvjit::WasmMemorySpec unshared_spec{false, 1u, 0u};
+    const pspvjit::WasmMemorySpec shared_spec{true, 4096u, 4096u};
+    const auto wasm_loop = pspvjit::emit_wasm_block(loop_ir, unshared_spec);
+    const auto wasm_loop_shared = pspvjit::emit_wasm_block(loop_ir, shared_spec);
     CHECK(wasm_loop.size() > 32u && wasm_loop[0] == 0x00u && wasm_loop[1] == 0x61u &&
               wasm_loop[2] == 0x73u && wasm_loop[3] == 0x6Du,
           "emit_wasm_block produces valid WASM header (unshared)");
     CHECK(wasm_loop_shared.size() > 32u && wasm_loop_shared[0] == 0x00u && wasm_loop_shared[1] == 0x61u,
           "emit_wasm_block produces valid WASM header (shared)");
 
-    const auto arm64_loop = pspjit::emit_arm64_block(loop_ir);
+    const auto arm64_loop = pspvjit::emit_arm64_block(loop_ir);
     CHECK(!arm64_loop.empty() && arm64_loop.back() == 0xD65F03C0u,
           "emit_arm64_block emits non-empty AArch64 code ending with RET");
 
@@ -621,13 +622,13 @@ void test_jit_block_and_emitters(const std::string &dump_wasm_dir) {
     m.store32(alu_pc + 24u, 0x03E00008u);
     m.store32(alu_pc + 28u, 0x00000000u);
 
-    pspjit::JitBlockIR alu_ir{};
-    CHECK(pspjit::analyze_jit_block(rt, m, ram, alu_pc, 0ull, alu_ir), "analyze_jit_block succeeds on ALU+MEM+FPU+JR");
+    pspvjit::JitBlockIR alu_ir{};
+    CHECK(pspvjit::analyze_jit_block(rt, m, ram, alu_pc, 0ull, alu_ir), "analyze_jit_block succeeds on ALU+MEM+FPU+JR");
     CHECK(alu_ir.body.size() == 6u && alu_ir.has_branch && !alu_ir.is_self_loop,
           "ALU+MEM+FPU+JR block has 6 body ops + JR terminator");
 
-    const auto wasm_alu = pspjit::emit_wasm_block(alu_ir, unshared_spec);
-    const auto arm64_alu = pspjit::emit_arm64_block(alu_ir);
+    const auto wasm_alu = pspvjit::emit_wasm_block(alu_ir, unshared_spec);
+    const auto arm64_alu = pspvjit::emit_arm64_block(alu_ir);
     CHECK(wasm_alu.size() > 64u, "emit_wasm_block emits ALU+MEM+FPU+JR module");
     CHECK(arm64_alu.size() > 20u && arm64_alu.back() == 0xD65F03C0u,
           "emit_arm64_block emits ALU+MEM+FPU+JR AArch64 code");
@@ -637,8 +638,8 @@ void test_jit_block_and_emitters(const std::string &dump_wasm_dir) {
     m.store32(trunc_pc + 0u, 0x24420001u); // addiu $v0, $v0, 1
     m.store32(trunc_pc + 4u, 0x24420002u); // addiu $v0, $v0, 2
     m.store32(trunc_pc + 8u, 0x6686830Cu); // vcrs.t (unsupported -> truncate before)
-    pspjit::JitBlockIR trunc_ir{};
-    CHECK(pspjit::analyze_jit_block(rt, m, ram, trunc_pc, 0ull, trunc_ir), "analyze_jit_block truncates cleanly before VFPU");
+    pspvjit::JitBlockIR trunc_ir{};
+    CHECK(pspvjit::analyze_jit_block(rt, m, ram, trunc_pc, 0ull, trunc_ir), "analyze_jit_block truncates cleanly before VFPU");
     CHECK(trunc_ir.body.size() == 2u && !trunc_ir.has_branch && trunc_ir.end_pc == trunc_pc + 8u,
           "truncated block stops right before vcrs.t");
 
@@ -647,17 +648,20 @@ void test_jit_block_and_emitters(const std::string &dump_wasm_dir) {
     m.store32(delay_pc + 0u, 0x2484FFFFu); // addiu $a0, $a0, -1
     m.store32(delay_pc + 4u, 0x1480FFFEu); // bne $a0, $zero, -2 -> 0x08904000
     m.store32(delay_pc + 8u, 0xACC50000u); // sw $a1, 0($a2) in delay slot!
-    pspjit::JitBlockIR delay_ir{};
-    CHECK(pspjit::analyze_jit_block(rt, m, ram, delay_pc, 0ull, delay_ir), "analyze_jit_block handles mem op in delay slot");
-    const auto wasm_delay = pspjit::emit_wasm_block(delay_ir, unshared_spec);
+    pspvjit::JitBlockIR delay_ir{};
+    CHECK(pspvjit::analyze_jit_block(rt, m, ram, delay_pc, 0ull, delay_ir), "analyze_jit_block handles mem op in delay slot");
+    const auto wasm_delay = pspvjit::emit_wasm_block(delay_ir, unshared_spec);
 
     // 4. Runtime toggle & reset
-    pspjit::set_jit_enabled(false);
-    CHECK(!pspjit::jit_config().enabled && !pspjit::jit_enabled(),
+    const std::string_view jit_version = pspvjit::version();
+    CHECK(jit_version.size() == 8u && jit_version.find_first_not_of("0123456789") == std::string_view::npos,
+          "PSP-V JIT version uses YYYYMMDD format");
+    pspvjit::set_jit_enabled(false);
+    CHECK(!pspvjit::jit_config().enabled && !pspvjit::jit_enabled(),
           "set_jit_enabled(false) disables JIT at runtime");
-    pspjit::set_jit_enabled(true);
-    CHECK(pspjit::jit_config().enabled, "set_jit_enabled(true) re-enables JIT config at runtime");
-    pspjit::reset_jit();
+    pspvjit::set_jit_enabled(true);
+    CHECK(pspvjit::jit_config().enabled, "set_jit_enabled(true) re-enables JIT config at runtime");
+    pspvjit::reset_jit();
 
     if (!dump_wasm_dir.empty()) {
         std::filesystem::create_directories(dump_wasm_dir);

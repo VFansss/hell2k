@@ -10,7 +10,9 @@
 #include <chrono>
 #include <cstring>
 
-namespace pspjit {
+namespace pspvjit {
+
+const char *version() noexcept { return PSPVJIT_VERSION; }
 
 namespace {
 
@@ -332,4 +334,4 @@ void execute_jit_or_interpret(psprecomp::Runtime &rt, psprecomp::AllegrexContext
     }
 }
 
-} // namespace pspjit
+} // namespace pspvjit

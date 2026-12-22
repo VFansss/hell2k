@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Portable Dynamic JIT Engine for MIPS Allegrex (WebAssembly + ARM64 backends).
-// Zero game-specific dependencies; supports compile-time (HELL2K_ENABLE_JIT) and runtime toggles.
+// PSP-V JIT dynamic Allegrex CPU engine for WebAssembly and ARM64.
 
 #pragma once
 
@@ -10,7 +9,9 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace pspjit {
+namespace pspvjit {
+
+[[nodiscard]] const char *version() noexcept;
 
 // Compiled JIT block signature (shared by both WASM and ARM64 backends):
 //   Returns next guest PC, or 0 on slow-memory bailout (with ctx->pc set to the faulting op).
@@ -49,4 +50,4 @@ void reset_jit() noexcept;
 // transparently falling back to psprecomp::interpret for cold/unsupported blocks.
 void execute_jit_or_interpret(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx);
 
-} // namespace pspjit
+} // namespace pspvjit

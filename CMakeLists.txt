@@ -60,24 +60,32 @@ target_include_directories(hell2k_at3 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/t
 target_include_directories(hell2k_at3 PUBLIC "${HELL2K_AT3_DIR}")
 target_compile_options(hell2k_at3 PRIVATE -O2 -w)
 
-# Standalone, zero-game-dependency dynamic MIPS Allegrex JIT engine (clean-room MIT).
-# Reusable across any PSPRecomp project: WebAssembly backend (Browser) + ARM64 backend (Android/Apple Silicon).
-add_library(pspjit STATIC
+# PSP-V JIT is a reusable MIT Allegrex CPU engine with WebAssembly and ARM64 backends.
+set(pspvjit_version_file "${CMAKE_CURRENT_SOURCE_DIR}/src/jit/VERSION.txt")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pspvjit_version_file}")
+file(READ "${pspvjit_version_file}" pspvjit_version)
+string(STRIP "${pspvjit_version}" pspvjit_version)
+string(LENGTH "${pspvjit_version}" pspvjit_version_length)
+if(NOT pspvjit_version MATCHES "^[0-9]+$" OR NOT pspvjit_version_length EQUAL 8)
+    message(FATAL_ERROR "src/jit/VERSION.txt must contain an eight-digit date (YYYYMMDD)")
+endif()
+add_library(pspvjit STATIC
     src/jit/jit_block.cpp
     src/jit/jit_engine.cpp
     src/jit/jit_wasm.cpp
     src/jit/jit_arm64.cpp
 )
-target_include_directories(pspjit PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/jit")
-target_link_libraries(pspjit PUBLIC psprecomp_core)
-target_compile_options(pspjit PRIVATE -Wall -Wextra -Wno-unused-parameter)
+target_include_directories(pspvjit PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/jit")
+target_link_libraries(pspvjit PUBLIC psprecomp_core)
+target_compile_definitions(pspvjit PRIVATE PSPVJIT_VERSION="${pspvjit_version}")
+target_compile_options(pspvjit PRIVATE -Wall -Wextra -Wno-unused-parameter)
 if(HELL2K_ENABLE_JIT)
-    target_compile_definitions(pspjit PUBLIC HELL2K_ENABLE_JIT=1)
+    target_compile_definitions(pspvjit PUBLIC HELL2K_ENABLE_JIT=1)
 else()
-    target_compile_definitions(pspjit PUBLIC HELL2K_ENABLE_JIT=0)
+    target_compile_definitions(pspvjit PUBLIC HELL2K_ENABLE_JIT=0)
 endif()
 if(EMSCRIPTEN)
-    target_compile_options(pspjit PRIVATE -O3 -msimd128)
+    target_compile_options(pspvjit PRIVATE -O3 -msimd128)
 endif()
 
 # Shared PSP HLE host library (cross-platform: Windows / macOS / Linux / Emscripten).
@@ -115,7 +123,7 @@ target_include_directories(hell2k_host PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src/host"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/profiles/wtf"
 )
-target_link_libraries(hell2k_host PUBLIC psprecomp_core pspjit hell2k_at3)
+target_link_libraries(hell2k_host PUBLIC psprecomp_core pspvjit hell2k_at3)
 target_compile_definitions(hell2k_host PUBLIC HELL2K_VERSION="${HELL2K_VERSION}")
 target_compile_options(hell2k_host PRIVATE -Wall -Wextra -Wno-unused-parameter)
 

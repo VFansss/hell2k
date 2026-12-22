@@ -93,7 +93,7 @@ void dispatch_overlay_or_interpret(psprecomp::Runtime &rt, psprecomp::AllegrexCo
             }
         }
     }
-    pspjit::execute_jit_or_interpret(rt, ctx);
+    pspvjit::execute_jit_or_interpret(rt, ctx);
 }
 
 OverlayAotStats overlay_aot_stats() noexcept { return g_stats; }

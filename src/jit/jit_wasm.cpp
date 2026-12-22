@@ -10,7 +10,7 @@
 #include <emscripten/emscripten.h>
 #endif
 
-namespace pspjit {
+namespace pspvjit {
 
 namespace {
 
@@ -777,4 +777,4 @@ void wasm_jit_reset() noexcept {
 
 #endif
 
-} // namespace pspjit
+} // namespace pspvjit

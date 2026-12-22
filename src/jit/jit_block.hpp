@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Clean-room MIPS Allegrex basic-block analyzer for the portable PSPRecomp JIT engine.
-// Zero game-specific dependencies — reusable across any PSPRecomp project.
+// PSP-V JIT basic-block analyzer for the PSPRecomp CPU runtime.
+// The current overlay window comes from Work Time Fun.
 
 #pragma once
 
@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace pspjit {
+namespace pspvjit {
 
 inline constexpr std::uint32_t kMainRamBase = 0x08000000u;
 inline constexpr std::uint32_t kMainRamSize = 0x02000000u;
@@ -63,4 +63,4 @@ struct JitBlockIR {
                                      const std::uint8_t *ram, std::uint32_t start_pc,
                                      std::uint64_t overlay_tag, JitBlockIR &out);
 
-} // namespace pspjit
+} // namespace pspvjit

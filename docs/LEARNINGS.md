@@ -230,7 +230,8 @@ Because public GitHub Releases and GitHub Pages builds must stay `HELL2K_PURE_IN
 ## 12. Decoupled Dynamic MIPS JIT Engine (`src/jit/`, `feature/jit-engine`, 2026-12-21)
 
 - **Architecture & Reuse Boundary:**
-  - Built as a completely standalone, clean-room MIT static library (`pspjit` in `src/jit/`) linking **only** `psprecomp_core` (zero `hell2k` / WTF dependencies), so it can be reused directly in any `PSPRecomp` title (e.g., *Smart Bomb*, *Coded Arms*, *MHFU*).
+  - The MIT static library `pspvjit` links to `psprecomp_core`. Its CPU backends can be reused with compatible PSPRecomp hosts. The current overlay fingerprint still samples the Work Time Fun overlay window, so other overlay layouts require explicit integration and verification.
+  - The public name is **PSP-V JIT** (`psp-v-jit`). The independent calendar version lives in `src/jit/VERSION.txt` and is exposed by `pspvjit::version()`. On Windows, a bare `VERSION` in the JIT include directory shadows libc++'s `<version>`; the date file uses `.txt`. See [PSP-V JIT](PSP-V-JIT.md) for test evidence and integration pitfalls.
   - **Shared IR & Dispatcher (`jit_block.{hpp,cpp}`, `jit_engine.{hpp,cpp}`):**
     - 16K direct-mapped hot-block cache (`hot_threshold = 64`), O(1) overlay-tag validation (`0x09F19200` fingerprint), 36+ hot MIPS Allegrex ALU/bit/mul/load/store/scalar-FPU ops, conditional/unconditional/indirect branches, bounded 256-trip self-loop chaining, and clean truncation before unsupported VFPU/syscall ops.
     - Compile-time flag `-DHELL2K_ENABLE_JIT=ON/OFF` + runtime A/B toggles: `?jit=0` / `?jit=1` (Web), `--no-jit` / `--jit` (Desktop/Headless), and Launcher checkbox `"Dynamic ARM64 JIT (faster non-AOT)"` (Android).

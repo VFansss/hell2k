@@ -381,8 +381,8 @@ int main(int argc, char **argv) {
         else if (arg == "--debug") wtf_cfg.debug_mode = true;
         else if (arg == "--show-fps") wtf_cfg.show_fps = true;
         else if (arg == "--no-fps") wtf_cfg.show_fps = false;
-        else if (arg == "--jit") pspjit::set_jit_enabled(true);
-        else if (arg == "--no-jit") pspjit::set_jit_enabled(false);
+        else if (arg == "--jit") pspvjit::set_jit_enabled(true);
+        else if (arg == "--no-jit") pspvjit::set_jit_enabled(false);
         else if (arg == "--scale" && i + 1 < argc) { wtf_cfg.render_scale = std::clamp(std::stoi(argv[++i]), 1, 4); scale_explicit = true; }
         else if (arg[0] != '-') module_path = arg;
     }
@@ -421,8 +421,8 @@ int main(int argc, char **argv) {
         std::cerr << "[hell2k-sdl3] SDL_Init failed: " << SDL_GetError() << "\n";
         return 1;
     }
-    std::cerr << "[hell2k-sdl3] JIT backend=" << pspjit::jit_stats().backend_name
-              << " enabled=" << (pspjit::jit_enabled() ? "on" : "off") << "\n";
+    std::cerr << "[pspvjit] version=" << pspvjit::version() << " backend=" << pspvjit::jit_stats().backend_name
+              << " enabled=" << (pspvjit::jit_enabled() ? "on" : "off") << "\n";
 
 #ifndef __ANDROID__
     if (module_path.empty()) {
@@ -863,8 +863,8 @@ int main(int argc, char **argv) {
                 if (fps_ms >= 500) {
                     const int fps = static_cast<int>((fps_frames * 1000) / std::max<long long>(fps_ms, 1));
                     g_last_fps.store(fps, std::memory_order_relaxed);
-                    if (pspjit::jit_enabled()) {
-                        g_jit_blocks.store(static_cast<int>(pspjit::jit_stats().compiled_blocks), std::memory_order_relaxed);
+                    if (pspvjit::jit_enabled()) {
+                        g_jit_blocks.store(static_cast<int>(pspvjit::jit_stats().compiled_blocks), std::memory_order_relaxed);
                     } else {
                         g_jit_blocks.store(-1, std::memory_order_relaxed);
                     }
