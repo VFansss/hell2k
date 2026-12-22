@@ -48,6 +48,8 @@ The standalone MIT dynamic JIT library (`src/jit/`, WebAssembly + ARM64 backends
 
 ## Web portal configuration
 
+See the [web portal design and reuse guide](docs/WEB_PORTAL.md) for UX principles, source layout, and how to adapt the portal to another game.
+
 Edit [`config/web-portal.json`](config/web-portal.json) to set the site title, repository URL, and disc label. Choose a stylesheet by its name in [`web/themes/`](web/themes), or set `theme` to an empty string to use the base layout and palette. Set `themeColor` to match the browser chrome to your theme.
 
 | Switch | Effect when disabled |
