@@ -60,6 +60,6 @@ jobs:
           test -f build/web-zero/index.html
           test -f build/web-zero/index.wasm
           test -f build/web-zero/coi-serviceworker.js
-          test -f build/web-zero/iso_bridge.js
+          test -f build/web-zero/scripts/iso_bridge.js
           test ! -f build/web-zero/index.data
           python3 build.py publish-check
