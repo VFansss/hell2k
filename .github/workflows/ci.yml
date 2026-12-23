@@ -45,7 +45,7 @@ jobs:
       - name: C++ tests
         run: python build.py check cpp
       - name: Package (legal check on its contents, no missing DLLs)
-        run: python build.py build windows-package
+        run: python build.py build windows
 
   build-android:
     name: Build - Android ARM64

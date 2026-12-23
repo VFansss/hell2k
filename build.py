@@ -598,7 +598,10 @@ def cmd_build_headless(args: argparse.Namespace) -> int:
 
 
 def cmd_build_desktop(args: argparse.Namespace) -> int:
+    """On Windows also the ZIP for players: it takes seconds, and shows at once if the program works only here."""
     out = build_preset("desktop", args.jobs, target="hell2k_sdl3")
+    if SYSTEM == "windows":
+        done("Packaged", package_windows(out))
     return done("Built", out / f"hell2k{EXE}")
 
 
@@ -640,13 +643,12 @@ def stage_windows(source: Path, stage: Path) -> None:
         raise ToolError(f"hell2k.exe needs DLLs that players do not have: {', '.join(missing)}")
 
 
-def cmd_package_windows(args: argparse.Namespace) -> int:
-    """It builds first, so it can never pack an old program."""
+def package_windows(program: Path) -> Path:
     archive, stage = DIST_DIR / "hell2k-win-x64.zip", BUILD_DIR / "package-windows"
     archive.unlink(missing_ok=True)  # a failure below must not leave an older file that looks new
     if stage.exists():
         shutil.rmtree(stage)
-    stage_windows(build_preset("desktop", args.jobs, target="hell2k_sdl3"), stage)
+    stage_windows(program, stage)
     for name in ("LICENSE", "LICENSE-MIT", "THIRD_PARTY_LICENSES.md", "README.md"):
         shutil.copy2(ROOT / name, stage)
     check_public(stage)
@@ -654,7 +656,7 @@ def cmd_package_windows(args: argparse.Namespace) -> int:
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         for path in sorted(p for p in stage.rglob("*") if p.is_file()):
             z.write(path, path.relative_to(stage))
-    return done("Packaged", archive)
+    return archive
 
 
 def cmd_private_windows(args: argparse.Namespace) -> int:
@@ -1086,14 +1088,12 @@ COMMANDS: dict[str, list[Command]] = {
     "build": [
         Command("web", "Build - Web", cmd_build_web, jobs_option),
         *per_system("{}", "Build - {}", cmd_build_desktop, jobs_option),
-        Command("windows-package", "Build - Windows x64 + package", cmd_package_windows, jobs_option,
-                systems=("windows",)),
         Command("android", "Build - Android ARM64 + debug", cmd_build_android, abis_option),
         Command("android-package", "Build - Android ARM64 + package", cmd_package_android),
         Command("web-private", "Build - Web + game", functools.partial(cmd_private_web, preset="web-aot"),
                 jobs_option, private=True),
         Command("web-private-interp", "Build - Web + game, interpreter",
-                functools.partial(cmd_private_web, preset="web-preload"), jobs_option, private=True),
+                functools.partial(cmd_private_web, preset="web-preload"), jobs_option, private=True, menu=False),
         Command("windows-private", "Build - Windows x64 + game", cmd_private_windows, jobs_option, private=True,
                 systems=("windows",)),
         Command("android-private", "Build - Android ARM64 + game", cmd_private_android, private_apk_options,
@@ -1221,7 +1221,7 @@ def possible_steps(steps: Sequence[str]) -> list[str]:
 
 
 def describe(steps: Sequence[str]) -> str:
-    """'BUILD > RUN', or with names when they differ: 'CHECK all > BUILD windows-package + android'."""
+    """'BUILD > RUN', or with names when they differ: 'CHECK all > BUILD windows + android-package'."""
     parts: list[tuple[str, list[str]]] = []
     for step in steps:
         category, name = step.split()

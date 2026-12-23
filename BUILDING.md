@@ -20,8 +20,7 @@ The first time: `py build.py chain install-public`, then `py build.py chain buil
 | Command | What it does |
 | --- | --- |
 | `build.py build web` | Public site, checked, in `dist/web/` |
-| `build.py build windows` | Windows program, in `build/desktop/` (`linux` and `macos` on those systems) |
-| `build.py build windows-package` | `dist/hell2k-win-x64.zip`, checked for game data and missing DLLs |
+| `build.py build windows` | Windows program in `build/desktop/`, and `dist/hell2k-win-x64.zip` for players, checked for game data and missing DLLs. On Linux and macOS, `build linux` and `build macos` make only the program |
 | `build.py build android` | APK signed with a debug key, for testing, in `build/android/` (`--abis`) |
 | `build.py build android-package` | Release APK in `dist/`, checked. See [signing](#android-release-signing) |
 | `build.py build web-private` | **(! Do not redistribute)** Site with your game files and the recompiled game code |
