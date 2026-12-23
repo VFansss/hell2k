@@ -2,7 +2,7 @@
 
 `hell2k` is licensed under **AGPL-3.0-only** (see [LICENSE](LICENSE)) and builds upon or draws reference from the following open-source projects. Original copyright notices and license headers are preserved in every adapted file.
 
-Clean-room original modules created specifically for *Work Time Fun* (such as `RPK\x1a` archive tools and standalone format documentation) are dual/MIT-licensed in their respective files so they can also be contributed upstream to MIT-licensed projects.
+PSP-V-JIT (`src/jit/`) and designated original clean-room files, including the `RPK\x1a` archive tools and standalone format documentation, are available under the [MIT License](LICENSE-MIT).
 
 ---
 

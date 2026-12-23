@@ -40,7 +40,7 @@ The runtime includes [**PSP-V-JIT**](docs/PSP-V-JIT.md), our MIT-licensed Allegr
 | :--- | :--- |
 | **Target Original** | *WTF: Work Time Fun* (`ULUS-10172`, USA v1.01) |
 | **Play Online** | <https://vfansss.github.io/hell2k/> |
-| **License** | `AGPL-3.0-only` (clean-room MIT boundary for *Work Time Fun* tools & format docs) |
+| **License** | [AGPL-3.0-only](LICENSE) for `hell2k` and [MIT](LICENSE-MIT) for PSP-V-JIT and designated clean-room files |
 | **Repository** | <https://github.com/VFansss/hell2k> |
 | **Platforms** | Web (`WebAssembly` + `WebGL 2`), Windows (`SDL3` + `OpenGL 3.3`), Android (`SDL3` + `GLES 3`), macOS / Linux (from source) |
 | **Original Assets** | `0 bytes` — Bring Your Own ISO |
@@ -167,7 +167,9 @@ See [`BUILDING.md`](BUILDING.md) for native desktop/SDL3 builds, Android APK bui
 
 ## Credits, Third-Party Libraries & Licensing
 
-`hell2k` is licensed under **[AGPL-3.0-only](LICENSE)**. Clean-room generic modules and *Work Time Fun* tools/documentation (`src/jit/` PSP-V-JIT library, `tools/iso_extract.py`, `tools/rpk_extract.py`, `SAVEDATA.md`, `docs/RPK_FORMAT.md`, `docs/LEARNINGS.md`) are maintained with a clean-room **MIT** boundary so they can be reused directly across other `PSPRecomp` projects and shared upstream.
+The `hell2k` application is licensed under **[AGPL-3.0-only](LICENSE)**. The [PSP-V-JIT source in `src/jit/`](src/jit/) is available under the **[MIT License](LICENSE-MIT)** and can be reused independently. When distributed as part of `hell2k`, the application is covered by the AGPL and carries the JIT's MIT notice.
+
+Other designated clean-room modules and *Work Time Fun* tools and docs, including `tools/iso_extract.py`, `tools/rpk_extract.py`, `SAVEDATA.md`, `docs/RPK_FORMAT.md`, and `docs/LEARNINGS.md`, are also available under MIT for reuse and upstream contributions.
 
 `hell2k` builds upon and gratefully acknowledges the following open-source projects (see [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for full details and licenses):
 

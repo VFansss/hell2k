@@ -124,3 +124,31 @@ android {
         disable += listOf("GradleDependency", "OldTargetApi", "NewerVersionAvailable")
     }
 }
+
+// Ship the license notices inside the APK (assets/licenses/). Generated assets must go through the variant
+// API: Android Gradle Plugin 9 rejects providers passed to assets.srcDir().
+abstract class CopyLicenseAssets : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val licenses: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        licenses.forEach { it.copyTo(out.resolve("licenses/${it.name}")) }
+    }
+}
+
+val copyLicenseAssets = tasks.register<CopyLicenseAssets>("copyLicenseAssets") {
+    licenses.from(listOf("LICENSE", "LICENSE-MIT", "THIRD_PARTY_LICENSES.md").map { repoRoot.resolve(it) })
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copyLicenseAssets, CopyLicenseAssets::outputDir)
+    }
+}

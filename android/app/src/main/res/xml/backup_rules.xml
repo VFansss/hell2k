@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 10/11 backup: keep saves, skip the extracted disc. Android backs up nothing at all when an app
+     exceeds 25 MB, so including the disc would also lose the saves. -->
+<full-backup-content>
+    <exclude domain="file" path="disc/" />
+    <exclude domain="file" path="disc_staging/" />
+    <exclude domain="file" path="ms0_debug/" />
+</full-backup-content>

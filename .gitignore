@@ -42,3 +42,7 @@ Thumbs.db
 *.suo
 .vscode/
 .idea/
+
+# Android signing keys never enter git
+*.jks
+*.keystore
