@@ -46,7 +46,7 @@ The first time: `py build.py chain install-public`, then `py build.py chain buil
 | Command | What it does |
 | --- | --- |
 | `build.py install tools` | Say which tools are missing and how to install them |
-| `build.py install framework` | Fetch PSPRecomp and apply `patches/` |
+| `build.py install framework` | Fetch the `src/third_party/PSPRecomp` submodule and apply `patches/` inside it |
 | `build.py install recompiler` | Build `psp_recomp`, needed only for private builds |
 | `build.py install web-tools` | Install Vite |
 | `build.py install game` | Extract your ISO into `work/disc/` (`--iso <path>`) |

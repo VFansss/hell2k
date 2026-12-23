@@ -1,0 +1,4 @@
+[submodule "src/third_party/PSPRecomp"]
+	path = src/third_party/PSPRecomp
+	url = https://github.com/jessicanataliagta/PSPRecomp.git
+	ignore = dirty

@@ -11,8 +11,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(HELL2K_FRAMEWORK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/work/framework" CACHE PATH
-    "Path to patched PSPRecomp checkout (created by 'build.py install framework')")
+# Submodule, patched by 'build.py install framework'
+set(HELL2K_FRAMEWORK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/third_party/PSPRecomp")
 set(HELL2K_GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/work/generated/hell2k" CACHE PATH
     "Path to AOT-recompiled C++ units (created by 'build.py install game-code')")
 set(HELL2K_PRELOAD_DIR "" CACHE PATH

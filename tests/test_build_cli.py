@@ -28,6 +28,25 @@ class BuildCliTests(unittest.TestCase):
                 for step in command.chain:
                     parser.parse_args(step.split())
 
+    def test_builds_stop_when_the_patches_change(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            framework, patch = Path(folder) / "PSPRecomp", Path(folder) / "0001.patch"
+            patch.write_bytes(b"one\n")
+            with mock.patch.object(build, "FRAMEWORK_DIR", framework), \
+                    mock.patch.object(build, "ROOT", Path(folder)), \
+                    mock.patch.object(build, "_git_lines", return_value=["f6e7d41"]), \
+                    mock.patch.object(build, "framework_patches", return_value=[patch]):
+                self.assertEqual(build.framework_state(), "missing")
+                framework.mkdir()
+                (framework / "CMakeLists.txt").touch()
+                self.assertEqual(build.framework_state(), "out of date", "never patched")
+                (framework / build.FRAMEWORK_STAMP).write_text(build.framework_stamp())
+                patch.write_bytes(b"one\r\n")
+                self.assertEqual(build.framework_state(), "ready", "line endings do not matter")
+                patch.write_bytes(b"two\n")
+                with self.assertRaises(build.ToolError):
+                    build.need_framework()
+
     def test_menu_shows_only_this_system(self) -> None:
         for category, commands in build.menu_sections().items():
             self.assertLess(len(commands), 10, f"{category}: two-digit numbers end at 9")

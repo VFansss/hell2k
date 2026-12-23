@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import functools
+import hashlib
 import http.server
 import json
 import mimetypes
@@ -34,7 +35,8 @@ from typing import Callable, Sequence
 ROOT = Path(__file__).resolve().parent
 NAME = "hell2k"
 WORK_DIR = ROOT / "work"
-FRAMEWORK_DIR = WORK_DIR / "framework"
+FRAMEWORK_DIR = ROOT / "src" / "third_party" / "PSPRecomp"  # submodule: Git pins the commit
+FRAMEWORK_STAMP = ".hell2k-patches"
 TOOLS_BUILD_DIR = WORK_DIR / "build-tools"
 DISC_DIR = WORK_DIR / "disc"
 BOOT_BIN = DISC_DIR / "PSP_GAME" / "SYSDIR" / "BOOT.BIN"
@@ -51,8 +53,6 @@ MACHINE = platform.machine().lower()
 MACHINE = {"amd64": "x64", "x86_64": "x64", "aarch64": "arm64"}.get(MACHINE, MACHINE)
 EXE = ".exe" if os.name == "nt" else ""
 
-PSPRECOMP_URL = "https://github.com/jessicanataliagta/PSPRecomp.git"
-PSPRECOMP_COMMIT = "f6e7d41"
 DEFAULT_ISO_CANDIDATES = [
     ROOT / ".references" / "game iso" / "WTF - Work Time Fun (USA).iso",
     WORK_DIR / "WTF - Work Time Fun (USA).iso",
@@ -546,8 +546,9 @@ def cmd_release_notes(args: argparse.Namespace) -> int:
 # ---- build ---------------------------------------------------------------------------------
 
 def need_framework() -> None:
-    if not (FRAMEWORK_DIR / "CMakeLists.txt").is_file():
-        raise ToolError("PSPRecomp is missing: run 'build.py install framework'")
+    state = framework_state()
+    if state != "ready":
+        raise ToolError(f"PSPRecomp is {state}: run 'build.py install framework'")
 
 
 def need_game(code: bool = False) -> None:
@@ -874,39 +875,43 @@ def cmd_install_tools(_args: argparse.Namespace) -> int:
     return 0
 
 
+def framework_patches() -> list[Path]:
+    return sorted((ROOT / "patches").glob("*.patch"))
+
+
+def framework_stamp() -> str:
+    """Identify the pinned commit and the patches, whatever line endings Git gave them."""
+    pinned = _git_lines(["rev-parse", f":{FRAMEWORK_DIR.relative_to(ROOT).as_posix()}"])
+    digest = hashlib.sha256("".join(pinned).encode())
+    for patch in framework_patches():
+        digest.update(patch.read_bytes().replace(b"\r\n", b"\n"))
+    return digest.hexdigest()
+
+
+def framework_state() -> str:
+    if not (FRAMEWORK_DIR / "CMakeLists.txt").is_file():
+        return "missing"
+    stamp = FRAMEWORK_DIR / FRAMEWORK_STAMP
+    return "ready" if stamp.is_file() and stamp.read_text().strip() == framework_stamp() else "out of date"
+
+
 def cmd_install_framework(_args: argparse.Namespace) -> int:
-    patches = sorted((ROOT / "patches").glob("*.patch"))
-    if not patches:
-        raise ToolError("no *.patch files found in patches/")
-    git = tool("git")
-    if not (FRAMEWORK_DIR / ".git").exists():
-        WORK_DIR.mkdir(parents=True, exist_ok=True)
-        run([git, "clone", PSPRECOMP_URL, str(FRAMEWORK_DIR)])
-        run([git, "checkout", "-b", "hell2k", PSPRECOMP_COMMIT], cwd=FRAMEWORK_DIR)
-        run([git, "-c", "user.name=hell2k-setup", "-c", "user.email=setup@localhost", "am", "--3way",
-             *map(str, patches)], cwd=FRAMEWORK_DIR)
-        return done("PSPRecomp is ready", FRAMEWORK_DIR)
-    warning = framework_warning()
-    if warning:
-        print(f"[build.py] WARNING: {warning}")
-    return done("PSPRecomp was already there", FRAMEWORK_DIR)
-
-
-def framework_warning() -> str:
-    """The checkout is never updated by itself, because it may hold someone's work."""
-    applied = _git_lines(["rev-list", f"{PSPRECOMP_COMMIT}..HEAD"], cwd=FRAMEWORK_DIR)
-    total = len(list((ROOT / "patches").glob("*.patch")))
-    edited = _git_lines(["status", "--porcelain", "--untracked-files=no"], cwd=FRAMEWORK_DIR)
-    if len(applied) == total and not edited:
-        return ""
-    return (f"work/framework has {len(applied)} of {total} patches"
-            f"{' and uncommitted edits' if edited else ''}, so builds may differ from the pipeline. "
-            "To refresh it, rename that folder and run 'build.py install framework'.")
+    """Check out the submodule and apply patches/ inside it, without committing them there."""
+    state = framework_state()
+    if state != "ready":
+        git = tool("git")
+        if state == "out of date":  # a stash, so that no hand-made edit is lost
+            run([git, "-c", "user.name=hell2k-setup", "-c", "user.email=setup@localhost",
+                 "stash", "push", "--include-untracked"], cwd=FRAMEWORK_DIR)
+        run([git, "submodule", "update", "--init", "--force", str(FRAMEWORK_DIR)])
+        run([git, "apply", "--whitespace=nowarn", *map(str, framework_patches())], cwd=FRAMEWORK_DIR)
+        (FRAMEWORK_DIR / FRAMEWORK_STAMP).write_text(framework_stamp() + "\n")
+    return done("PSPRecomp is ready", FRAMEWORK_DIR)
 
 
 def cmd_install_recompiler(_args: argparse.Namespace) -> int:
     need_framework()
-    run([tool("cmake"), "-S", str(FRAMEWORK_DIR), "-B", str(TOOLS_BUILD_DIR), "-G", "Ninja",
+    run([tool("cmake"), "--fresh", "-S", str(FRAMEWORK_DIR), "-B", str(TOOLS_BUILD_DIR), "-G", "Ninja",
          "-DCMAKE_BUILD_TYPE=Release"])
     run([tool("cmake"), "--build", str(TOOLS_BUILD_DIR), "--target", "psp_analyze", "psp_recomp"])
     return done("Recompiler is ready", TOOLS_BUILD_DIR)
@@ -993,8 +998,7 @@ def cmd_info(_args: argparse.Namespace) -> int:
     print(f"    LAN        {', '.join(lan_addresses()) or '-'}")
     print(f"    Tailscale  {', '.join(tailscale_names()) or '-'}")
     print("[build.py] Local state (gitignored):")
-    framework = framework_warning() or "ready" if (FRAMEWORK_DIR / ".git").exists() else "missing"
-    print(f"    framework  {framework}")
+    print(f"    framework  {framework_state()}")
     print(f"    game       {'ready' if BOOT_BIN.is_file() else 'missing'}")
     print(f"    game code  {'ready' if (GENERATED_DIR / 'generated_registry.cpp').is_file() else 'missing'}")
     print(f"    Vite       {'ready' if (ROOT / 'node_modules').is_dir() else 'missing'}")

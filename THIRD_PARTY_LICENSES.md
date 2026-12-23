@@ -9,7 +9,7 @@ PSP-V-JIT (`src/jit/`) and designated original clean-room files, including the `
 ## Upstream Projects
 
 ### 1. PSPRecomp
-- **Repository:** https://github.com/jessicanataliagta/PSPRecomp
+- **Repository:** https://github.com/jessicanataliagta/PSPRecomp (submodule `src/third_party/PSPRecomp`; our changes are in `patches/`)
 - **License:** MIT
 - **Usage:** Core MIPS Allegrex static recompiler, ELF loader, runtime dispatch, and analysis tools (`psp_analyze`, `psp_codegen`).
 
