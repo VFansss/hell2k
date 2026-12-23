@@ -24,16 +24,6 @@ fun signingValue(name: String): String? =
 
 val releaseKeystore = signingValue("hell2k.android.keystore.path")
 
-val licenseAssetsDir = layout.buildDirectory.dir("generated/license-assets")
-val stageLicenseAssets by tasks.registering(Sync::class) {
-    from(repoRoot.resolve("LICENSE"), repoRoot.resolve("LICENSE-MIT"), repoRoot.resolve("THIRD_PARTY_LICENSES.md"))
-    into(licenseAssetsDir.map { it.dir("licenses") })
-}
-
-tasks.named("preBuild") {
-    dependsOn(stageLicenseAssets)
-}
-
 android {
     namespace = "org.hell2k.app"
     compileSdk = 37
@@ -122,7 +112,6 @@ android {
         getByName("main") {
             // Package shared config/controls.json directly into APK assets (no duplication).
             assets.srcDir(repoRoot.resolve("config"))
-            assets.srcDir(licenseAssetsDir)
             // Optional local private build only: bundle local gitignored disc assets when explicitly requested.
             if (hell2kHasBundledDisc) {
                 assets.srcDir(file(hell2kBundleAssetsDir!!))
@@ -133,5 +122,33 @@ android {
     lint {
         abortOnError = false
         disable += listOf("GradleDependency", "OldTargetApi", "NewerVersionAvailable")
+    }
+}
+
+// Ship the license notices inside the APK (assets/licenses/). Generated assets must go through the variant
+// API: Android Gradle Plugin 9 rejects providers passed to assets.srcDir().
+abstract class CopyLicenseAssets : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val licenses: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        licenses.forEach { it.copyTo(out.resolve("licenses/${it.name}")) }
+    }
+}
+
+val copyLicenseAssets = tasks.register<CopyLicenseAssets>("copyLicenseAssets") {
+    licenses.from(listOf("LICENSE", "LICENSE-MIT", "THIRD_PARTY_LICENSES.md").map { repoRoot.resolve(it) })
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copyLicenseAssets, CopyLicenseAssets::outputDir)
     }
 }

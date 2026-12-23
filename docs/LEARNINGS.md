@@ -279,4 +279,7 @@ Because public GitHub Releases and GitHub Pages builds must stay `HELL2K_PURE_IN
 ## 16. Public Build and Release Workflows
 
 - GitHub branch filters apply to branch pushes, so the release workflow checks tag ancestry explicitly. A version-tag push can publish only when the tagged commit is reachable from `master` and the tag matches `VERSION`.
+- **Android signing:** the workflow used to publish `assembleDebug`, whose key changes on every CI machine and whose ID ends in `.debug`, so players could never have updated. It now builds `assembleRelease` with the key from repository secrets, and a tag without them fails. No public APK had been released before the change.
+- **Generated APK assets:** Android Gradle Plugin 9 rejects providers in `assets.srcDir()` ("You cannot add Provider instances to the Android SourceSet API"). Use `variant.sources.assets?.addGeneratedSourceDirectory(...)`.
+- **Android backup:** the extracted disc in `files/disc` exceeded the 25 MB backup limit, above which Android backs up nothing, saves included. The rules in `res/xml/` exclude the disc and the debug saves.
 - Manual runs on feature branches exercise Pages packaging and Windows and Android release builds without deploying or publishing them. Pushes to `master` deploy the zero-preload Pages bundle without a release tag.

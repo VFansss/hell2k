@@ -105,16 +105,46 @@ jobs:
           java-version: "21"
       - name: Setup PSPRecomp (clean runtime only)
         run: python3 build.py setup --no-tools --no-web-deps
+      # Every public APK must carry the same key, or players cannot update without losing their saves.
+      # A tag without the key fails here. A manual run may build an unsigned APK for inspection.
+      - name: Release signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.HELL2K_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [[ -n "$KEYSTORE_BASE64" ]]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            echo "HELL2K_ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "::error::Android signing secrets are not set (see BUILDING.md, Android release signing)."
+            exit 1
+          else
+            echo "::warning::No signing secrets: the APK will be unsigned and cannot be installed."
+          fi
       - name: Build Zero-Game-Code ARM64 JIT APK (0 bytes game code, BYO-ISO)
         working-directory: android
+        env:
+          HELL2K_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.HELL2K_ANDROID_KEYSTORE_PASSWORD }}
+          HELL2K_ANDROID_KEY_ALIAS: ${{ secrets.HELL2K_ANDROID_KEY_ALIAS }}
+          HELL2K_ANDROID_KEY_PASSWORD: ${{ secrets.HELL2K_ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug -Phell2k.abis=arm64-v8a -Phell2k.aot=false
+          ./gradlew assembleRelease -Phell2k.abis=arm64-v8a -Phell2k.aot=false
+          out=app/build/outputs/apk/release
+          if [[ -n "${HELL2K_ANDROID_KEYSTORE_PATH:-}" ]]; then
+            cp "$out/app-release.apk" ../hell2k-android-arm64.apk
+            apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+            "$apksigner" verify --print-certs ../hell2k-android-arm64.apk
+          else
+            cp "$out/app-release-unsigned.apk" ../hell2k-android-arm64-unsigned.apk
+          fi
+      - name: Remove the decoded key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
       - name: Verify zero game assets inside APK
         run: |
           python3 -c "
-          import zipfile, sys
-          with zipfile.ZipFile('android/app/build/outputs/apk/debug/app-debug.apk') as z:
+          import glob, zipfile, sys
+          with zipfile.ZipFile(glob.glob('hell2k-android-arm64*.apk')[0]) as z:
               bad = [n for n in z.namelist() if n.lower().endswith(('.iso','.pkb','.pkh','.pmf','.prx')) or 'boot.bin' in n.lower()]
               if bad:
                   print('FORBIDDEN GAME ASSETS IN APK:', bad)
@@ -123,11 +153,11 @@ jobs:
                   sys.exit('PSP-V-JIT MIT notice is missing from the APK.')
           print('APK verified clean: 0 game assets.')
           "
-          cp android/app/build/outputs/apk/debug/app-debug.apk hell2k-android-arm64.apk
       - uses: actions/upload-artifact@v4
         with:
           name: release-android-arm64
-          path: hell2k-android-arm64.apk
+          path: hell2k-android-arm64*.apk
+          if-no-files-found: error
 
   publish-release:
     name: Publish GitHub Release
