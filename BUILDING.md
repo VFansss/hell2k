@@ -5,39 +5,88 @@ No WSL2 or Bash scripts required. All orchestration runs via Python 3 stdlib ([b
 ## Prerequisites
 - **Python 3.11+** (`py` on Windows, `python3` on macOS/Linux)
 - **Git**, **CMake 3.24+**, **Ninja**, and a **C++20 compiler** (GCC / `w64devkit`, Clang, or MSVC)
-- **WebAssembly builds:** Native [Emscripten SDK (`emsdk`)](https://emscripten.org) (auto-detected from `PATH`, `EMSDK`, `~/tools/emsdk`, `~/emsdk`)
+- **WebAssembly builds:** Native [Emscripten SDK (`emsdk`)](https://emscripten.org) 7.0.1, the version CI uses (auto-detected from `PATH`, `EMSDK`, `~/tools/emsdk`, `~/emsdk`)
 - **Vite dev server / Cloudflare backend:** Node.js 20+ (and Bun 1.4+ for local `server/`)
-- **Android builds:** Android SDK + NDK (`ANDROID_HOME`) + JDK 17+
+- **Android builds:** Android SDK + NDK (`ANDROID_HOME`) + JDK 17 to 21 (found by `build.py` even when `JAVA_HOME` points to a newer one)
 
-## Common Commands
+## Commands
 
-```bash
-# Interactive menu (all commands below are also listed here)
-py build.py
+Run `py build.py` for a menu, or `py build.py <category> <command>`. On macOS and Linux use `python3`. `--help` after a command shows its options.
 
-# 1. Fetch patched PSPRecomp, build psp_analyze & psp_recomp, install Vite
-py build.py setup
+The first time: `py build.py chain install-public`, then `py build.py chain build-run-dev` for the browser or `py build.py chain build-run-windows` for the desktop.
 
-# 2. Build native headless runner + C++ regression tests
-py build.py build win-x64-headless -j4
-py build.py test
+### Build
 
-# 3. Build Zero-Preload WebAssembly bundle (0 bytes of game data — GitHub Pages ready, with WASM JIT)
-py build.py build web-zero -j4
-py build.py dev --mode zero --lan    # HTTPS on LAN / Tailscale (?profile&jit=1 vs ?profile&jit=0)
+| Command | What it does |
+| --- | --- |
+| `build.py build web` | Public site, checked, in `dist/web/` |
+| `build.py build windows` | Windows program, in `build/desktop/` (`linux` and `macos` on those systems) |
+| `build.py build windows-package` | `dist/hell2k-win-x64.zip`, checked for game data and missing DLLs |
+| `build.py build android` | APK signed with a debug key, for testing, in `build/android/` (`--abis`) |
+| `build.py build android-package` | Release APK in `dist/`, checked. See [signing](#android-release-signing) |
+| `build.py build web-private` | **PRIVATE.** Site with your game files and the recompiled game code |
+| `build.py build web-private-interp` | **PRIVATE.** The same with the interpreter: faster to build, slower to play |
+| `build.py build windows-private` | **PRIVATE.** Program with your game files and the recompiled game code |
+| `build.py build android-private` | **PRIVATE.** APK with both (`--no-game` leaves the disc out) |
+| `build.py build headless` | Runner without a window, used by `tools/headless_test.py` |
 
-# 4. Build public Android ARM64 APK (0 bytes of game data, with Dynamic ARM64 JIT)
-py build.py build android --abis arm64-v8a --interp
+### Run
 
-# 5. Build Windows x64 Desktop GUI (SDL3 + OpenGL 3.3)
-py build.py build win-x64 -j4
+| Command | What it does |
+| --- | --- |
+| `build.py run windows` | Start the Windows build that is there (`-- --debug` for debug mode) |
+| `build.py run windows-private` | Start the private one |
+| `build.py run web` | Serve `dist/web/` as it is published |
+| `build.py run dev` | Serve the web build through Vite, which reloads the page while you edit it |
+| `build.py run dev-lan` | The same with HTTPS, for phones and other computers on the network or on Tailscale |
+| `build.py run dev-lan-private` | The same with the `web-private` build |
 
-# 6. Local BYO-ISO workflow (for web-interp / web-aot / local AOT development)
-py build.py extract --iso "path/to/WTF - Work Time Fun (USA).iso"
-py build.py build web-interp -j4
-py build.py recomp                   # Generates work/generated/hell2k/ + overlays
-py build.py build web-aot -j4
-```
+### Install
+
+| Command | What it does |
+| --- | --- |
+| `build.py install tools` | Say which tools are missing and how to install them |
+| `build.py install framework` | Fetch PSPRecomp and apply `patches/` |
+| `build.py install recompiler` | Build `psp_recomp`, needed only for private builds |
+| `build.py install web-tools` | Install Vite |
+| `build.py install game` | Extract your ISO into `work/disc/` (`--iso <path>`) |
+| `build.py install game-code` | Recompile the extracted game into `work/generated/` (`--clean`) |
+
+### Check
+
+| Command | What it does |
+| --- | --- |
+| `build.py check legal` | Look for game data in the repository, or in the folders and packages you name |
+| `build.py check cpp` | Build and run the C++ tests, then run the generated WebAssembly in Node.js |
+| `build.py check python` | Python tests |
+| `build.py check server` | Relay server tests (Bun) |
+
+### Project
+
+| Command | What it does |
+| --- | --- |
+| `build.py project info` | Versions, tools, network addresses, what is installed |
+| `build.py project bump-patch` | Next `VERSION` for a fix |
+| `build.py project bump-minor` | Next `VERSION` for a feature |
+| `build.py project check-version` | Check that a release tag matches `VERSION` |
+| `build.py project release-notes` | Commits that reached `master` without a pull request |
+
+### Chain
+
+| Command | What it does |
+| --- | --- |
+| `build.py chain build-run-windows` | `build windows`, `run windows` |
+| `build.py chain build-run-dev` | `build web`, `run dev` |
+| `build.py chain check-all` | Every `check` command. Run it before committing |
+| `build.py chain install-public` | Everything the public builds need |
+| `build.py chain install-private` | Everything the private builds need, starting from your ISO |
+| `build.py chain for-testing` | The builds listed under `testing` |
+| `build.py chain for-release` | `check-all`, then the builds listed under `release` |
+| `build.py chain for-private` | **PRIVATE.** The builds listed under `private` |
+
+`config/build-for.json` lists which builds go together. To test something else on your computer only, write your own `testing` list in `config/build-for.local.json`, which git ignores.
+
+**PRIVATE** builds contain game data or code made from it. They go in `build/private/` and must never be published or shared. `build.py` refuses them in the public lists, and `check legal` rejects a program that contains recompiled game code.
 
 ## PSP-V-JIT build and benchmark flags
 
@@ -68,9 +117,11 @@ To reuse the portal, keep the page, scripts, and base styles in `web/`, and supp
 
 ## GitHub Pages and releases
 
-Pull requests build the zero-preload web bundle. Pushes to `master` build and deploy it to GitHub Pages independently of version tags. Running **Deploy Web** on a feature branch builds the Pages artifact for inspection.
+Every push runs **CI**: checks, then the Windows, Android and web builds. On `master`, **Deploy Web** then publishes to GitHub Pages the exact site that CI built and checked. It compiles nothing. Pushes that only change `.md` files run neither.
 
-Run **Release (Zero-Game-Code Public Builds)** manually on a branch to verify the Windows ZIP and Android ARM64 APK. To publish a GitHub Release, push a `v` tag matching the `VERSION` file at a commit on `master`. The release workflow checks both conditions before building and then publishes the two packages with their SHA-256 checksums.
+Run **Release** manually on a branch to get the Windows ZIP and the Android APK for inspection. To publish, push a `v` tag matching the `VERSION` file at a commit on `master`. The workflow checks both conditions, builds the `release` list, checks the packages again, and publishes them with their SHA-256 checksums.
+
+Workflows only call `build.py`, so every step can be repeated on your computer. Tests fail when a workflow uses a command that does not exist, builds something private, or does not match the `release` list.
 
 ### Android release signing
 
@@ -91,6 +142,6 @@ Gradle reads four values from environment variables, or from the matching proper
 | `HELL2K_ANDROID_KEY_ALIAS` | `hell2k.android.key.alias` |
 | `HELL2K_ANDROID_KEY_PASSWORD` | `hell2k.android.key.password` |
 
-Then `py build.py build android --release --abis arm64-v8a --interp` writes `android/app/build/outputs/apk/release/app-release.apk`. Without the values the file is `app-release-unsigned.apk`, which cannot be installed.
+Then `py build.py build android-package` writes `dist/hell2k-android-arm64.apk`. Without the values the file is `hell2k-android-arm64-unsigned.apk`, which cannot be installed.
 
 The release workflow uses four repository secrets: `HELL2K_ANDROID_KEYSTORE_BASE64` (the keystore encoded as base64) and the last three variables above. A tag fails without them; a manual run builds an unsigned APK for inspection. The build log prints the certificate: its SHA-256 must be the same in every release.

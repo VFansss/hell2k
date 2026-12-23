@@ -6,6 +6,11 @@
 
 namespace psprecomp {
 
-void register_generated_functions(Runtime &) {}
+// tools/publish_check.py looks for this text in every program before it is published. This file is linked
+// only when no recompiled game code is, so a program without the text must stay private.
+void register_generated_functions(Runtime &) {
+    static const char *volatile marker = "HELL2K-NO-GAME-CODE";
+    (void)marker;
+}
 
 } // namespace psprecomp

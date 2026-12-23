@@ -1,65 +1,82 @@
 name: CI
 
+# Push only: adding pull_request would run everything twice for branches of this repository.
 on:
   push:
-    branches: [master, main]
-  pull_request:
-    branches: [master, main]
+    branches: ["**"]
+    paths-ignore: ["**.md"]  # text-only changes need no build
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  hygiene-and-python:
-    name: Hygiene (publish_check) & Python tests
+  check-ci:
+    name: Check - CI
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: Run publish_check and Python unit tests
-        run: python3 build.py test
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - name: Legal check (no game data in the repository)
+        run: python build.py check legal
+      - name: Python tests
+        run: python build.py check python
+      - name: Relay server tests
+        run: python build.py check server
 
-  native-cpp:
-    name: Native C++ & Tests (windows-latest)
+  build-windows:
+    name: Build - Windows x64
+    needs: check-ci
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Setup PSPRecomp & build native tools
-        run: python build.py setup --no-web-deps
-      - name: Build native tests & headless interpreter
-        run: cmake --preset native && cmake --build build/win-x64-headless --target hell2k_tests hell2k_headless_interp -j4
-      - name: Run full test suite
-        run: python build.py test
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-build
+      - name: Recompiler (proves that the patches still compile)
+        run: python build.py install recompiler
+      - name: C++ tests
+        run: python build.py check cpp
+      - name: Package (legal check on its contents, no missing DLLs)
+        run: python build.py build windows-package
 
-  web-zero:
-    name: WebAssembly Zero-Preload (GitHub Pages bundle)
+  build-android:
+    name: Build - Android ARM64
+    needs: check-ci
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-build
+      - uses: actions/setup-java@v6
         with:
-          python-version: "3.13"
-      - uses: mymindstorm/setup-emsdk@v14
+          distribution: temurin
+          java-version: "21"
+      - name: Unsigned package (legal check on its contents)
+        run: python build.py build android-package
+
+  build-web:
+    name: Build - Web
+    needs: check-ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-build
+      - uses: mymindstorm/setup-emsdk@v16
         with:
-          version: "latest"
-      - name: Install Ninja
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Setup PSPRecomp (no host tools needed for web-zero)
-        run: python3 build.py setup --no-tools --no-web-deps
-      - name: Build web-zero (0 bytes game data)
-        run: python3 build.py build web-zero -j4
-      - name: Verify zero game data in bundle
-        run: |
-          test -f build/web-zero/index.html
-          test -f build/web-zero/index.wasm
-          test -f build/web-zero/coi-serviceworker.js
-          test -f build/web-zero/scripts/iso_bridge.js
-          test ! -f build/web-zero/index.data
-          python3 build.py publish-check
+          version: "7.0.1"  # keep equal to the version in BUILDING.md
+      - name: Site (legal check on its contents)
+        run: python build.py build web
+      # Deploy - Web publishes exactly these files.
+      - uses: actions/upload-artifact@v7
+        if: github.ref == 'refs/heads/master'
+        with:
+          name: web-site
+          path: dist/web
+          if-no-files-found: error

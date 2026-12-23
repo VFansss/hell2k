@@ -1,25 +1,18 @@
 #!/usr/bin/env python3
-"""hell2k cross-platform orchestrator: build, test, and serve (Python 3 stdlib only, zero WSL2).
+"""hell2k: one program to build, run, install, check (Python 3 stdlib only, no WSL2, no Bash).
 
-With no arguments it opens an interactive console menu; every entry is also a CLI subcommand:
+  build.py                       menu with every command
+  build.py <category> <command>  run one command, for example: build.py run dev
 
-  py build.py dev [--lan] [--mode interp|aot]       Vite dev server (COOP/COEP)
-  py build.py serve [--lan] [--mode interp|aot]     Python HTTP server (COOP/COEP + HTTP Range)
-  py build.py build [native|web-interp|web-aot|all] Build native headless/tests or Emscripten WASM
-  py build.py test                                  Run publish-check + Python & C++ regression tests
-  py build.py setup                                 Clone PSPRecomp, apply patches, build tools, npm install
-  py build.py extract [--iso path]                  Extract WTF ISO into gitignored work/disc/
-  py build.py recomp [--clean]                      Run psp_recomp AOT codegen into work/generated/
-  py build.py publish-check                         Verify zero copyrighted game data in repo
-  py build.py info                                  Detected tools, versions, and network addresses
-
---lan binds 0.0.0.0 and prints LAN + Tailscale addresses so phones, tablets, and other PCs can join.
-Ctrl+C stops everything started by this script.
+To add a command, write its function and add one line to COMMANDS. Menu, help and tests follow.
+Everything PRIVATE contains game data or code made from it, goes in build/private/, and is never published.
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime
+import functools
 import http.server
 import json
 import mimetypes
@@ -28,23 +21,35 @@ import platform
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import threading
 import time
+import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
 
 ROOT = Path(__file__).resolve().parent
+NAME = "hell2k"
 WORK_DIR = ROOT / "work"
 FRAMEWORK_DIR = WORK_DIR / "framework"
 TOOLS_BUILD_DIR = WORK_DIR / "build-tools"
 DISC_DIR = WORK_DIR / "disc"
+BOOT_BIN = DISC_DIR / "PSP_GAME" / "SYSDIR" / "BOOT.BIN"
 GENERATED_DIR = WORK_DIR / "generated" / "hell2k"
 BUILD_DIR = ROOT / "build"
+PRIVATE_DIR = BUILD_DIR / "private"
+DIST_DIR = ROOT / "dist"  # public files only, checked before they get here
 
 DEV_PORT = 5173
 SERVE_PORT = 8080
+SYSTEM = {"Windows": "windows", "Darwin": "macos", "Linux": "linux"}.get(platform.system(), "unknown")
+SYSTEMS = {"windows": "Windows", "linux": "Linux", "macos": "macOS"}
+MACHINE = platform.machine().lower()
+MACHINE = {"amd64": "x64", "x86_64": "x64", "aarch64": "arm64"}.get(MACHINE, MACHINE)
+EXE = ".exe" if os.name == "nt" else ""
 
 PSPRECOMP_URL = "https://github.com/jessicanataliagta/PSPRecomp.git"
 PSPRECOMP_COMMIT = "f6e7d41"
@@ -52,6 +57,11 @@ DEFAULT_ISO_CANDIDATES = [
     ROOT / ".references" / "game iso" / "WTF - Work Time Fun (USA).iso",
     WORK_DIR / "WTF - Work Time Fun (USA).iso",
 ]
+VERSION_RE = re.compile(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?")
+
+sys.path.insert(0, str(ROOT / "tools"))
+import iso_extract  # noqa: E402
+import publish_check  # noqa: E402
 
 
 class ToolError(RuntimeError):
@@ -64,15 +74,7 @@ def tool(name: str) -> str:
     found = shutil.which(name)
     if found:
         return found
-    hints = {
-        "git": "install Git (https://git-scm.com)",
-        "cmake": "install CMake 3.24+",
-        "ninja": "install Ninja",
-        "npm": "install Node.js (https://nodejs.org)",
-        "npx": "install Node.js (https://nodejs.org)",
-        "bun": "install Bun (https://bun.sh)",
-    }
-    raise ToolError(f"'{name}' not found: {hints.get(name, 'install it and retry')}")
+    raise ToolError(f"'{name}' not found: run 'build.py install tools'")
 
 
 def version_of(name: str) -> str:
@@ -130,6 +132,28 @@ def find_android_sdk() -> Path | None:
     return None
 
 
+def java_major(home: Path) -> int:
+    """Major version of a JDK folder, 0 when it is not one."""
+    try:
+        match = re.search(r'JAVA_VERSION="(\d+)', (home / "release").read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return 0
+    return int(match[1]) if match and (home / "bin" / f"javac{EXE}").is_file() else 0
+
+
+def find_java() -> Path:
+    """A JDK 17 to 21 for Gradle, so the system JAVA_HOME can point to a newer one that other tools want."""
+    homes = [Path(os.environ["JAVA_HOME"])] if os.environ.get("JAVA_HOME") else []
+    for folder in ("C:/Program Files/Microsoft", "C:/Program Files/Eclipse Adoptium", "C:/Program Files/Java",
+                   "/usr/lib/jvm", "/Library/Java/JavaVirtualMachines"):
+        if Path(folder).is_dir():
+            homes += [p / "Contents" / "Home" if (p / "Contents").is_dir() else p for p in Path(folder).iterdir()]
+    usable = [(java_major(home), home) for home in homes if 17 <= java_major(home) <= 21]
+    if not usable:
+        raise ToolError("no JDK 17 to 21 found for Gradle: install JDK 21 or set JAVA_HOME to one")
+    return max(usable, key=lambda item: item[0])[1]
+
+
 def emsdk_env() -> dict[str, str]:
     env = os.environ.copy()
     if shutil.which("emcc"):
@@ -153,21 +177,7 @@ def run(cmd: Sequence[str], *, cwd: Path = ROOT, env: dict[str, str] | None = No
         raise ToolError(f"failed (exit {res.returncode}): {' '.join(cmd)}")
 
 
-def find_default_iso(explicit: str | None) -> Path:
-    if explicit:
-        p = Path(explicit)
-        if not p.is_file():
-            raise ToolError(f"ISO not found: {p}")
-        return p
-    for cand in DEFAULT_ISO_CANDIDATES:
-        if cand.is_file():
-            return cand
-    raise ToolError(
-        "No WTF ISO found. Pass --iso <path> to your legal copy of WTF: Work Time Fun (USA)."
-    )
-
-
-# ---- network addresses & ports (open-oca style) --------------------------------------------
+# ---- network addresses & servers -----------------------------------------------------------
 
 def lan_addresses() -> list[str]:
     """This machine's IPv4 addresses on local networks (excluding loopback)."""
@@ -229,8 +239,6 @@ def need_ports(*ports: int) -> None:
         )
 
 
-# ---- process group & safe logging ----------------------------------------------------------
-
 OUT = threading.Lock()
 
 
@@ -258,7 +266,7 @@ def print_urls(port: int, lan: bool, label: str, https: bool = False) -> None:
         lines.extend(
             [
                 "[build.py] Note: browsers block SharedArrayBuffer on plain HTTP LAN IPs.",
-                "           Use 'py build.py dev --lan' (HTTPS) to test from phones or other PCs.",
+                "           Use 'build.py run dev-lan' (HTTPS) to test from phones or other PCs.",
             ]
         )
     lines.extend(
@@ -336,7 +344,18 @@ class Group:
                 proc.kill()
 
 
-# ---- HTTP COOP/COEP + Range server ---------------------------------------------------------
+def parse_range(header: str, size: int) -> tuple[int, int] | None:
+    """Single 'bytes=' range as inclusive (start, end), or None when it cannot be satisfied."""
+    match = re.fullmatch(r"bytes=(\d*)-(\d*)", header.strip())
+    if not match or match.groups() == ("", ""):
+        return None
+    first, last = match.groups()
+    if not first:  # suffix form: the last N bytes
+        start, end = max(size - int(last), 0), size - 1
+    else:
+        start, end = int(first), min(int(last) if last else size - 1, size - 1)
+    return (start, end) if start <= end else None
+
 
 class ExclusiveServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = False
@@ -365,14 +384,11 @@ class _CoiRangeHandler(http.server.SimpleHTTPRequestHandler):
         if not os.path.isfile(path):
             return super().send_head()
         size = os.path.getsize(path)
-        spec = range_hdr[6:].split(",")[0].strip()
-        start_s, end_s = spec.split("-", 1)
-        start = int(start_s) if start_s else 0
-        end = int(end_s) if end_s else size - 1
-        end = min(end, size - 1)
-        if start > end or start >= size:
+        span = parse_range(range_hdr, size)
+        if span is None:
             self.send_error(416, "Requested Range Not Satisfiable")
             return None
+        start, end = span
         length = end - start + 1
         ctype = self.guess_type(path)
         f = open(path, "rb")
@@ -399,386 +415,38 @@ class _CoiRangeHandler(http.server.SimpleHTTPRequestHandler):
         self._range_remaining = None
 
 
-# ---- web build helpers ---------------------------------------------------------------------
+# ---- version & release notes ---------------------------------------------------------------
 
-def resolve_web_dir(mode: str, explicit_dir: str | None = None) -> Path:
-    if explicit_dir:
-        return Path(explicit_dir).resolve()
-    mapping = {"aot": "web-aot", "zero": "web-zero", "interp": "web-interp"}
-    return (BUILD_DIR / mapping.get(mode, "web-interp")).resolve()
-
-
-def prepare_web_preload() -> Path:
-    sys.path.insert(0, str(ROOT / "tools"))
-    import iso_extract  # type: ignore[import-not-found]
-
-    boot = DISC_DIR / "PSP_GAME" / "SYSDIR" / "BOOT.BIN"
-    if not boot.is_file():
-        raise ToolError(f"Missing {boot}; run 'py build.py extract' first.")
-    preload = WORK_DIR / "preload"
-    (preload / "ms0").mkdir(parents=True, exist_ok=True)
-    dst_eboot = preload / "EBOOT.BIN"
-    if not dst_eboot.exists() or dst_eboot.stat().st_size != boot.stat().st_size:
-        shutil.copy2(boot, dst_eboot)
-    iso_extract.write_webfs_manifest(DISC_DIR, preload / "disc.manifest")
-    return preload
+def project_version() -> str:
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    if not VERSION_RE.fullmatch(version):
+        raise ToolError(f"invalid VERSION '{version}' (expected MAJOR.MINOR.PATCH[-prerelease])")
+    return version
 
 
-def _link_disc_into_web_out(out_dir: Path) -> None:
-    link = out_dir / "disc"
-    if link.exists():
-        return
-    if os.name == "nt":
-        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(DISC_DIR)], check=True)
-    else:
-        os.symlink(DISC_DIR, link)
-
-
-# ---- commands ------------------------------------------------------------------------------
-
-def cmd_info(_args: argparse.Namespace) -> int:
-    print(f"[build.py] hell2k workspace: {ROOT}")
-    print(f"[build.py] Host OS:          {platform.system()} {platform.release()} ({platform.machine()})")
-    print("[build.py] Tools:")
-    print(f"    {'python':<10} {sys.version.split()[0]}")
-    for name in ("git", "cmake", "ninja", "g++", "node", "npm", "bun", "tailscale"):
-        print(f"    {name:<10} {version_of(name)}")
-    emsdk = find_emsdk_dir()
-    print(f"    {'emcc':<10} {shutil.which('emcc') or (f'emsdk -> {emsdk}' if emsdk else 'missing')}")
-    android_sdk = find_android_sdk()
-    print(f"    {'android':<10} {android_sdk if android_sdk else 'missing'}")
-    print("[build.py] Networks:")
-    print(f"    LAN        {', '.join(lan_addresses()) or '-'}")
-    print(f"    Tailscale  {', '.join(tailscale_names()) or '-'}")
-    print("[build.py] Local state (gitignored):")
-    print(f"    framework  {'ready' if (FRAMEWORK_DIR / '.git').exists() else 'missing (run setup)'}")
-    print(f"    disc/BOOT  {'ready' if (DISC_DIR / 'PSP_GAME' / 'SYSDIR' / 'BOOT.BIN').is_file() else 'missing (run extract)'}")
-    print(f"    web-interp {'ready' if (BUILD_DIR / 'web-interp' / 'index.html').is_file() else 'not built'}")
-    print(f"    web-aot    {'ready' if (BUILD_DIR / 'web-aot' / 'index.html').is_file() else 'not built'}")
-    print(f"    vite       {'ready' if (ROOT / 'node_modules' / '.bin' / ('vite.cmd' if os.name == 'nt' else 'vite')).is_file() else 'not installed (run setup)'}")
+def cmd_check_version(args: argparse.Namespace) -> int:
+    expected = f"v{project_version()}"
+    if args.tag != expected:
+        raise ToolError(f"tag '{args.tag}' does not match VERSION ('{expected}')")
+    print(f"[build.py] {args.tag} matches VERSION.")
     return 0
 
 
-def cmd_publish_check(_args: argparse.Namespace) -> int:
-    sys.path.insert(0, str(ROOT / "tools"))
-    import publish_check  # type: ignore[import-not-found]
+def bumped(version: str, part: str) -> str:
+    if "-" in version:
+        raise ToolError(f"VERSION is the pre-release '{version}': edit the file by hand")
+    major, minor, patch = map(int, version.split("."))
+    return f"{major}.{minor + 1}.0" if part == "minor" else f"{major}.{minor}.{patch + 1}"
 
-    return publish_check.main([])
 
-
-def cmd_setup(args: argparse.Namespace) -> int:
-    WORK_DIR.mkdir(parents=True, exist_ok=True)
-    patches_dir = ROOT / "patches"
-    if not patches_dir.is_dir():
-        ref_patches = ROOT / ".references" / "psp-web-recomp" / "patches"
-        if ref_patches.is_dir():
-            patches_dir = ref_patches
-        else:
-            raise ToolError("Cannot locate PSPRecomp patches directory.")
-
-    if not (FRAMEWORK_DIR / ".git").exists():
-        run([tool("git"), "clone", PSPRECOMP_URL, str(FRAMEWORK_DIR)])
-        run([tool("git"), "checkout", "-b", "hell2k", PSPRECOMP_COMMIT], cwd=FRAMEWORK_DIR)
-        patch_files = sorted(patches_dir.glob("*.patch"))
-        if not patch_files:
-            raise ToolError(f"No *.patch files found in {patches_dir}")
-        run(
-            [
-                tool("git"),
-                "-c",
-                "user.name=hell2k-setup",
-                "-c",
-                "user.email=setup@localhost",
-                "am",
-                "--3way",
-                *[str(p) for p in patch_files],
-            ],
-            cwd=FRAMEWORK_DIR,
-        )
-    else:
-        print(f"[build.py] PSPRecomp framework already present at {FRAMEWORK_DIR}")
-
-    if not args.no_tools:
-        run(
-            [
-                tool("cmake"),
-                "-S",
-                str(FRAMEWORK_DIR),
-                "-B",
-                str(TOOLS_BUILD_DIR),
-                "-G",
-                "Ninja",
-                "-DCMAKE_BUILD_TYPE=Release",
-            ]
-        )
-        run(
-            [
-                tool("cmake"),
-                "--build",
-                str(TOOLS_BUILD_DIR),
-                "--target",
-                "psp_analyze",
-                "psp_recomp",
-            ]
-        )
-
-    if not args.no_web_deps and (ROOT / "package.json").is_file():
-        if not (ROOT / "node_modules").is_dir():
-            run([tool("npm"), "install"], cwd=ROOT)
-
-    print("[build.py] Setup complete.")
+def cmd_bump(part: str) -> int:
+    """Minor or patch. Major is the owner's decision, made by hand."""
+    old = project_version()
+    new = bumped(old, part)
+    (ROOT / "VERSION").write_text(new + "\n", encoding="utf-8", newline="\n")
+    print(f"[build.py] VERSION: {old} -> {new}")
     return 0
 
-
-def cmd_extract(args: argparse.Namespace) -> int:
-    sys.path.insert(0, str(ROOT / "tools"))
-    import iso_extract  # type: ignore[import-not-found]
-
-    iso_path = find_default_iso(args.iso)
-    manifest = WORK_DIR / "disc_manifest.json"
-    entries = iso_extract.extract_iso(iso_path, DISC_DIR, write_manifest=manifest)
-    boot = DISC_DIR / "PSP_GAME" / "SYSDIR" / "BOOT.BIN"
-    print(f"[build.py] Extracted {len(entries)} ISO entries to {DISC_DIR}")
-    print(f"[build.py] BOOT.BIN: {boot} ({boot.stat().st_size} bytes)")
-    return 0
-
-
-def cmd_recomp(args: argparse.Namespace) -> int:
-    exe_suffix = ".exe" if os.name == "nt" else ""
-    codegen = TOOLS_BUILD_DIR / f"psp_recomp{exe_suffix}"
-    if not codegen.is_file():
-        raise ToolError(f"Missing {codegen}; run 'py build.py setup' first.")
-    boot = Path(args.elf) if args.elf else DISC_DIR / "PSP_GAME" / "SYSDIR" / "BOOT.BIN"
-    if not boot.is_file():
-        raise ToolError(f"Missing {boot}; run 'py build.py extract' first.")
-    if args.clean and GENERATED_DIR.exists():
-        shutil.rmtree(GENERATED_DIR)
-    GENERATED_DIR.mkdir(parents=True, exist_ok=True)
-    run(
-        [
-            str(codegen),
-            str(boot),
-            "--auto",
-            str(GENERATED_DIR),
-            "0x08900000",
-            args.unit_span,
-        ]
-    )
-    if not getattr(args, "no_overlays", False):
-        ov_script = ROOT / "tools" / "recomp_overlays.py"
-        if ov_script.is_file() and (DISC_DIR / "PSP_GAME" / "USRDIR" / "data_en.pkh").is_file():
-            ov_cmd = [
-                sys.executable,
-                str(ov_script),
-                "--disc",
-                str(DISC_DIR),
-                "--recomp",
-                str(codegen),
-                "--out",
-                str(WORK_DIR / "generated" / "overlays"),
-            ]
-            if args.clean:
-                ov_cmd.append("--clean")
-            run(ov_cmd)
-    return 0
-
-
-def cmd_build(args: argparse.Namespace) -> int:
-    target = args.target
-    if target in ("win-x64-headless", "native", "all"):
-        run([tool("cmake"), "--preset", "win-x64-headless"])
-        build_args = [tool("cmake"), "--build", str(BUILD_DIR / "win-x64-headless")]
-        if args.jobs:
-            build_args.extend(["-j", str(args.jobs)])
-        run(build_args)
-
-    has_local_aot = (WORK_DIR / "generated" / "hell2k" / "generated_registry.cpp").is_file()
-    use_aot = (not getattr(args, "interp", False)) and (getattr(args, "aot", False) or has_local_aot)
-
-    if target in ("win-x64", "native-sdl3", "desktop"):
-        cfg_args = [tool("cmake"), "--preset", "win-x64"]
-        cfg_args.append(f"-DHELL2K_PURE_INTERPRETER={'OFF' if use_aot else 'ON'}")
-        say(f"[build.py] win-x64 mode: {'AOT static recomp + OpenGL 3.3' if use_aot else 'Pure interpreter + OpenGL 3.3'}")
-        run(cfg_args)
-        build_args = [tool("cmake"), "--build", str(BUILD_DIR / "win-x64"), "--target", "hell2k_sdl3"]
-        if args.jobs:
-            build_args.extend(["-j", str(args.jobs)])
-        run(build_args)
-        if getattr(args, "bundle_iso", False):
-            disc_dir = WORK_DIR / "disc"
-            boot_bin = disc_dir / "PSP_GAME" / "SYSDIR" / "BOOT.BIN"
-            if not boot_bin.is_file():
-                raise ToolError(f"Missing extracted disc at {boot_bin}. Run `py build.py extract` first.")
-            priv_dir = BUILD_DIR / "win-x64-private"
-            priv_dir.mkdir(parents=True, exist_ok=True)
-            stale_exe = priv_dir / "hell2k_sdl3.exe"
-            if stale_exe.is_file():
-                stale_exe.unlink()
-            for name in ("hell2k.exe", "SDL3.dll"):
-                src = BUILD_DIR / "win-x64" / name
-                if src.is_file():
-                    shutil.copy2(src, priv_dir / name)
-            if (ROOT / "config" / "controls.json").is_file():
-                (priv_dir / "config").mkdir(exist_ok=True)
-                shutil.copy2(ROOT / "config" / "controls.json", priv_dir / "config" / "controls.json")
-            priv_disc = priv_dir / "game" / "disc"
-            if not (priv_disc / "PSP_GAME" / "SYSDIR" / "BOOT.BIN").is_file():
-                if priv_disc.exists():
-                    shutil.rmtree(priv_disc)
-                shutil.copytree(disc_dir, priv_disc)
-            say(f"[build.py] Private Windows bundle ready at: {priv_dir}")
-
-    if target == "android":
-        sdk = find_android_sdk()
-        if sdk is None:
-            raise ToolError("Android SDK not found. Install Android SDK or set ANDROID_HOME.")
-        gradlew = ROOT / "android" / ("gradlew.bat" if os.name == "nt" else "gradlew")
-        if not gradlew.is_file():
-            raise ToolError(f"Missing Gradle wrapper at {gradlew}")
-        env = os.environ.copy()
-        env["ANDROID_HOME"] = str(sdk)
-        env["ANDROID_SDK_ROOT"] = str(sdk)
-        gradle_task = "assembleRelease" if args.release else "assembleDebug"
-        cmd = [str(gradlew), gradle_task]
-        if args.abis:
-            cmd.append(f"-Phell2k.abis={args.abis}")
-        if use_aot:
-            cmd.append("-Phell2k.aot=true")
-        if getattr(args, "bundle_iso", False):
-            disc_dir = WORK_DIR / "disc"
-            boot_bin = disc_dir / "PSP_GAME" / "SYSDIR" / "BOOT.BIN"
-            if not boot_bin.is_file():
-                raise ToolError(f"Missing extracted disc at {boot_bin}. Run `py build.py extract` first.")
-            stage_root = WORK_DIR / "android_bundled_assets"
-            stage_disc = stage_root / "bundled_disc"
-            if not (stage_disc / "PSP_GAME" / "SYSDIR" / "BOOT.BIN").is_file():
-                if stage_disc.exists():
-                    shutil.rmtree(stage_disc)
-                shutil.copytree(disc_dir, stage_disc)
-            cmd.append(f"-Phell2k.bundleAssetsDir={stage_root.resolve().as_posix()}")
-        run(cmd, cwd=ROOT / "android", env=env)
-        return 0
-
-    if target in ("web-zero", "web-interp", "web-aot", "all"):
-        env = emsdk_env()
-        emcmake = shutil.which("emcmake", path=env["PATH"])
-        if not emcmake:
-            raise ToolError("emcmake not found in Emscripten PATH.")
-        presets = ["web-zero", "web-interp", "web-aot"] if target == "all" else [target]
-        for preset in presets:
-            out_dir = BUILD_DIR / preset
-            cfg_cmd = [emcmake, "cmake", "--preset", preset, "-G", "Ninja"]
-            if preset != "web-zero":
-                preload = prepare_web_preload()
-                cfg_cmd.append(f"-DHELL2K_PRELOAD_DIR={preload.as_posix()}")
-            run(cfg_cmd, env=env)
-            build_args = [tool("cmake"), "--build", str(out_dir)]
-            if args.jobs:
-                build_args.extend(["-j", str(args.jobs)])
-            run(build_args, env=env)
-            if preset != "web-zero":
-                _link_disc_into_web_out(out_dir)
-    return 0
-
-
-def cmd_test(_args: argparse.Namespace) -> int:
-    rc = cmd_publish_check(argparse.Namespace())
-    if rc != 0:
-        return rc
-    run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"])
-    exe_suffix = ".exe" if os.name == "nt" else ""
-    cpp_test = BUILD_DIR / "win-x64-headless" / f"hell2k_tests{exe_suffix}"
-    if not cpp_test.is_file():
-        cpp_test = BUILD_DIR / "native" / f"hell2k_tests{exe_suffix}"
-    if cpp_test.is_file():
-        run([str(cpp_test)])
-    if shutil.which("bun") and (ROOT / "server" / "tests").is_dir():
-        run([tool("bun"), "test"], cwd=ROOT / "server")
-    return 0
-
-
-def cmd_dev(args: argparse.Namespace) -> int:
-    """Host hell2k via Vite dev server (COOP/COEP headers, auto-HTTPS on --lan for other devices)."""
-    web_dir = resolve_web_dir(args.mode, args.dir)
-    if not (web_dir / "index.html").is_file():
-        raise ToolError(
-            f"{web_dir / 'index.html'} not found. Build it first with 'py build.py build web-{args.mode}'."
-        )
-    if not (ROOT / "node_modules").is_dir():
-        run([tool("npm"), "install"], cwd=ROOT)
-    need_ports(args.port)
-    use_https = bool(args.https or args.lan)
-    group = Group()
-    vite_cmd = [
-        tool("npx"),
-        "vite",
-        "--config",
-        str(ROOT / "vite.config.mjs"),
-        "--port",
-        str(args.port),
-        "--strictPort",
-    ] + (["--host", "0.0.0.0"] if args.lan else [])
-
-    def on_vite(line: str) -> bool:
-        if "ready in" in line:
-            threading.Timer(
-                0.25, print_urls, (args.port, args.lan, f"Vite / web-{args.mode}", use_https)
-            ).start()
-        return True
-
-    group.start(
-        "vite",
-        vite_cmd,
-        cwd=ROOT,
-        env={
-            "HELL2K_WEB_DIR": str(web_dir),
-            "HELL2K_DEV_PORT": str(args.port),
-            "HELL2K_HTTPS": "1" if use_https else "0",
-        },
-        on_line=on_vite,
-    )
-    return group.wait()
-
-
-def cmd_serve(args: argparse.Namespace) -> int:
-    """Serve hell2k via stdlib Python HTTP server (COOP/COEP + HTTP Range, --lan for other devices)."""
-    serve_dir = resolve_web_dir(args.mode, args.dir)
-    if not (serve_dir / "index.html").is_file():
-        raise ToolError(
-            f"{serve_dir / 'index.html'} not found. Build it first with 'py build.py build web-{args.mode}'."
-        )
-    need_ports(args.port)
-    mimetypes.add_type("application/wasm", ".wasm")
-    mimetypes.add_type("application/javascript", ".mjs")
-    host = "0.0.0.0" if args.lan else "127.0.0.1"
-
-    class Handler(_CoiRangeHandler):
-        def __init__(self, *a, **kw):
-            super().__init__(*a, directory=str(serve_dir), **kw)
-
-    with ExclusiveServer((host, args.port), Handler) as httpd:
-        print_urls(args.port, args.lan, f"HTTP Range / web-{args.mode}")
-        try:
-            httpd.serve_forever()
-        except KeyboardInterrupt:
-            say("\n[build.py] Stopped.")
-    return 0
-
-
-def cmd_run(args: argparse.Namespace) -> int:
-    exe_suffix = ".exe" if os.name == "nt" else ""
-    base = BUILD_DIR / ("win-x64-private" if args.private else "win-x64")
-    exe = base / f"hell2k{exe_suffix}"
-    if not exe.is_file():
-        raise ToolError(f"{exe} not found. Build it first with 'py build.py build win-x64'.")
-    cmd = [str(exe)]
-    if args.debug:
-        cmd.append("--debug")
-    run(cmd, cwd=base if args.private else ROOT)
-    return 0
-
-
-# ---- release notes (direct commits since previous v* tag) ----------------------------------
 
 RELEASE_NOTE_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     ("Features", ("feat",)),
@@ -875,150 +543,794 @@ def cmd_release_notes(args: argparse.Namespace) -> int:
     return 0
 
 
-# ---- interactive menu (open-oca style) -----------------------------------------------------
+# ---- build ---------------------------------------------------------------------------------
 
-MENU: list[tuple[str, list[str]]] = [
-    ("Dev via Vite (Zero-Build WASM, this machine)", ["dev", "--mode", "interp"]),
-    ("Dev via Vite on network (LAN / Tailscale: phone & other PCs)", ["dev", "--mode", "interp", "--lan"]),
-    ("Serve via Python HTTP+Range (Zero-Build WASM, this machine)", ["serve", "--mode", "interp"]),
-    ("Serve via Python HTTP+Range on network (LAN / Tailscale)", ["serve", "--mode", "interp", "--lan"]),
-    ("Dev via Vite on network (AOT Static Recomp)", ["dev", "--mode", "aot", "--lan"]),
-    ("Build WebAssembly: Zero-Build Pure Interpreter (fast, ~45s)", ["build", "web-interp", "-j4"]),
-    ("Build WebAssembly: Static Recomp AOT", ["build", "web-aot", "-j4"]),
-    ("Build Windows x64 Desktop GUI (SDL3)", ["build", "win-x64", "-j4"]),
-    ("Run Windows x64 Desktop GUI", ["run"]),
-    ("Build Android Debug APK (Gradle + NDK)", ["build", "android", "--abis", "arm64-v8a"]),
-    ("Build Windows x64 Headless + C++ regression tests", ["build", "win-x64-headless", "-j4"]),
-    ("Run all tests (publish-check + Python + C++)", ["test"]),
-    ("Extract WTF ISO into work/disc/", ["extract"]),
-    ("Recompile BOOT.BIN -> work/generated/ (AOT codegen)", ["recomp"]),
-    ("Setup: PSPRecomp + patches + native tools + Vite", ["setup"]),
-    ("Info: tools, versions, LAN & Tailscale addresses", ["info"]),
-]
+def need_framework() -> None:
+    if not (FRAMEWORK_DIR / "CMakeLists.txt").is_file():
+        raise ToolError("PSPRecomp is missing: run 'build.py install framework'")
 
 
-def run_menu(
-    input_fn: Callable[[str], str] = input,
-    dispatch: Callable[[list[str]], int] | None = None,
-) -> int:
-    """Interactive console menu: pick a number, run it; q leaves."""
+def need_game(code: bool = False) -> None:
+    if not BOOT_BIN.is_file():
+        raise ToolError("the extracted game is missing: run 'build.py install game'")
+    if code and not (GENERATED_DIR / "generated_registry.cpp").is_file():
+        raise ToolError("the recompiled game code is missing: run 'build.py install game-code'")
+
+
+def preset_dir(preset: str) -> Path:
+    """The preset's own folder, read from CMakePresets.json so that it is written in one place."""
+    presets = json.loads((ROOT / "CMakePresets.json").read_text(encoding="utf-8"))["configurePresets"]
+    folder = next(p["binaryDir"] for p in presets if p["name"] == preset)
+    return Path(folder.replace("${sourceDir}", str(ROOT)))
+
+
+def build_preset(preset: str, jobs: int = 0, *, target: str = "", options: Sequence[str] = ()) -> Path:
+    need_framework()
+    tool("ninja")
+    env, configure = None, [tool("cmake")]
+    if preset.startswith("web"):
+        env = emsdk_env()
+        emcmake = shutil.which("emcmake", path=env["PATH"])
+        if not emcmake:
+            raise ToolError("emcmake not found in Emscripten PATH.")
+        configure = [emcmake, "cmake"]
+    run([*configure, "--preset", preset, *options], env=env)
+    out = preset_dir(preset)
+    run([tool("cmake"), "--build", str(out), *(["--target", target] if target else []),
+         *(["-j", str(jobs)] if jobs else [])], env=env)
+    return out
+
+
+def check_public(path: Path) -> None:
+    if publish_check.main([str(path)]) != 0:
+        raise ToolError(f"{path} contains something that must not be published")
+
+
+def done(what: str, path: Path) -> int:
+    say(f"[build.py] {what}: {path}")
+    return 0
+
+
+def cmd_build_headless(args: argparse.Namespace) -> int:
+    return done("Headless runner and C++ tests", build_preset("headless", args.jobs))
+
+
+def cmd_build_desktop(args: argparse.Namespace) -> int:
+    out = build_preset("desktop", args.jobs, target="hell2k_sdl3")
+    return done("Built", out / f"hell2k{EXE}")
+
+
+def windows_imports(path: Path) -> list[str]:
+    """DLL names in the import table of a 64-bit Windows program."""
+    data = path.read_bytes()
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    count, optional = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+    sections = [struct.unpack_from("<4I", data, pe + 24 + optional + 40 * i + 8) for i in range(count)]
+
+    def offset(rva: int) -> int:
+        return next(rva - start + raw for size, start, raw_size, raw in sections
+                    if start <= rva < start + max(size, raw_size))
+
+    entry, names = offset(struct.unpack_from("<I", data, pe + 24 + 112 + 8)[0]), []
+    while name := struct.unpack_from("<I", data, entry + 12)[0]:
+        begin = offset(name)
+        names.append(data[begin:data.index(b"\0", begin)].decode("ascii"))
+        entry += 20
+    return names
+
+
+def missing_dlls(folder: Path) -> list[str]:
+    """DLLs that neither the folder nor Windows provides: the program would not start for players."""
+    system = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32"
+    return sorted({name for program in [*folder.glob("*.exe"), *folder.glob("*.dll")]
+                   for name in windows_imports(program)
+                   if not (folder / name).is_file() and not name.lower().startswith("api-ms-win-")
+                   and not (system / name).is_file()})
+
+
+def stage_windows(source: Path, stage: Path) -> None:
+    (stage / "config").mkdir(parents=True, exist_ok=True)
+    for name in ("hell2k.exe", "SDL3.dll"):
+        shutil.copy2(source / name, stage / name)
+    shutil.copy2(ROOT / "config" / "controls.json", stage / "config")
+    missing = missing_dlls(stage)
+    if missing:
+        raise ToolError(f"hell2k.exe needs DLLs that players do not have: {', '.join(missing)}")
+
+
+def cmd_package_windows(args: argparse.Namespace) -> int:
+    """It builds first, so it can never pack an old program."""
+    archive, stage = DIST_DIR / "hell2k-win-x64.zip", BUILD_DIR / "package-windows"
+    archive.unlink(missing_ok=True)  # a failure below must not leave an older file that looks new
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage_windows(build_preset("desktop", args.jobs, target="hell2k_sdl3"), stage)
+    for name in ("LICENSE", "LICENSE-MIT", "THIRD_PARTY_LICENSES.md", "README.md"):
+        shutil.copy2(ROOT / name, stage)
+    check_public(stage)
+    DIST_DIR.mkdir(exist_ok=True)
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        for path in sorted(p for p in stage.rglob("*") if p.is_file()):
+            z.write(path, path.relative_to(stage))
+    return done("Packaged", archive)
+
+
+def cmd_private_windows(args: argparse.Namespace) -> int:
+    need_game(code=True)
+    folder = PRIVATE_DIR / "windows"
+    stage_windows(build_preset("desktop-aot", args.jobs, target="hell2k_sdl3"), folder)
+    copy_game(folder / "game" / "disc")
+    return done("PRIVATE, never publish", folder)
+
+
+def copy_game(target: Path) -> None:
+    """Copied once: the disc never changes."""
+    if (target / BOOT_BIN.relative_to(DISC_DIR)).is_file():
+        return
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(DISC_DIR, target)
+
+
+def build_apk(kind: str, *, abis: str, options: Sequence[str] = ()) -> Path:
+    """Run Gradle and return the only APK it made. `kind` is "debug" or "release"."""
+    need_framework()
+    sdk = find_android_sdk()
+    if sdk is None:
+        raise ToolError("Android SDK not found: install it or set ANDROID_HOME")
+    java = find_java()
+    env = {**os.environ, "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk), "JAVA_HOME": str(java)}
+    output = ROOT / "android" / "app" / "build" / "outputs" / "apk" / kind
+    if output.exists():
+        shutil.rmtree(output)  # Gradle uses the same name for every variant: never pick up an older one
+    gradlew = ROOT / "android" / ("gradlew.bat" if os.name == "nt" else "gradlew")
+    run([str(gradlew), f"assemble{kind.capitalize()}", f"-Phell2k.abis={abis}", *options],
+        cwd=ROOT / "android", env=env)
+    apks = list(output.glob("*.apk"))
+    if len(apks) != 1:
+        raise ToolError(f"expected one APK in {output}, found {len(apks)}")
+    return apks[0]
+
+
+def cmd_build_android(args: argparse.Namespace) -> int:
+    target = BUILD_DIR / "android" / "hell2k-android-debug.apk"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(build_apk("debug", abis=args.abis, options=["-Phell2k.aot=false"]), target)
+    return done("Built (debug key, for testing only)", target)
+
+
+def cmd_package_android(_args: argparse.Namespace) -> int:
+    names = {True: "hell2k-android-arm64.apk", False: "hell2k-android-arm64-unsigned.apk"}
+    for name in names.values():
+        (DIST_DIR / name).unlink(missing_ok=True)
+    apk = build_apk("release", abis="arm64-v8a", options=["-Phell2k.aot=false"])
+    signed = "unsigned" not in apk.name
+    if signed:
+        sdk = find_android_sdk()
+        jar = max((sdk / "build-tools").glob("*/lib/apksigner.jar"), default=None,
+                  key=lambda p: [int(n) for n in re.findall(r"\d+", p.parts[-3])])
+        if jar is None:
+            raise ToolError("apksigner not found in the Android SDK build-tools")
+        run([str(find_java() / "bin" / f"java{EXE}"), "-jar", str(jar), "verify", "--print-certs", str(apk)])
+    check_public(apk)
+    with zipfile.ZipFile(apk) as z:
+        if "assets/licenses/LICENSE-MIT" not in z.namelist():
+            raise ToolError("the license notices are missing from the APK")
+    DIST_DIR.mkdir(exist_ok=True)
+    target = DIST_DIR / names[signed]
+    shutil.copy2(apk, target)
+    return done("Packaged" if signed else "Packaged WITHOUT a signature, it cannot be installed", target)
+
+
+def cmd_private_android(args: argparse.Namespace) -> int:
+    need_game(code=True)
+    options = ["-Phell2k.aot=true"]
+    if not args.no_game:
+        assets = WORK_DIR / "android_bundled_assets"
+        copy_game(assets / "bundled_disc")
+        options.append(f"-Phell2k.bundleAssetsDir={assets.as_posix()}")
+    target = PRIVATE_DIR / "android" / "hell2k-android-PRIVATE.apk"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(build_apk("debug", abis=args.abis, options=options), target)
+    return done("PRIVATE, never publish", target)
+
+
+def cmd_build_web(args: argparse.Namespace) -> int:
+    """The public site: no game data, the player opens their own ISO."""
+    out, site = build_preset("web", args.jobs), DIST_DIR / "web"
+    if site.exists():
+        shutil.rmtree(site)
+    run([tool("cmake"), "--install", str(out), "--component", "web-portal", "--prefix", str(site)])
+    for name in ("index.html", "index.wasm", "coi-serviceworker.js", "scripts/portal.js", "scripts/iso_bridge.js",
+                 "controls.json", "licenses/LICENSE-MIT"):
+        if not (site / name).is_file():
+            raise ToolError(f"{name} is missing from {site}")
+    check_public(site)
+    return done("Built", site)
+
+
+def cmd_private_web(args: argparse.Namespace, preset: str) -> int:
+    need_game(code=preset == "web-aot")
+    preload = WORK_DIR / "preload"
+    (preload / "ms0").mkdir(parents=True, exist_ok=True)
+    eboot = preload / "EBOOT.BIN"
+    if not eboot.exists() or eboot.stat().st_size != BOOT_BIN.stat().st_size:
+        shutil.copy2(BOOT_BIN, eboot)
+    iso_extract.write_webfs_manifest(DISC_DIR, preload / "disc.manifest")
+    out = build_preset(preset, args.jobs, options=[f"-DHELL2K_PRELOAD_DIR={preload.as_posix()}"])
+    link = out / "disc"
+    if not link.exists():
+        if os.name == "nt":
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(DISC_DIR)], check=True)
+        else:
+            os.symlink(DISC_DIR, link)
+    return done("PRIVATE, never publish", out)
+
+
+# ---- run -----------------------------------------------------------------------------------
+
+def start_program(program: Path, args: Sequence[str], *, cwd: Path, build_with: str) -> int:
+    if not program.is_file():
+        raise ToolError(f"{program} not found: use 'build.py {build_with}'")
+    made = datetime.datetime.fromtimestamp(program.stat().st_mtime)
+    say(f"[build.py] Starting the build of {made:%Y-%m-%d %H:%M}")
+    run([str(program), *args], cwd=cwd)
+    return 0
+
+
+def cmd_run_desktop(args: argparse.Namespace) -> int:
+    return start_program(preset_dir("desktop") / f"hell2k{EXE}", args.args, cwd=ROOT,
+                         build_with=f"chain build-run-{SYSTEM}")
+
+
+def cmd_run_private_windows(args: argparse.Namespace) -> int:
+    folder = PRIVATE_DIR / "windows"
+    return start_program(folder / "hell2k.exe", args.args, cwd=folder, build_with="build windows-private")
+
+
+WEB_PRESETS = {"web": "web", "web-private": "web-aot", "web-private-interp": "web-preload"}  # build -> preset
+
+
+def web_folder(folder: Path, build: str) -> Path:
+    page = folder / "index.html"
+    if not page.is_file():
+        raise ToolError(f"{page} not found: use 'build.py build {build}'")
+    made = datetime.datetime.fromtimestamp((folder / "index.wasm").stat().st_mtime)
+    say(f"[build.py] Serving '{build}', built on {made:%Y-%m-%d %H:%M}")
+    return folder
+
+
+def cmd_run_web(args: argparse.Namespace) -> int:
+    """The site as it is published, through a plain HTTP server (COOP/COEP + HTTP Range)."""
+    folder = web_folder(DIST_DIR / "web" if args.build == "web" else preset_dir(WEB_PRESETS[args.build]), args.build)
+    need_ports(args.port)
+    mimetypes.add_type("application/wasm", ".wasm")
+    mimetypes.add_type("application/javascript", ".mjs")
+    handler = functools.partial(_CoiRangeHandler, directory=str(folder))
+    with ExclusiveServer(("0.0.0.0" if args.lan else "127.0.0.1", args.port), handler) as httpd:
+        print_urls(args.port, args.lan, args.build)
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            say("\n[build.py] Stopped.")
+    return 0
+
+
+def cmd_run_dev(args: argparse.Namespace) -> int:
+    """Vite: the page and its scripts reload while you edit them. HTTPS for other devices, which threads need."""
+    folder = web_folder(preset_dir(WEB_PRESETS[args.build]), args.build)
+    if not (ROOT / "node_modules").is_dir():
+        raise ToolError("Vite is missing: run 'build.py install web-tools'")
+    need_ports(args.port)
+    https = args.https or args.lan
+
+    def on_line(line: str) -> bool:
+        if "ready in" in line:
+            threading.Timer(0.25, print_urls, (args.port, args.lan, f"Vite / {args.build}", https)).start()
+        return True
+
+    group = Group()
+    group.start("vite", [tool("npx"), "vite", "--config", str(ROOT / "vite.config.mjs"), "--port", str(args.port),
+                         "--strictPort", *(["--host", "0.0.0.0"] if args.lan else [])],
+                env={"HELL2K_WEB_DIR": str(folder), "HELL2K_DEV_PORT": str(args.port),
+                     "HELL2K_HTTPS": "1" if https else "0"}, on_line=on_line)
+    return group.wait()
+
+
+# ---- install -------------------------------------------------------------------------------
+
+# Program -> how to install it on (windows, macos, linux with apt).
+TOOLS = {
+    "git": ("winget install Git.Git", "xcode-select --install", "sudo apt install git"),
+    "cmake": ("winget install Kitware.CMake", "brew install cmake", "sudo apt install cmake"),
+    "ninja": ("winget install Ninja-build.Ninja", "brew install ninja", "sudo apt install ninja-build"),
+    "node": ("winget install OpenJS.NodeJS.LTS", "brew install node", "https://nodejs.org"),
+    "bun": ("winget install Oven-sh.Bun", "https://bun.sh", "https://bun.sh"),
+}
+COMPILER = ("winget install BrechtSanders.WinLibs.POSIX.UCRT", "xcode-select --install", "sudo apt install g++")
+
+
+def cmd_install_tools(_args: argparse.Namespace) -> int:
+    """Only shows the commands: changing the computer stays the person's choice."""
+    column = {"windows": 0, "macos": 1}.get(SYSTEM, 2)
+    missing = [(name, how[column]) for name, how in TOOLS.items() if not shutil.which(name)]
+    if not any(map(shutil.which, ("g++", "clang++", "cl"))):
+        missing.append(("C++ compiler", COMPILER[column]))
+    if not shutil.which("emcc") and find_emsdk_dir() is None:
+        missing.append(("Emscripten, for the web builds", "https://emscripten.org/docs/getting_started/downloads.html"))
+    if find_android_sdk() is None:
+        missing.append(("Android SDK, for the APK", "https://developer.android.com/studio"))
+    else:
+        try:
+            find_java()
+        except ToolError as exc:
+            missing.append(("JDK, for the APK", str(exc)))
+    for name, how in missing:
+        print(f"[build.py] missing {name}: {how}")
+    if missing:
+        print("[build.py] After installing, open a new terminal so that it sees the new programs.")
+        return 1
+    print("[build.py] Every tool is installed.")
+    return 0
+
+
+def cmd_install_framework(_args: argparse.Namespace) -> int:
+    patches = sorted((ROOT / "patches").glob("*.patch"))
+    if not patches:
+        raise ToolError("no *.patch files found in patches/")
+    git = tool("git")
+    if not (FRAMEWORK_DIR / ".git").exists():
+        WORK_DIR.mkdir(parents=True, exist_ok=True)
+        run([git, "clone", PSPRECOMP_URL, str(FRAMEWORK_DIR)])
+        run([git, "checkout", "-b", "hell2k", PSPRECOMP_COMMIT], cwd=FRAMEWORK_DIR)
+        run([git, "-c", "user.name=hell2k-setup", "-c", "user.email=setup@localhost", "am", "--3way",
+             *map(str, patches)], cwd=FRAMEWORK_DIR)
+        return done("PSPRecomp is ready", FRAMEWORK_DIR)
+    warning = framework_warning()
+    if warning:
+        print(f"[build.py] WARNING: {warning}")
+    return done("PSPRecomp was already there", FRAMEWORK_DIR)
+
+
+def framework_warning() -> str:
+    """The checkout is never updated by itself, because it may hold someone's work."""
+    applied = _git_lines(["rev-list", f"{PSPRECOMP_COMMIT}..HEAD"], cwd=FRAMEWORK_DIR)
+    total = len(list((ROOT / "patches").glob("*.patch")))
+    edited = _git_lines(["status", "--porcelain", "--untracked-files=no"], cwd=FRAMEWORK_DIR)
+    if len(applied) == total and not edited:
+        return ""
+    return (f"work/framework has {len(applied)} of {total} patches"
+            f"{' and uncommitted edits' if edited else ''}, so builds may differ from the pipeline. "
+            "To refresh it, rename that folder and run 'build.py install framework'.")
+
+
+def cmd_install_recompiler(_args: argparse.Namespace) -> int:
+    need_framework()
+    run([tool("cmake"), "-S", str(FRAMEWORK_DIR), "-B", str(TOOLS_BUILD_DIR), "-G", "Ninja",
+         "-DCMAKE_BUILD_TYPE=Release"])
+    run([tool("cmake"), "--build", str(TOOLS_BUILD_DIR), "--target", "psp_analyze", "psp_recomp"])
+    return done("Recompiler is ready", TOOLS_BUILD_DIR)
+
+
+def cmd_install_web_tools(_args: argparse.Namespace) -> int:
+    run([tool("npm"), "ci"])
+    return done("Vite is ready", ROOT / "node_modules")
+
+
+def cmd_install_game(args: argparse.Namespace) -> int:
+    candidates = [Path(args.iso)] if args.iso else DEFAULT_ISO_CANDIDATES
+    iso = next((path for path in candidates if path.is_file()), None)
+    if iso is None:
+        raise ToolError(f"ISO not found: {args.iso}" if args.iso else
+                        "no WTF ISO found: pass --iso <path> to your legal copy of WTF: Work Time Fun (USA)")
+    entries = iso_extract.extract_iso(iso, DISC_DIR, write_manifest=WORK_DIR / "disc_manifest.json")
+    return done(f"Extracted {len(entries)} files", DISC_DIR)
+
+
+def cmd_install_game_code(args: argparse.Namespace) -> int:
+    """Translate the game's own code into C++, for the private builds."""
+    codegen = TOOLS_BUILD_DIR / f"psp_recomp{EXE}"
+    if not codegen.is_file():
+        raise ToolError("the recompiler is missing: run 'build.py install recompiler'")
+    need_game()
+    if args.clean and GENERATED_DIR.exists():
+        shutil.rmtree(GENERATED_DIR)
+    GENERATED_DIR.mkdir(parents=True, exist_ok=True)
+    run([str(codegen), str(BOOT_BIN), "--auto", str(GENERATED_DIR), "0x08900000", args.unit_span])
+    overlays = GENERATED_DIR.parent / "overlays"
+    run([sys.executable, str(ROOT / "tools" / "recomp_overlays.py"), "--disc", str(DISC_DIR), "--recomp", str(codegen),
+         "--out", str(overlays), *(["--clean"] if args.clean else [])])
+    return done("PRIVATE game code is ready", GENERATED_DIR.parent)
+
+
+# ---- check ---------------------------------------------------------------------------------
+
+def cmd_check_legal(args: argparse.Namespace) -> int:
+    return publish_check.main(args.paths)
+
+
+def cmd_check_cpp(args: argparse.Namespace) -> int:
+    """Builds first: an old test program would pass for new code."""
+    program = build_preset("headless", args.jobs) / f"hell2k_tests{EXE}"
+    run([str(program)])
+    if not shutil.which("node"):
+        if os.environ.get("CI"):
+            raise ToolError("Node.js is missing, so the generated WebAssembly cannot be tested")
+        print("[build.py] SKIPPED the test of the generated WebAssembly: Node.js is not installed")
+        return 0
+    run([sys.executable, "-m", "unittest", "tests.test_jit_wasm"], env={**os.environ, "HELL2K_TESTS": str(program)})
+    return 0
+
+
+def cmd_check_python(_args: argparse.Namespace) -> int:
+    run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"])
+    return 0
+
+
+def cmd_check_server(_args: argparse.Namespace) -> int:
+    run([tool("bun"), "test"], cwd=ROOT / "server")
+    return 0
+
+
+# ---- project -------------------------------------------------------------------------------
+
+def cmd_info(_args: argparse.Namespace) -> int:
+    print(f"[build.py] {NAME} {project_version()}: {ROOT}")
+    print(f"[build.py] Host OS:          {platform.system()} {platform.release()} ({platform.machine()})")
+    print("[build.py] Tools:")
+    print(f"    {'python':<10} {sys.version.split()[0]}")
+    for name in ("git", "cmake", "ninja", "g++", "node", "npm", "bun", "tailscale"):
+        print(f"    {name:<10} {version_of(name)}")
+    emsdk = find_emsdk_dir()
+    print(f"    {'emcc':<10} {shutil.which('emcc') or (f'emsdk -> {emsdk}' if emsdk else 'missing')}")
+    try:
+        print(f"    {'jdk':<10} {find_java()}")
+    except ToolError:
+        print(f"    {'jdk':<10} missing (17 to 21)")
+    android_sdk = find_android_sdk()
+    print(f"    {'android':<10} {android_sdk if android_sdk else 'missing'}")
+    print("[build.py] Networks:")
+    print(f"    LAN        {', '.join(lan_addresses()) or '-'}")
+    print(f"    Tailscale  {', '.join(tailscale_names()) or '-'}")
+    print("[build.py] Local state (gitignored):")
+    framework = framework_warning() or "ready" if (FRAMEWORK_DIR / ".git").exists() else "missing"
+    print(f"    framework  {framework}")
+    print(f"    game       {'ready' if BOOT_BIN.is_file() else 'missing'}")
+    print(f"    game code  {'ready' if (GENERATED_DIR / 'generated_registry.cpp').is_file() else 'missing'}")
+    print(f"    Vite       {'ready' if (ROOT / 'node_modules').is_dir() else 'missing'}")
+    return 0
+
+
+# ---- the commands --------------------------------------------------------------------------
+
+def jobs_option(p: argparse.ArgumentParser) -> None:
+    p.add_argument("-j", "--jobs", type=int, default=0, help="Parallel compile jobs (default: Ninja decides)")
+
+
+def program_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("args", nargs="*", help="Passed to the program; put -- before options")
+
+
+def abis_option(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--abis", default="arm64-v8a", help="Processor types, for example arm64-v8a,x86_64")
+
+
+def private_apk_options(p: argparse.ArgumentParser) -> None:
+    abis_option(p)
+    p.add_argument("--no-game", action="store_true", help="Leave the disc out; the game code stays in")
+
+
+def web_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--build", choices=WEB_PRESETS, default="web", help="Which web build to serve")
+    p.add_argument("--port", type=int, default=SERVE_PORT)
+    p.add_argument("--lan", action="store_true", help="Let other devices connect (no threads without HTTPS)")
+
+
+def dev_options(p: argparse.ArgumentParser, **defaults: object) -> None:
+    web_options(p)
+    p.add_argument("--https", action="store_true", help="Use HTTPS on this computer too")
+    p.set_defaults(**{"port": DEV_PORT, **defaults})
+
+
+def iso_option(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--iso", help="Your copy of WTF: Work Time Fun (USA)")
+
+
+def game_code_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--unit-span", default="0x4000", help="Bytes of game code in each C++ file")
+    p.add_argument("--clean", action="store_true", help="Delete the generated code first")
+
+
+def paths_argument(p: argparse.ArgumentParser) -> None:
+    p.add_argument("paths", nargs="*", help="Built folders or archives (.zip, .apk) to inspect instead of the repo")
+
+
+def tag_argument(p: argparse.ArgumentParser) -> None:
+    p.add_argument("tag")
+
+
+@dataclass(frozen=True)
+class Command:
+    name: str
+    label: str
+    func: Callable[[argparse.Namespace], int] | None = None
+    options: Callable[[argparse.ArgumentParser], None] | None = None
+    chain: tuple[str, ...] = ()  # existing commands, run in order until one fails; used instead of func
+    menu: bool = True
+    private: bool = False  # contains game data or code made from it: never published
+    systems: tuple[str, ...] = ()  # systems where it works, when not all: ("macos",)
+
+
+def per_system(name: str, label: str, func: Callable | None = None, options: Callable | None = None,
+               chain: tuple[str, ...] = ()) -> list[Command]:
+    """The same command for each desktop system. Each works only there, and the menu shows only yours."""
+    result = []
+    for system, title in SYSTEMS.items():
+        target = f"{title} {MACHINE.replace('arm', 'ARM')}" if system == SYSTEM else title
+        result.append(Command(name.format(system), label.format(target), func, options,
+                              tuple(step.format(system) for step in chain), systems=(system,)))
+    return result
+
+
+# In "build", labels are the job names of the pipeline: "Windows x64" is the job "Build - Windows x64".
+COMMANDS: dict[str, list[Command]] = {
+    "build": [
+        Command("web", "Build - Web", cmd_build_web, jobs_option),
+        *per_system("{}", "Build - {}", cmd_build_desktop, jobs_option),
+        Command("windows-package", "Build - Windows x64 + package", cmd_package_windows, jobs_option,
+                systems=("windows",)),
+        Command("android", "Build - Android ARM64 + debug", cmd_build_android, abis_option),
+        Command("android-package", "Build - Android ARM64 + package", cmd_package_android),
+        Command("web-private", "Build - Web PRIVATE", functools.partial(cmd_private_web, preset="web-aot"),
+                jobs_option, private=True),
+        Command("web-private-interp", "Build - Web PRIVATE, interpreter",
+                functools.partial(cmd_private_web, preset="web-preload"), jobs_option, private=True),
+        Command("windows-private", "Build - Windows x64 PRIVATE", cmd_private_windows, jobs_option, private=True,
+                systems=("windows",)),
+        Command("android-private", "Build - Android ARM64 PRIVATE", cmd_private_android, private_apk_options,
+                private=True),
+        Command("headless", "Build - Headless runner", cmd_build_headless, jobs_option, menu=False),
+    ],
+    "run": [
+        *per_system("{}", "Run - {}", cmd_run_desktop, program_args),
+        Command("windows-private", "Run - Windows x64 PRIVATE", cmd_run_private_windows, program_args,
+                systems=("windows",)),
+        Command("web", "Run - Web, as published", cmd_run_web, web_options),
+        Command("dev", "Run - Web dev", cmd_run_dev, dev_options),
+        Command("dev-lan", "Run - Web dev + network", cmd_run_dev, functools.partial(dev_options, lan=True)),
+        Command("dev-lan-private", "Run - Web dev + network PRIVATE", cmd_run_dev,
+                functools.partial(dev_options, lan=True, build="web-private")),
+    ],
+    "install": [
+        Command("tools", "Install - Find missing tools", cmd_install_tools),
+        Command("framework", "Install - PSPRecomp + patches", cmd_install_framework),
+        Command("recompiler", "Install - Recompiler", cmd_install_recompiler),
+        Command("web-tools", "Install - Vite", cmd_install_web_tools),
+        Command("game", "Install - Game files from your ISO", cmd_install_game, iso_option),
+        Command("game-code", "Install - Recompiled game code", cmd_install_game_code, game_code_options),
+    ],
+    "check": [
+        Command("legal", "Check - Legal", cmd_check_legal, paths_argument),
+        Command("cpp", "Check - C++ tests", cmd_check_cpp, jobs_option),
+        Command("python", "Check - Python tests", cmd_check_python),
+        Command("server", "Check - Relay server tests", cmd_check_server),
+    ],
+    "project": [
+        Command("info", "Project - Info", cmd_info),
+        Command("bump-patch", "Project - Version + fix", lambda _args: cmd_bump("patch")),
+        Command("bump-minor", "Project - Version + feature", lambda _args: cmd_bump("minor")),
+        # For the release workflow.
+        Command("check-version", "Fail unless a tag matches VERSION", cmd_check_version, tag_argument, menu=False),
+        Command("release-notes", "Changes pushed without a pull request", cmd_release_notes, tag_argument, menu=False),
+    ],
+    "chain": [
+        # "for-testing", "for-release" and "for-private" come from config/build-for.json.
+        *per_system("build-run-{}", "Run fresh {} build", chain=("build {}", "run {}")),
+        Command("build-run-dev", "Run fresh web build", chain=("build web", "run dev")),
+        Command("check-all", "All checks", chain=("check legal", "check cpp", "check python", "check server")),
+        Command("install-public", "Prepare for the public builds",
+                chain=("install tools", "install framework", "install web-tools")),
+        Command("install-private", "Prepare for the PRIVATE builds",
+                chain=("install framework", "install recompiler", "install game", "install game-code")),
+    ],
+}
+
+# Names used before 2026-12-23. They only point to the new ones.
+OLD_NAMES = {
+    "dev": "run dev", "serve": "run web", "test": "chain check-all", "setup": "chain install-public",
+    "extract": "install game", "recomp": "install game-code", "publish-check": "check legal", "info": "project info",
+    "release-notes": "project release-notes",
+}
+
+
+# Which builds go together is in config/build-for.json, easy to change by hand. What each build is, and
+# whether it is private, stays in the code: a wrong list can never publish game data.
+BUILD_FOR = ROOT / "config" / "build-for.json"
+BUILD_FOR_LOCAL = ROOT / "config" / "build-for.local.json"  # gitignored; may change only "testing"
+GROUPS = {  # name -> (label, steps before the builds)
+    "testing": ("Testing builds", ()),
+    "release": ("Release builds", ("chain check-all",)),
+    "private": ("PRIVATE builds, never publish", ()),
+}
+
+
+def read_groups(path: Path, allowed: Sequence[str]) -> dict[str, list[str]]:
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ToolError(f"{path.name} is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict) or not all(
+            isinstance(v, list) and all(isinstance(n, str) for n in v) for v in data.values()):
+        raise ToolError(f'{path.name} must look like {{"testing": ["windows"]}}')
+    for name in data:
+        if name not in allowed:
+            raise ToolError(f"{path.name}: '{name}' is not allowed here (only: {', '.join(allowed)})")
+    return data
+
+
+def group_commands(groups: dict[str, list[str]], builds: Sequence[Command]) -> list[Command]:
+    known = {b.name: b for b in builds}
+    result = []
+    for group, (label, before) in GROUPS.items():
+        names = groups.get(group, [])
+        for name in names:
+            if name not in known:
+                raise ToolError(f"build-for: '{name}' in '{group}' is not a build (known: {', '.join(known)})")
+            if known[name].private != (group == "private"):
+                kind = "private" if known[name].private else "public"
+                raise ToolError(f"build-for: '{name}' is a {kind} build, it cannot be in '{group}'")
+        if names:
+            result.append(Command(f"for-{group}", label, chain=(*before, *(f"build {name}" for name in names))))
+    return result
+
+
+def all_commands() -> dict[str, list[Command]]:
+    """COMMANDS plus the groups of build-for.json. Chains go from the shortest to the longest."""
+    groups = read_groups(BUILD_FOR, list(GROUPS)) | read_groups(BUILD_FOR_LOCAL, ["testing"])
+    chains = [*COMMANDS["chain"], *group_commands(groups, COMMANDS["build"])]
+    sizes = {f"chain {c.name}": len(c.chain) for c in chains}
+    return {**COMMANDS, "chain": sorted(chains, key=lambda c: sum(sizes.get(step, 1) for step in c.chain))}
+
+
+def find_command(step: str) -> Command:
+    category, name = step.split()
+    return next(c for c in all_commands()[category] if c.name == name)
+
+
+def works_here(command: Command) -> bool:
+    return not command.systems or SYSTEM in command.systems
+
+
+def possible_steps(steps: Sequence[str]) -> list[str]:
+    """The steps this system can do. Empty when it can do none of the builds: checks alone make nothing."""
+    possible = [s for s in steps if works_here(find_command(s))]
+    builds = [s for s in steps if s.startswith("build ")]
+    return possible if not builds or any(s in possible for s in builds) else []
+
+
+def describe(steps: Sequence[str]) -> str:
+    """'BUILD > RUN', or with names when they differ: 'CHECK all > BUILD windows-package + android'."""
+    parts: list[tuple[str, list[str]]] = []
+    for step in steps:
+        category, name = step.split()
+        if category == "chain":  # "chain check-all" reads as "CHECK all"
+            category, _, name = name.partition("-")
+        if parts and parts[-1][0] == category:
+            parts[-1][1].append(name)
+        else:
+            parts.append((category, [name]))
+    if len(parts) > 1 and len({name for _, names in parts for name in names}) == 1:
+        return " > ".join(category.upper() for category, _ in parts)
+    return " > ".join(f"{category.upper()} {' + '.join(names)}" for category, names in parts)
+
+
+def run_chain(steps: Sequence[str]) -> int:
+    todo = possible_steps(steps)
+    skipped = [s for s in steps if s not in todo]
+    if not todo:
+        raise ToolError(f"nothing here can be built on {SYSTEM}: {', '.join(steps)}")
+    for i, step in enumerate(todo, 1):
+        print(f"[build.py] === {i}/{len(todo)}: {step} ===", flush=True)
+        code = main(step.split())
+        if code != 0:
+            print(f"[build.py] Stopped at '{step}'.", file=sys.stderr)
+            return code
+    for step in skipped:
+        print(f"[build.py] SKIPPED {step}: not possible on {SYSTEM}")
+    return 0
+
+
+# ---- menu & command line -------------------------------------------------------------------
+
+def menu_sections() -> dict[str, list[Command]]:
+    """What this system can do, by category."""
+    return {category: [c for c in commands if c.menu and works_here(c) and (not c.chain or possible_steps(c.chain))]
+            for category, commands in all_commands().items()}
+
+
+def menu_entries() -> dict[str, tuple[str, Command]]:
+    """Number -> (category, command). First digit: category. Second: position in it, at most nine."""
+    return {f"{digit}{position}": (category, command)
+            for digit, (category, commands) in enumerate(menu_sections().items(), 1)
+            for position, command in enumerate(commands, 1)}
+
+
+def print_menu() -> None:
+    entries = menu_entries()
+    print(f"\n=== {NAME} {project_version()} ===")
+    for category, commands in menu_sections().items():
+        if not commands:
+            continue
+        print(f"\n  {category.upper()}")
+        rows = [(number, c.label, describe(possible_steps(c.chain)), c.name)
+                for number, (section, c) in entries.items() if section == category]
+        wide = max(len(label) for _, label, _, _ in rows)
+        texts = [f"{label:<{wide}}   {steps}" if steps else label for _, label, steps, _ in rows]
+        column = max(40, *map(len, texts))  # the same column everywhere, unless a chain is longer
+        for (number, _, _, name), text in zip(rows, texts):
+            print(f"  {number}  {text:<{column}}   build.py {category} {name}")
+    print("\n   q  Quit")
+
+
+def run_menu(input_fn: Callable[[str], str] = input, dispatch: Callable[[list[str]], int] | None = None) -> int:
     dispatch = dispatch or main
     while True:
-        print("\n=== hell2k - build.py ===")
-        for i, (label, argv) in enumerate(MENU, 1):
-            print(f"  {i:>2}. {label:<62} py build.py {' '.join(argv)}")
-        print("   q. Quit")
+        print_menu()
         try:
             choice = input_fn("> ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             return 0
         if choice in ("q", "quit", "exit", ""):
             return 0
-        if choice.isdigit() and 1 <= int(choice) <= len(MENU):
-            dispatch(MENU[int(choice) - 1][1])
+        entry = menu_entries().get(choice)
+        if entry:
+            dispatch([entry[0], entry[1].name])
         else:
-            print("[build.py] Pick a number from the list, or q.")
+            print("Pick a number from the list, or q.")
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
-        prog="build.py",
-        description="hell2k cross-platform build, test, and dev orchestrator (run with no args for menu)",
-    )
-    sub = p.add_subparsers(dest="command")
-
-    p_dev = sub.add_parser("dev", help="Host via Vite dev server (COOP/COEP; auto-HTTPS on --lan)")
-    p_dev.add_argument("--mode", choices=("zero", "interp", "aot"), default="interp")
-    p_dev.add_argument("--dir", help="Override directory served by Vite")
-    p_dev.add_argument("--port", type=int, default=DEV_PORT)
-    p_dev.add_argument("--lan", action="store_true", help="Bind 0.0.0.0 + HTTPS and print LAN/Tailscale URLs")
-    p_dev.add_argument("--https", action="store_true", help="Force HTTPS even on localhost")
-    p_dev.set_defaults(func=cmd_dev)
-
-    p_srv = sub.add_parser("serve", help="Serve via Python HTTP server (COOP/COEP + HTTP Range)")
-    p_srv.add_argument("--mode", choices=("zero", "interp", "aot"), default="interp")
-    p_srv.add_argument("--dir", help="Override directory to serve")
-    p_srv.add_argument("--port", type=int, default=SERVE_PORT)
-    p_srv.add_argument("--lan", action="store_true", help="Bind 0.0.0.0 and print LAN/Tailscale URLs")
-    p_srv.set_defaults(func=cmd_serve)
-
-    p_bld = sub.add_parser("build", help="Build Windows x64 GUI/headless, Android APK, and/or Emscripten WASM targets")
-    p_bld.add_argument(
-        "target",
-        choices=(
-            "win-x64",
-            "win-x64-headless",
-            "native",
-            "native-sdl3",
-            "desktop",
-            "android",
-            "web-zero",
-            "web-interp",
-            "web-aot",
-            "all",
-        ),
-        default="win-x64-headless",
-        nargs="?",
-    )
-    p_bld.add_argument("-j", "--jobs", type=int, default=0, help="Parallel compile jobs (0 = ninja default)")
-    p_bld.add_argument("--release", action="store_true", help="Android: build release APK instead of debug")
-    p_bld.add_argument("--abis", help="Android: comma-separated ABI list (e.g. arm64-v8a)")
-    p_bld.add_argument("--aot", action="store_true", help="Force AOT static recomp (auto-enabled by default when work/generated/hell2k exists)")
-    p_bld.add_argument("--interp", action="store_true", help="Force pure interpreter mode even when local AOT C++ exists")
-    p_bld.add_argument(
-        "--bundle-iso",
-        action="store_true",
-        help="Local private build only (never distribute): bundle local extracted work/disc into Android APK or win-x64-private",
-    )
-    p_bld.set_defaults(func=cmd_build)
-
-    p_run = sub.add_parser("run", help="Launch Windows x64 Desktop SDL3 executable")
-    p_run.add_argument("--debug", action="store_true", help="Launch in isolated Debug Mode (ms0_debug)")
-    p_run.add_argument("--private", action="store_true", help="Launch from build/win-x64-private/")
-    p_run.set_defaults(func=cmd_run)
-
-    sub.add_parser("test", help="Run publish-check and all unit/regression test suites").set_defaults(func=cmd_test)
-
-    p_setup = sub.add_parser("setup", help="Clone PSPRecomp, apply patches, build native tools, install Vite")
-    p_setup.add_argument("--no-tools", action="store_true", help="Skip compiling psp_analyze / psp_recomp")
-    p_setup.add_argument("--no-web-deps", action="store_true", help="Skip npm install for Vite")
-    p_setup.set_defaults(func=cmd_setup)
-
-    p_ext = sub.add_parser("extract", help="Extract WTF ISO into local gitignored work/disc/")
-    p_ext.add_argument("--iso", help="Path to WTF: Work Time Fun (USA) ISO")
-    p_ext.set_defaults(func=cmd_extract)
-
-    p_rec = sub.add_parser("recomp", help="Run psp_recomp on work/disc BOOT.BIN")
-    p_rec.add_argument("--elf", help="Override ELF path")
-    p_rec.add_argument("--unit-span", default="0x4000", help="Address span in bytes per generated C++ unit")
-    p_rec.add_argument("--clean", action="store_true", help="Clean generated dir before codegen")
-    p_rec.set_defaults(func=cmd_recomp)
-
-    sub.add_parser("publish-check", help="Verify zero copyrighted game data or generated C++ in repo").set_defaults(
-        func=cmd_publish_check
-    )
-    p_rn = sub.add_parser(
-        "release-notes",
-        help="Print Markdown notes for direct commits pushed to master/main since the previous v* tag",
-    )
-    p_rn.add_argument("tag", help="Release tag (e.g. v0.1.0)")
-    p_rn.set_defaults(func=cmd_release_notes)
-    sub.add_parser("info", help="Show detected tools, versions, and network addresses").set_defaults(func=cmd_info)
-    return p
+    parser = argparse.ArgumentParser(prog="build.py", description=f"{NAME} (no arguments: menu)")
+    categories = parser.add_subparsers(dest="category", metavar="category")
+    for category, commands in all_commands().items():
+        group = categories.add_parser(category, help=", ".join(c.name for c in commands))
+        names = group.add_subparsers(dest="command", metavar="command", required=True)
+        for command in commands:
+            text = f"{command.label}: {describe(command.chain)}" if command.chain else command.label
+            p = names.add_parser(command.name, help=text, description=text)
+            if command.options:
+                command.options(p)
+            func = command.func or (lambda _args, steps=command.chain: run_chain(steps))
+            p.set_defaults(func=func, entry=command)
+    return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")  # type: ignore[union-attr]
-    args = build_parser().parse_args(argv)
-    if not args.command:
-        return run_menu()
+            stream.reconfigure(errors="replace")
+    argv = sys.argv[1:] if argv is None else argv
     try:
+        if not argv:
+            return run_menu()
+        if argv[0] in OLD_NAMES:
+            raise ToolError(f"'{argv[0]}' is now 'build.py {OLD_NAMES[argv[0]]}'")
+        if len(argv) == 1 and argv[0] in COMMANDS:
+            for command in all_commands()[argv[0]]:
+                print(f"  build.py {argv[0]} {command.name:<20} {command.label}")
+            return 2  # nothing was done: a workflow that forgot the name must not pass
+        args = build_parser().parse_args(argv)
+        if not works_here(args.entry):
+            raise ToolError(f"'{' '.join(argv[:2])}' works only on {', '.join(args.entry.systems)}, this is {SYSTEM}")
         return args.func(args)
     except ToolError as exc:
         print(f"[build.py] {exc}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("\n[build.py] Interrupted.", file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":

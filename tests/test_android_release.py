@@ -29,10 +29,11 @@ class AndroidReleaseTests(unittest.TestCase):
 
     def test_public_apk_is_a_signed_release_build(self) -> None:
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-        self.assertIn("assembleRelease", workflow)
-        self.assertNotIn("assembleDebug", workflow)
+        self.assertIn("build.py build android-package", workflow)
         self.assertIn("HELL2K_ANDROID_KEYSTORE_BASE64", workflow)
-        self.assertIn("apksigner", workflow)
+        package = (ROOT / "build.py").read_text(encoding="utf-8").split("def cmd_package_android")[1].split("\ndef ")[0]
+        self.assertIn('build_apk("release"', package)
+        self.assertIn("apksigner", package)
 
 
 if __name__ == "__main__":

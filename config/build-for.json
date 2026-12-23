@@ -1,0 +1,5 @@
+{
+  "testing": ["windows", "android"],
+  "release": ["windows-package", "android-package"],
+  "private": ["windows-private", "android-private", "web-private"]
+}
