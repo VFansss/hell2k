@@ -44,17 +44,28 @@ class BuildCliTests(unittest.TestCase):
                 patch.write_bytes(b"one\r\n")
                 self.assertEqual(build.framework_state(), "ready", "line endings do not matter")
                 patch.write_bytes(b"two\n")
-                with mock.patch.object(build, "main", return_value=0) as run:
+                self.assertEqual(build.framework_state(), "out of date")
+                with mock.patch.object(build, "run") as run, contextlib.redirect_stdout(io.StringIO()):
                     build.need_framework()
-                run.assert_called_once_with(["install", "framework"])
-                with mock.patch.object(build, "main", return_value=1), self.assertRaises(build.ToolError):
-                    build.need_framework()
+                self.assertEqual([next(w for w in ("stash", "submodule", "apply") if w in call.args[0])
+                                  for call in run.call_args_list], ["stash", "submodule", "apply"])
+                self.assertEqual(build.framework_state(), "ready")
 
     def test_menu_shows_only_this_system(self) -> None:
         for category, commands in build.menu_sections().items():
             self.assertLess(len(commands), 10, f"{category}: two-digit numbers end at 9")
             self.assertTrue(all(build.works_here(c) for c in commands), category)
-        self.assertEqual(list(build.COMMANDS)[-1], "chain", "chains are the last section")
+        self.assertEqual(list(build.COMMANDS)[-2:], ["chain", "internal"])
+        self.assertNotIn("internal", [category for category, _ in build.menu_entries().values()])
+
+    def test_menu_shows_every_command(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            build.print_menu()
+        for category, commands in build.all_commands().items():
+            for command in filter(build.works_here, commands):
+                self.assertRegex(out.getvalue(), rf"build\.py {category} {command.name}\n")
+
+    def test_first_run_command_has_a_number(self) -> None:
         self.assertEqual(build.menu_entries()["21"][1].name, build.SYSTEM)
 
     def test_steps_are_described_from_the_chain(self) -> None:
@@ -146,7 +157,7 @@ class BuildCliTests(unittest.TestCase):
         self.assertEqual(urls, ["http://localhost:5173/?profile"])
 
     def test_release_notes_parser(self) -> None:
-        args = build.build_parser().parse_args(["project", "release-notes", "v0.1.0"])
+        args = build.build_parser().parse_args(["internal", "release-notes", "v0.1.0"])
         self.assertEqual(args.tag, "v0.1.0")
         self.assertIs(args.func, build.cmd_release_notes)
 
@@ -191,7 +202,7 @@ class BuildCliTests(unittest.TestCase):
         folder = ROOT / ".github" / "workflows"
         built = re.findall(r"build\.py build ([\w-]+)", (folder / "release.yml").read_text(encoding="utf-8"))
         self.assertEqual(sorted(built), sorted(release))
-        private = [c.name for c in build.COMMANDS["build"] if c.private] + ["for-private", "game-code"]
+        private = [c.name for commands in build.all_commands().values() for c in commands if c.private]
         for path in folder.glob("*.yml"):
             text = path.read_text(encoding="utf-8")
             for name in private:
@@ -206,7 +217,7 @@ class BuildCliTests(unittest.TestCase):
             self.assertEqual(command.private, "private" in command.name, command.name)
 
     def test_private_commands_say_do_not_redistribute(self) -> None:
-        for category in ("build", "run"):
+        for category in ("build", "run", "internal"):
             for command in build.COMMANDS[category]:
                 self.assertEqual(command.title.startswith(build.PRIVATE_MARK), "private" in command.name, command.name)
         self.assertTrue(build.find_command("chain for-private").title.startswith(build.PRIVATE_MARK))

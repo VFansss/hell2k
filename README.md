@@ -76,7 +76,7 @@ The runtime includes [**PSP-V-JIT**](docs/PSP-V-JIT.md), our MIT-licensed Allegr
   - **Windows x64** runs at a locked **60 FPS** on our fast C++ basic-block MIPS interpreter (~2–3 ms/frame CPU) — no JIT needed, no AOT game code shipped.
   - **Android ARM64 & Web (Browser)** pair the same pure-interpreter runtime with our clean-room on-device **Dynamic JIT** (`src/jit/`, ARM64 & WebAssembly) that translates the user's ISO locally at runtime for full 60 FPS gameplay.
 - **Client-side Bring Your Own ISO (BYO-ISO):** You supply your own legally obtained *WTF: Work Time Fun* (`ULUS-10172` v1.01) ISO. In the browser, it is read locally on your device and is **never uploaded** to any server.
-- **Local-only AOT Static Recompilation:** If you want full native AOT performance (`BOOT.BIN` + all 50 minigame overlays), `py build.py install game-code` generates C++ **strictly on your own machine** inside gitignored `work/` and `build/` folders for personal use only.
+- **Local-only AOT Static Recompilation:** If you want full native AOT performance (`BOOT.BIN` + all 50 minigame overlays), `py build.py chain for-private` generates C++ **strictly on your own machine** inside gitignored `work/` and `build/` folders for personal use only.
 - **Automated CI enforcement:** Every test run and CI workflow executes [`tools/publish_check.py`](tools/publish_check.py) over all tracked files and inside every finished package, blocking game extensions, PSP/ELF/PMF/RPK/GIM magic headers, and generated recompiler C++.
 
 ---
@@ -122,7 +122,7 @@ See [`COMPATIBILITY.md`](COMPATIBILITY.md) for the live per-job and per-tool pla
 | **Zero-Build Web Player + WASM JIT** (`build web`) | Browser (GitHub Pages) | Publishes only the ~1.2 MB WebAssembly runtime (`0 bytes` of game data). Dynamically compiles hot MIPS basic blocks into native `.wasm` modules at runtime (`src/jit/jit_wasm.cpp`, toggleable with `?jit=0/1`) directly from the ISO you supply in the browser. |
 | **Public Windows x64 & Android ARM64** (`HELL2K_PURE_INTERPRETER=ON`) | GitHub Releases (`0 bytes` game code) | Ships zero translated game code (100% legal to publish). **Windows x64** (`hell2k-win-x64.zip`) hits locked 60 FPS using our fast basic-block MIPS interpreter (~2–3 ms/frame CPU, no JIT required). **Android `arm64-v8a`** (`hell2k-android-arm64.apk`) and Apple Silicon additionally compile hot MIPS blocks on-device to native AArch64 machine code (`src/jit/jit_arm64.cpp`, toggleable via `--no-jit` or the Android launcher checkbox) for 60 FPS gameplay without shipping AOT game code. |
 | **Static Recompilation** (`windows-private`, `web-private`, `android-private`) | Local BYO-ISO builds only | Translates `BOOT.BIN` **and all 50 minigame/tool overlays (`0x09F19200`)** ahead of time into native C++20 via `PSPRecomp` for maximum performance. Any unlowered path seamlessly falls back to the built-in basic-block MIPS Allegrex interpreter / JIT. Generated files stay strictly local (never committed or published). |
-| **Headless Runner** (`build headless`) | CI & regression tests | Runs without a window or GPU using the software GE renderer for automated boot, graphics, HLE, and savegame verification. |
+| **Headless Runner** (`internal headless`) | CI & regression tests | Runs without a window or GPU using the software GE renderer for automated boot, graphics, HLE, and savegame verification. |
 
 ---
 

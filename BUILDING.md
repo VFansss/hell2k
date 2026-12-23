@@ -13,7 +13,7 @@ No WSL2 or Bash scripts required. All orchestration runs via Python 3 stdlib ([b
 
 Run `py build.py` for a menu, or `py build.py <category> <command>`. On macOS and Linux use `python3`. `--help` after a command shows its options.
 
-Start with `py build.py chain build-run-dev` for the browser or `py build.py chain build-run-windows` for the desktop. Each command prepares what it needs by itself, private builds included if your ISO is in `work/`, named `WTF - Work Time Fun (USA).iso`. If a program is missing on your computer, `py build.py install tools` says how to install it.
+Start with `py build.py chain build-run-dev` for the browser or `py build.py chain build-run-windows` for the desktop. Each command prepares what it needs by itself, and private builds ask where your ISO is. If a program is missing on your computer, `py build.py install tools` says how to install it.
 
 ### Build
 
@@ -24,10 +24,8 @@ Start with `py build.py chain build-run-dev` for the browser or `py build.py cha
 | `build.py build android` | APK signed with a debug key, for testing, in `build/android/` (`--abis`) |
 | `build.py build android-package` | Release APK in `dist/`, checked. See [signing](#android-release-signing) |
 | `build.py build web-private` | **(! Do not redistribute)** Site with your game files and the recompiled game code |
-| `build.py build web-private-interp` | **(! Do not redistribute)** The same with the interpreter: faster to build, slower to play |
 | `build.py build windows-private` | **(! Do not redistribute)** Program with your game files and the recompiled game code |
 | `build.py build android-private` | **(! Do not redistribute)** APK with both (`--no-game` leaves the disc out) |
-| `build.py build headless` | Runner without a window, used by `tools/headless_test.py` |
 
 ### Run
 
@@ -45,13 +43,8 @@ Start with `py build.py chain build-run-dev` for the browser or `py build.py cha
 | Command | What it does |
 | --- | --- |
 | `build.py install tools` | Say which tools are missing and how to install them |
-| `build.py install framework` | Fetch the `src/third_party/PSPRecomp` submodule and apply `patches/` inside it |
-| `build.py install recompiler` | Build `psp_recomp`, needed only for private builds |
-| `build.py install web-tools` | Install Vite |
-| `build.py install game` | Extract your ISO into `work/disc/` (`--iso <path>`) |
-| `build.py install game-code` | Recompile the extracted game into `work/generated/` (`--clean`) |
 
-Only `tools` is in the menu: builds run the others when needed. Use them to repeat a step or to give it options, such as the path of your ISO.
+Builds prepare everything else by themselves.
 
 ### Check
 
@@ -61,6 +54,7 @@ Only `tools` is in the menu: builds run the others when needed. Use them to repe
 | `build.py check cpp` | Build and run the C++ tests, then run the generated WebAssembly in Node.js |
 | `build.py check python` | Python tests |
 | `build.py check server` | Relay server tests (Bun) |
+| `build.py check recompiler` | Compile `psp_recomp`, which only private builds use |
 
 ### Project
 
@@ -69,8 +63,6 @@ Only `tools` is in the menu: builds run the others when needed. Use them to repe
 | `build.py project info` | Versions, tools, network addresses, what is installed |
 | `build.py project bump-patch` | Next `VERSION` for a fix |
 | `build.py project bump-minor` | Next `VERSION` for a feature |
-| `build.py project check-version` | Check that a release tag matches `VERSION` |
-| `build.py project release-notes` | Commits that reached `master` without a pull request |
 
 ### Chain
 
@@ -82,6 +74,17 @@ Only `tools` is in the menu: builds run the others when needed. Use them to repe
 | `build.py chain for-testing` | The builds listed under `testing` |
 | `build.py chain for-release` | `check-all`, then the builds listed under `release` |
 | `build.py chain for-private` | **(! Do not redistribute)** The builds listed under `private` |
+
+### Internal
+
+Not for people. The menu lists them without a number.
+
+| Command | Who uses it |
+| --- | --- |
+| `build.py internal check-version` | Release workflow: the tag must match `VERSION` |
+| `build.py internal release-notes` | Release workflow: commits that reached `master` without a pull request |
+| `build.py internal headless` | `tools/headless_test.py`: runner without a window |
+| `build.py internal web-private-interp` | **(! Do not redistribute)** Debugging: the site with your game files and the interpreter |
 
 `config/build-for.json` lists which builds go together. To test something else on your computer only, write your own `testing` list in `config/build-for.local.json`, which git ignores.
 

@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
       - name: Recompiler (proves that the patches still compile)
-        run: python build.py install recompiler
+        run: python build.py check recompiler
       - name: C++ tests
         run: python build.py check cpp
       - name: Package (legal check on its contents, no missing DLLs)

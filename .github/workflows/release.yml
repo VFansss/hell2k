@@ -38,7 +38,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          python build.py project check-version "$TAG"
+          python build.py internal check-version "$TAG"
           git merge-base --is-ancestor HEAD origin/master \
             || { echo "::error::$TAG is not on master"; exit 1; }
 
@@ -155,7 +155,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$RELEASE_TAG" --jq .body >> notes.md
 
           # 2. Direct commits pushed straight to master/main since the previous release tag
-          direct="$(python build.py project release-notes "$RELEASE_TAG")"
+          direct="$(python build.py internal release-notes "$RELEASE_TAG")"
           if [[ -n "$direct" ]]; then
             printf '\n\n%s\n' "$direct" >> notes.md
           fi

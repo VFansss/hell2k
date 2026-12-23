@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
         exe_name = exe_name.removesuffix(".exe")
     exe = ROOT / "build" / "headless" / exe_name
     if not exe.is_file():
-        print(f"[headless_test] missing {exe}; run 'build.py build headless' first", file=sys.stderr)
+        print(f"[headless_test] missing {exe}; run 'build.py internal headless' first", file=sys.stderr)
         return 1
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
