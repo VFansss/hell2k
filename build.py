@@ -43,6 +43,7 @@ BOOT_BIN = DISC_DIR / "PSP_GAME" / "SYSDIR" / "BOOT.BIN"
 GENERATED_DIR = WORK_DIR / "generated" / "hell2k"
 BUILD_DIR = ROOT / "build"
 PRIVATE_DIR = BUILD_DIR / "private"
+PRIVATE_MARK = "(! Do not redistribute)"
 DIST_DIR = ROOT / "dist"  # public files only, checked before they get here
 
 DEV_PORT = 5173
@@ -661,7 +662,7 @@ def cmd_private_windows(args: argparse.Namespace) -> int:
     folder = PRIVATE_DIR / "windows"
     stage_windows(build_preset("desktop-aot", args.jobs, target="hell2k_sdl3"), folder)
     copy_game(folder / "game" / "disc")
-    return done("PRIVATE, never publish", folder)
+    return done(PRIVATE_MARK, folder)
 
 
 def copy_game(target: Path) -> None:
@@ -730,10 +731,10 @@ def cmd_private_android(args: argparse.Namespace) -> int:
         assets = WORK_DIR / "android_bundled_assets"
         copy_game(assets / "bundled_disc")
         options.append(f"-Phell2k.bundleAssetsDir={assets.as_posix()}")
-    target = PRIVATE_DIR / "android" / "hell2k-android-PRIVATE.apk"
+    target = PRIVATE_DIR / "android" / "DO-NOT-REDISTRIBUTE-hell2k-android-arm64.apk"
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(build_apk("debug", abis=args.abis, options=options), target)
-    return done("PRIVATE, never publish", target)
+    return done(PRIVATE_MARK, target)
 
 
 def cmd_build_web(args: argparse.Namespace) -> int:
@@ -765,7 +766,7 @@ def cmd_private_web(args: argparse.Namespace, preset: str) -> int:
             subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(DISC_DIR)], check=True)
         else:
             os.symlink(DISC_DIR, link)
-    return done("PRIVATE, never publish", out)
+    return done(PRIVATE_MARK, out)
 
 
 # ---- run -----------------------------------------------------------------------------------
@@ -1064,6 +1065,10 @@ class Command:
     private: bool = False  # contains game data or code made from it: never published
     systems: tuple[str, ...] = ()  # systems where it works, when not all: ("macos",)
 
+    @property
+    def title(self) -> str:
+        return f"{PRIVATE_MARK} {self.label}" if self.private else self.label
+
 
 def per_system(name: str, label: str, func: Callable | None = None, options: Callable | None = None,
                chain: tuple[str, ...] = ()) -> list[Command]:
@@ -1085,25 +1090,25 @@ COMMANDS: dict[str, list[Command]] = {
                 systems=("windows",)),
         Command("android", "Build - Android ARM64 + debug", cmd_build_android, abis_option),
         Command("android-package", "Build - Android ARM64 + package", cmd_package_android),
-        Command("web-private", "Build - Web PRIVATE", functools.partial(cmd_private_web, preset="web-aot"),
+        Command("web-private", "Build - Web + game", functools.partial(cmd_private_web, preset="web-aot"),
                 jobs_option, private=True),
-        Command("web-private-interp", "Build - Web PRIVATE, interpreter",
+        Command("web-private-interp", "Build - Web + game, interpreter",
                 functools.partial(cmd_private_web, preset="web-preload"), jobs_option, private=True),
-        Command("windows-private", "Build - Windows x64 PRIVATE", cmd_private_windows, jobs_option, private=True,
+        Command("windows-private", "Build - Windows x64 + game", cmd_private_windows, jobs_option, private=True,
                 systems=("windows",)),
-        Command("android-private", "Build - Android ARM64 PRIVATE", cmd_private_android, private_apk_options,
+        Command("android-private", "Build - Android ARM64 + game", cmd_private_android, private_apk_options,
                 private=True),
         Command("headless", "Build - Headless runner", cmd_build_headless, jobs_option, menu=False),
     ],
     "run": [
         *per_system("{}", "Run - {}", cmd_run_desktop, program_args),
-        Command("windows-private", "Run - Windows x64 PRIVATE", cmd_run_private_windows, program_args,
-                systems=("windows",)),
+        Command("windows-private", "Run - Windows x64 + game", cmd_run_private_windows, program_args,
+                private=True, systems=("windows",)),
         Command("web", "Run - Web, as published", cmd_run_web, web_options),
         Command("dev", "Run - Web dev", cmd_run_dev, dev_options),
         Command("dev-lan", "Run - Web dev + network", cmd_run_dev, functools.partial(dev_options, lan=True)),
-        Command("dev-lan-private", "Run - Web dev + network PRIVATE", cmd_run_dev,
-                functools.partial(dev_options, lan=True, build="web-private")),
+        Command("dev-lan-private", "Run - Web dev + network + game", cmd_run_dev,
+                functools.partial(dev_options, lan=True, build="web-private"), private=True),
     ],
     "install": [
         Command("tools", "Install - Find missing tools", cmd_install_tools),
@@ -1134,7 +1139,7 @@ COMMANDS: dict[str, list[Command]] = {
         Command("check-all", "All checks", chain=("check legal", "check cpp", "check python", "check server")),
         Command("install-public", "Prepare for the public builds",
                 chain=("install tools", "install framework", "install web-tools")),
-        Command("install-private", "Prepare for the PRIVATE builds",
+        Command("install-private", "Prepare for the private builds",
                 chain=("install framework", "install recompiler", "install game", "install game-code")),
     ],
 }
@@ -1154,7 +1159,7 @@ BUILD_FOR_LOCAL = ROOT / "config" / "build-for.local.json"  # gitignored; may ch
 GROUPS = {  # name -> (label, steps before the builds)
     "testing": ("Testing builds", ()),
     "release": ("Release builds", ("chain check-all",)),
-    "private": ("PRIVATE builds, never publish", ()),
+    "private": ("All private builds", ()),
 }
 
 
@@ -1186,7 +1191,8 @@ def group_commands(groups: dict[str, list[str]], builds: Sequence[Command]) -> l
                 kind = "private" if known[name].private else "public"
                 raise ToolError(f"build-for: '{name}' is a {kind} build, it cannot be in '{group}'")
         if names:
-            result.append(Command(f"for-{group}", label, chain=(*before, *(f"build {name}" for name in names))))
+            result.append(Command(f"for-{group}", label, chain=(*before, *(f"build {name}" for name in names)),
+                                  private=group == "private"))
     return result
 
 
@@ -1268,7 +1274,7 @@ def print_menu() -> None:
         if not commands:
             continue
         print(f"\n  {category.upper()}")
-        rows = [(number, c.label, describe(possible_steps(c.chain)), c.name)
+        rows = [(number, c.title, describe(possible_steps(c.chain)), c.name)
                 for number, (section, c) in entries.items() if section == category]
         wide = max(len(label) for _, label, _, _ in rows)
         texts = [f"{label:<{wide}}   {steps}" if steps else label for _, label, steps, _ in rows]
@@ -1302,7 +1308,7 @@ def build_parser() -> argparse.ArgumentParser:
         group = categories.add_parser(category, help=", ".join(c.name for c in commands))
         names = group.add_subparsers(dest="command", metavar="command", required=True)
         for command in commands:
-            text = f"{command.label}: {describe(command.chain)}" if command.chain else command.label
+            text = f"{command.title}: {describe(command.chain)}" if command.chain else command.title
             p = names.add_parser(command.name, help=text, description=text)
             if command.options:
                 command.options(p)
@@ -1323,7 +1329,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ToolError(f"'{argv[0]}' is now 'build.py {OLD_NAMES[argv[0]]}'")
         if len(argv) == 1 and argv[0] in COMMANDS:
             for command in all_commands()[argv[0]]:
-                print(f"  build.py {argv[0]} {command.name:<20} {command.label}")
+                print(f"  build.py {argv[0]} {command.name:<20} {command.title}")
             return 2  # nothing was done: a workflow that forgot the name must not pass
         args = build_parser().parse_args(argv)
         if not works_here(args.entry):

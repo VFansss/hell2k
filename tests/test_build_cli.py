@@ -202,6 +202,12 @@ class BuildCliTests(unittest.TestCase):
         for command in build.COMMANDS["build"]:
             self.assertEqual(command.private, "private" in command.name, command.name)
 
+    def test_private_commands_say_do_not_redistribute(self) -> None:
+        for category in ("build", "run"):
+            for command in build.COMMANDS[category]:
+                self.assertEqual(command.title.startswith(build.PRIVATE_MARK), "private" in command.name, command.name)
+        self.assertTrue(build.find_command("chain for-private").title.startswith(build.PRIVATE_MARK))
+
     def test_old_names_point_to_real_commands(self) -> None:
         for old, new in build.OLD_NAMES.items():
             self.assertEqual(build.find_command(new).name, new.split()[1])

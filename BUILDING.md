@@ -24,10 +24,10 @@ The first time: `py build.py chain install-public`, then `py build.py chain buil
 | `build.py build windows-package` | `dist/hell2k-win-x64.zip`, checked for game data and missing DLLs |
 | `build.py build android` | APK signed with a debug key, for testing, in `build/android/` (`--abis`) |
 | `build.py build android-package` | Release APK in `dist/`, checked. See [signing](#android-release-signing) |
-| `build.py build web-private` | **PRIVATE.** Site with your game files and the recompiled game code |
-| `build.py build web-private-interp` | **PRIVATE.** The same with the interpreter: faster to build, slower to play |
-| `build.py build windows-private` | **PRIVATE.** Program with your game files and the recompiled game code |
-| `build.py build android-private` | **PRIVATE.** APK with both (`--no-game` leaves the disc out) |
+| `build.py build web-private` | **(! Do not redistribute)** Site with your game files and the recompiled game code |
+| `build.py build web-private-interp` | **(! Do not redistribute)** The same with the interpreter: faster to build, slower to play |
+| `build.py build windows-private` | **(! Do not redistribute)** Program with your game files and the recompiled game code |
+| `build.py build android-private` | **(! Do not redistribute)** APK with both (`--no-game` leaves the disc out) |
 | `build.py build headless` | Runner without a window, used by `tools/headless_test.py` |
 
 ### Run
@@ -82,11 +82,11 @@ The first time: `py build.py chain install-public`, then `py build.py chain buil
 | `build.py chain install-private` | Everything the private builds need, starting from your ISO |
 | `build.py chain for-testing` | The builds listed under `testing` |
 | `build.py chain for-release` | `check-all`, then the builds listed under `release` |
-| `build.py chain for-private` | **PRIVATE.** The builds listed under `private` |
+| `build.py chain for-private` | **(! Do not redistribute)** The builds listed under `private` |
 
 `config/build-for.json` lists which builds go together. To test something else on your computer only, write your own `testing` list in `config/build-for.local.json`, which git ignores.
 
-**PRIVATE** builds contain game data or code made from it. They go in `build/private/` and must never be published or shared. `build.py` refuses them in the public lists, and `check legal` rejects a program that contains recompiled game code.
+Builds marked **(! Do not redistribute)** contain game data or code made from it. They go in `build/private/` and must never be published or shared. `build.py` refuses them in the public lists, and `check legal` rejects a program that contains recompiled game code.
 
 ## PSP-V-JIT build and benchmark flags
 
