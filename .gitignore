@@ -6,6 +6,7 @@ _local/
 work/
 build/
 dist/
+private/
 out/
 android/.gradle/
 android/build/

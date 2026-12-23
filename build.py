@@ -5,7 +5,9 @@
   build.py <category> <command>  run one command, for example: build.py run dev
 
 To add a command, write its function and add one line to COMMANDS. Menu, help and tests follow.
-Everything PRIVATE contains game data or code made from it, goes in build/private/, and is never published.
+Everything PRIVATE contains game data or code made from it, goes in private/, and is never published.
+
+build/ holds unfinished pieces. `build X` leaves the finished result in dist/X, or in private/X when it is PRIVATE.
 """
 
 from __future__ import annotations
@@ -45,8 +47,9 @@ DISC_MANIFEST = WORK_DIR / "disc_manifest.json"
 GENERATED_DONE = WORK_DIR / "generated" / "complete"
 BUILD_DIR = ROOT / "build"
 TOOLS_BUILD_DIR = BUILD_DIR / "recompiler"
-PRIVATE_DIR = BUILD_DIR / "private"
+PRIVATE_DIR = ROOT / "private"  # finished, with game data or code: outside dist/, so that it cannot be published
 PRIVATE_MARK = "(! Do not redistribute)"
+SIGNING_FILE = Path.home() / ".hell2k-signing" / "signing.properties"  # the owner's Android key, never in the repo
 DIST_DIR = ROOT / "dist"  # public files only, checked before they get here
 
 DEV_PORT = 5173
@@ -549,11 +552,26 @@ def cmd_release_notes(args: argparse.Namespace) -> int:
 
 # ---- build ---------------------------------------------------------------------------------
 
-def preset_dir(preset: str) -> Path:
-    """The preset's own folder, read from CMakePresets.json so that it is written in one place."""
-    presets = json.loads((ROOT / "CMakePresets.json").read_text(encoding="utf-8"))["configurePresets"]
-    folder = next(p["binaryDir"] for p in presets if p["name"] == preset)
-    return Path(folder.replace("${sourceDir}", str(ROOT)))
+def output_dir(command: str) -> Path:
+    """Where `build <command>` leaves its finished result."""
+    return (PRIVATE_DIR if "private" in command else DIST_DIR) / command
+
+
+def new_output(command: str) -> Path:
+    """The same folder, emptied: it holds only the last build."""
+    folder = output_dir(command)
+    if folder.exists():
+        try:
+            shutil.rmtree(folder)
+        except PermissionError as exc:
+            raise ToolError(f"cannot replace {folder}: close the program that uses it ({exc})") from exc
+    folder.mkdir(parents=True)
+    return folder
+
+
+def package_name(system: str, machine: str, variant: str = "") -> str:
+    """The name players see: hell2k-1.2.3-windows-x64. A variant is written only when it is not for them."""
+    return "-".join(filter(None, (NAME, project_version(), system, machine, variant)))
 
 
 def build_preset(preset: str, jobs: int = 0, *, target: str = "", options: Sequence[str] = ()) -> Path:
@@ -567,7 +585,7 @@ def build_preset(preset: str, jobs: int = 0, *, target: str = "", options: Seque
             raise ToolError("emcmake not found in Emscripten PATH.")
         configure = [emcmake, "cmake"]
     run([*configure, "--preset", preset, *options], env=env)
-    out = preset_dir(preset)
+    out = BUILD_DIR / preset
     run([tool("cmake"), "--build", str(out), *(["--target", target] if target else []),
          *(["-j", str(jobs)] if jobs else [])], env=env)
     return out
@@ -589,10 +607,19 @@ def cmd_build_headless(args: argparse.Namespace) -> int:
 
 def cmd_build_desktop(args: argparse.Namespace) -> int:
     """On Windows also the ZIP for players: it takes seconds, and shows at once if the program works only here."""
-    out = build_preset("desktop", args.jobs, target="hell2k_sdl3")
+    built = build_preset(SYSTEM, args.jobs, target="hell2k_sdl3")
+    output = new_output(SYSTEM)
+    program = stage_desktop(built, output / NAME)
+    for name in ("LICENSE", "LICENSE-MIT", "THIRD_PARTY_LICENSES.md", "README.md"):
+        shutil.copy2(ROOT / name, output / NAME)
+    check_public(output / NAME)
     if SYSTEM == "windows":
-        done("Packaged", package_windows(out))
-    return done("Built", out / f"hell2k{EXE}")
+        archive = output / f"{package_name(SYSTEM, MACHINE)}.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+            for path in sorted(p for p in (output / NAME).rglob("*") if p.is_file()):
+                z.write(path, path.relative_to(output))
+        done("Packaged", archive)
+    return done("Built", program)
 
 
 def windows_imports(path: Path) -> list[str]:
@@ -623,37 +650,26 @@ def missing_dlls(folder: Path) -> list[str]:
                    and not (system / name).is_file()})
 
 
-def stage_windows(source: Path, stage: Path) -> None:
-    (stage / "config").mkdir(parents=True, exist_ok=True)
-    for name in ("hell2k.exe", "SDL3.dll"):
-        shutil.copy2(source / name, stage / name)
-    shutil.copy2(ROOT / "config" / "controls.json", stage / "config")
-    missing = missing_dlls(stage)
+def stage_desktop(built: Path, folder: Path) -> Path:
+    """Put the program and what it needs in the folder, and return the program."""
+    (folder / "config").mkdir(parents=True)
+    for path in [built / f"hell2k{EXE}", *built.glob("SDL3.dll")]:
+        shutil.copy2(path, folder)
+    shutil.copy2(ROOT / "config" / "controls.json", folder / "config")
+    missing = missing_dlls(folder) if SYSTEM == "windows" else []
     if missing:
         raise ToolError(f"hell2k.exe needs DLLs that players do not have: {', '.join(missing)}")
+    return folder / f"hell2k{EXE}"
 
 
-def package_windows(program: Path) -> Path:
-    archive, stage = DIST_DIR / "hell2k-win-x64.zip", BUILD_DIR / "package-windows"
-    archive.unlink(missing_ok=True)  # a failure below must not leave an older file that looks new
-    if stage.exists():
-        shutil.rmtree(stage)
-    stage_windows(program, stage)
-    for name in ("LICENSE", "LICENSE-MIT", "THIRD_PARTY_LICENSES.md", "README.md"):
-        shutil.copy2(ROOT / name, stage)
-    check_public(stage)
-    DIST_DIR.mkdir(exist_ok=True)
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
-        for path in sorted(p for p in stage.rglob("*") if p.is_file()):
-            z.write(path, path.relative_to(stage))
-    return archive
-
-
-def cmd_private_windows(args: argparse.Namespace) -> int:
-    need_game_code()
-    folder = PRIVATE_DIR / "windows"
-    stage_windows(build_preset("desktop-aot", args.jobs, target="hell2k_sdl3"), folder)
-    copy_game(folder / "game" / "disc")
+def cmd_private_windows(args: argparse.Namespace, *, recompiled: bool = False) -> int:
+    """The public program with the game beside it. `recompiled` also puts the game's code, translated to C++, inside."""
+    need_game_code() if recompiled else need_game()
+    command = "windows-private-recompiled" if recompiled else "windows-private"
+    built = build_preset(command if recompiled else "windows", args.jobs, target="hell2k_sdl3")
+    folder = new_output(command) / NAME
+    stage_desktop(built, folder)
+    shutil.copytree(DISC_DIR, folder / "game" / "disc")
     return done(PRIVATE_MARK, folder)
 
 
@@ -666,6 +682,24 @@ def copy_game(target: Path) -> None:
     shutil.copytree(DISC_DIR, target)
 
 
+def signing_values() -> dict[str, str]:
+    """Read SIGNING_FILE as the environment variables Gradle expects. Variables already set, as in CI, win."""
+    names = ["hell2k.android.keystore.path", "hell2k.android.keystore.password",
+             "hell2k.android.key.alias", "hell2k.android.key.password"]
+    if "HELL2K_ANDROID_KEYSTORE_PATH" in os.environ or not SIGNING_FILE.is_file():
+        return {}
+    lines = [line.partition("=") for line in SIGNING_FILE.read_text(encoding="utf-8-sig").splitlines()]
+    values = {name.strip(): value.strip() for name, _, value in lines}
+    missing = [name for name in names if not values.get(name)]
+    if missing:
+        raise ToolError(f"{SIGNING_FILE} has no value for: {', '.join(missing)}")
+    keystore = SIGNING_FILE.parent / values[names[0]]  # a full path also works
+    if not keystore.is_file():
+        raise ToolError(f"{SIGNING_FILE}: {keystore} not found")
+    values[names[0]] = str(keystore)
+    return {name.upper().replace(".", "_"): values[name] for name in names}
+
+
 def build_apk(kind: str, *, abis: str, options: Sequence[str] = ()) -> Path:
     """Run Gradle and return the only APK it made. `kind` is "debug" or "release"."""
     need_framework()
@@ -674,6 +708,8 @@ def build_apk(kind: str, *, abis: str, options: Sequence[str] = ()) -> Path:
         raise ToolError("Android SDK not found: install it or set ANDROID_HOME")
     java = find_java()
     env = {**os.environ, "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk), "JAVA_HOME": str(java)}
+    if kind == "release":
+        env |= signing_values()  # not on the command line, where other programs could read them
     output = ROOT / "android" / "app" / "build" / "outputs" / "apk" / kind
     if output.exists():
         shutil.rmtree(output)  # Gradle uses the same name for every variant: never pick up an older one
@@ -686,18 +722,20 @@ def build_apk(kind: str, *, abis: str, options: Sequence[str] = ()) -> Path:
     return apks[0]
 
 
-def cmd_build_android(args: argparse.Namespace) -> int:
-    target = BUILD_DIR / "android" / "hell2k-android-debug.apk"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(build_apk("debug", abis=args.abis, options=["-Phell2k.aot=false"]), target)
+def apk_machine(abis: str) -> str:
+    return "-".join({"arm64-v8a": "arm64", "x86_64": "x64"}.get(abi, abi) for abi in abis.split(","))
+
+
+def cmd_android_debug(args: argparse.Namespace) -> int:
+    apk = build_apk("debug", abis=args.abis)
+    target = new_output("android-debug") / f"{package_name('android', apk_machine(args.abis), 'debug')}.apk"
+    shutil.copy2(apk, target)
     return done("Built (debug key, for testing only)", target)
 
 
-def cmd_package_android(_args: argparse.Namespace) -> int:
-    names = {True: "hell2k-android-arm64.apk", False: "hell2k-android-arm64-unsigned.apk"}
-    for name in names.values():
-        (DIST_DIR / name).unlink(missing_ok=True)
-    apk = build_apk("release", abis="arm64-v8a", options=["-Phell2k.aot=false"])
+def cmd_android_release(_args: argparse.Namespace) -> int:
+    output = new_output("android-release")
+    apk = build_apk("release", abis="arm64-v8a")
     signed = "unsigned" not in apk.name
     if signed:
         sdk = find_android_sdk()
@@ -710,30 +748,27 @@ def cmd_package_android(_args: argparse.Namespace) -> int:
     with zipfile.ZipFile(apk) as z:
         if "assets/licenses/LICENSE-MIT" not in z.namelist():
             raise ToolError("the license notices are missing from the APK")
-    DIST_DIR.mkdir(exist_ok=True)
-    target = DIST_DIR / names[signed]
+    target = output / f"{package_name('android', 'arm64', '' if signed else 'unsigned')}.apk"
     shutil.copy2(apk, target)
     return done("Packaged" if signed else "Packaged WITHOUT a signature, it cannot be installed", target)
 
 
 def cmd_private_android(args: argparse.Namespace) -> int:
-    need_game_code()
-    options = ["-Phell2k.aot=true"]
-    if not args.no_game:
-        assets = WORK_DIR / "android_bundled_assets"
-        copy_game(assets / "bundled_disc")
-        options.append(f"-Phell2k.bundleAssetsDir={assets.as_posix()}")
-    target = PRIVATE_DIR / "android" / "DO-NOT-REDISTRIBUTE-hell2k-android-arm64.apk"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(build_apk("debug", abis=args.abis, options=options), target)
+    """The public APK with the game inside."""
+    need_game()
+    assets = WORK_DIR / "android_bundled_assets"
+    copy_game(assets / "bundled_disc")
+    apk = build_apk("debug", abis=args.abis, options=[f"-Phell2k.bundleAssetsDir={assets.as_posix()}"])
+    target = (new_output("android-private")
+              / f"DO-NOT-REDISTRIBUTE-{package_name('android', apk_machine(args.abis))}.apk")
+    shutil.copy2(apk, target)
     return done(PRIVATE_MARK, target)
 
 
 def cmd_build_web(args: argparse.Namespace) -> int:
     """The public site: no game data, the player opens their own ISO."""
-    out, site = build_preset("web", args.jobs), DIST_DIR / "web"
-    if site.exists():
-        shutil.rmtree(site)
+    out = build_preset("web", args.jobs)
+    site = new_output("web")
     run([tool("cmake"), "--install", str(out), "--component", "web-portal", "--prefix", str(site)])
     for name in ("index.html", "index.wasm", "coi-serviceworker.js", "scripts/portal.js", "scripts/iso_bridge.js",
                  "controls.json", "licenses/LICENSE-MIT"):
@@ -743,22 +778,26 @@ def cmd_build_web(args: argparse.Namespace) -> int:
     return done("Built", site)
 
 
-def cmd_private_web(args: argparse.Namespace, preset: str) -> int:
-    need_game_code() if preset == "web-aot" else need_game()
+PRIVATE_SITE = ("index.html", "index.js", "index.wasm", "index.data", "coi-serviceworker.js", "controls.json",
+                "icons", "licenses", "scripts", "styles")
+
+
+def cmd_private_web(args: argparse.Namespace) -> int:
+    """The public site with the game inside. Compiled apart, because Emscripten adds the files when it links."""
+    need_game()
     preload = WORK_DIR / "preload"
     (preload / "ms0").mkdir(parents=True, exist_ok=True)
     eboot = preload / "EBOOT.BIN"
     if not eboot.exists() or eboot.stat().st_size != BOOT_BIN.stat().st_size:
         shutil.copy2(BOOT_BIN, eboot)
     iso_extract.write_webfs_manifest(DISC_DIR, preload / "disc.manifest")
-    out = build_preset(preset, args.jobs, options=[f"-DHELL2K_PRELOAD_DIR={preload.as_posix()}"])
-    link = out / "disc"
-    if not link.exists():
-        if os.name == "nt":
-            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(DISC_DIR)], check=True)
-        else:
-            os.symlink(DISC_DIR, link)
-    return done(PRIVATE_MARK, out)
+    built = build_preset("web-private", args.jobs, options=[f"-DHELL2K_PRELOAD_DIR={preload.as_posix()}"])
+    site = new_output("web-private")
+    for name in PRIVATE_SITE:
+        copy = shutil.copytree if (built / name).is_dir() else shutil.copy2
+        copy(built / name, site / name)
+    shutil.copytree(DISC_DIR, site / "disc")
+    return done(PRIVATE_MARK, site)
 
 
 # ---- run -----------------------------------------------------------------------------------
@@ -773,19 +812,20 @@ def start_program(program: Path, args: Sequence[str], *, cwd: Path, build_with: 
 
 
 def cmd_run_desktop(args: argparse.Namespace) -> int:
-    return start_program(preset_dir("desktop") / f"hell2k{EXE}", args.args, cwd=ROOT,
+    return start_program(output_dir(SYSTEM) / NAME / f"hell2k{EXE}", args.args, cwd=ROOT,
                          build_with=f"chain build-run-{SYSTEM}")
 
 
 def cmd_run_private_windows(args: argparse.Namespace) -> int:
-    folder = PRIVATE_DIR / "windows"
+    folder = output_dir("windows-private") / NAME
     return start_program(folder / "hell2k.exe", args.args, cwd=folder, build_with="build windows-private")
 
 
-WEB_PRESETS = {"web": "web", "web-private": "web-aot", "web-private-interp": "web-preload"}  # build -> preset
+WEB_BUILDS = ("web", "web-private")
 
 
-def web_folder(folder: Path, build: str) -> Path:
+def web_folder(build: str) -> Path:
+    folder = output_dir(build)
     page = folder / "index.html"
     if not page.is_file():
         raise ToolError(f"{page} not found: make the build '{build}' first")
@@ -796,7 +836,7 @@ def web_folder(folder: Path, build: str) -> Path:
 
 def cmd_run_web(args: argparse.Namespace) -> int:
     """The site as it is published, through a plain HTTP server (COOP/COEP + HTTP Range)."""
-    folder = web_folder(DIST_DIR / "web" if args.build == "web" else preset_dir(WEB_PRESETS[args.build]), args.build)
+    folder = web_folder(args.build)
     need_ports(args.port)
     mimetypes.add_type("application/wasm", ".wasm")
     mimetypes.add_type("application/javascript", ".mjs")
@@ -812,7 +852,7 @@ def cmd_run_web(args: argparse.Namespace) -> int:
 
 def cmd_run_dev(args: argparse.Namespace) -> int:
     """Vite: the page and its scripts reload while you edit them. HTTPS for other devices, which threads need."""
-    folder = web_folder(preset_dir(WEB_PRESETS[args.build]), args.build)
+    folder = web_folder(args.build)
     if not (ROOT / "node_modules").is_dir():
         run([tool("npm"), "ci"])
     need_ports(args.port)
@@ -974,7 +1014,7 @@ def cmd_check_cpp(args: argparse.Namespace) -> int:
 
 
 def cmd_check_recompiler(_args: argparse.Namespace) -> int:
-    """Only private builds use it, so nothing else would notice a patch that breaks it."""
+    """Only `build windows-private-recompiled` uses it, so nothing else would notice a patch that breaks it."""
     return done("Recompiler", build_recompiler())
 
 
@@ -1030,13 +1070,8 @@ def abis_option(p: argparse.ArgumentParser) -> None:
     p.add_argument("--abis", default="arm64-v8a", help="Processor types, for example arm64-v8a,x86_64")
 
 
-def private_apk_options(p: argparse.ArgumentParser) -> None:
-    abis_option(p)
-    p.add_argument("--no-game", action="store_true", help="Leave the disc out; the game code stays in")
-
-
 def web_options(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--build", choices=WEB_PRESETS, default="web", help="Which web build to serve")
+    p.add_argument("--build", choices=WEB_BUILDS, default="web", help="Which web build to serve")
     p.add_argument("--port", type=int, default=SERVE_PORT)
     p.add_argument("--lan", action="store_true", help="Let other devices connect (no threads without HTTPS)")
 
@@ -1089,16 +1124,15 @@ COMMANDS: dict[str, list[Command]] = {
     "build": [
         Command("web", "Web", cmd_build_web, jobs_option),
         *per_system("{}", "{}", cmd_build_desktop, jobs_option),
-        Command("android", "Android ARM64 + debug", cmd_build_android, abis_option),
-        Command("android-package", "Android ARM64 + package", cmd_package_android),
-        Command("web-private", "Web + game", functools.partial(cmd_private_web, preset="web-aot"),
-                jobs_option, private=True),
-        Command("web-private-interp", "Web + game, interpreter, for debugging",
-                functools.partial(cmd_private_web, preset="web-preload"), jobs_option, private=True, internal=True),
+        Command("android-debug", "Android ARM64 + debug", cmd_android_debug, abis_option),
+        Command("android-release", "Android ARM64 + release", cmd_android_release),
+        Command("web-private", "Web + game", cmd_private_web, jobs_option, private=True),
         Command("windows-private", "Windows x64 + game", cmd_private_windows, jobs_option, private=True,
                 systems=("windows",)),
-        Command("android-private", "Android ARM64 + game", cmd_private_android, private_apk_options,
-                private=True),
+        Command("android-private", "Android ARM64 + game", cmd_private_android, abis_option, private=True),
+        Command("windows-private-recompiled", "Windows x64 + game, code translated by PSPRecomp, slow to compile",
+                functools.partial(cmd_private_windows, recompiled=True), jobs_option, private=True, internal=True,
+                systems=("windows",)),
         Command("headless", "Runner without a window, for tools/headless_test.py", cmd_build_headless,
                 jobs_option, internal=True),
     ],
@@ -1120,7 +1154,7 @@ COMMANDS: dict[str, list[Command]] = {
         Command("cpp", "C++ tests", cmd_check_cpp, jobs_option),
         Command("python", "Python tests", cmd_check_python),
         Command("server", "Relay server tests", cmd_check_server),
-        Command("recompiler", "Recompiler still compiles", cmd_check_recompiler),
+        Command("recompiler", "Recompiler still compiles, for the CI workflow", cmd_check_recompiler, internal=True),
     ],
     "project": [
         Command("info", "Info", cmd_info),
@@ -1136,7 +1170,7 @@ COMMANDS: dict[str, list[Command]] = {
         *per_system("build-run-{}", "Run fresh {} build", chain=("build {}", "run {}")),
         Command("build-run-dev", "Run fresh web build", chain=("build web", "run dev")),
         Command("check-all", "All checks",
-                chain=("check legal", "check cpp", "check python", "check server", "check recompiler")),
+                chain=("check legal", "check cpp", "check python", "check server")),
     ],
 }
 
@@ -1216,7 +1250,7 @@ def possible_steps(steps: Sequence[str]) -> list[str]:
 
 
 def describe(steps: Sequence[str]) -> str:
-    """'BUILD > RUN', or with names when they differ: 'CHECK all > BUILD windows + android-package'."""
+    """'BUILD > RUN', or with names when they differ: 'CHECK all > BUILD windows + android-release'."""
     parts: list[tuple[str, list[str]]] = []
     for step in steps:
         category, name = step.split()
