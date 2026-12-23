@@ -5,10 +5,11 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.database.Cursor;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -19,11 +20,15 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.CheckBox;
+import android.widget.ImageView;
+import android.widget.Switch;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import static org.hell2k.app.PortalPalette.*;
 
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -47,12 +52,16 @@ public class LauncherActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
 
+    private ScrollView launcherView;
+    private ScrollView settingsView;
+    private boolean settingsOpen;
+    private boolean busy;
     private TextView statusView;
-    private TextView readyFileView;
     private TextView saveRecapView;
     private ProgressBar progressBar;
     private Button playButton;
     private Button pickButton;
+    private Button syncButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -63,12 +72,12 @@ public class LauncherActivity extends Activity {
             startGame();
             return;
         }
-
         buildUi();
         refreshState(backFromGame);
         if (!GameFiles.isReady(this) && GameFiles.hasBundledDisc(this)) {
             unpackBundledDisc();
         }
+        if (savedInstanceState != null && savedInstanceState.getBoolean("settings_open")) openSettings();
     }
 
     @Override
@@ -95,195 +104,275 @@ public class LauncherActivity extends Activity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
-    private void buildUi() {
-        ScrollView scroll = new ScrollView(this);
+    private LinearLayout page(ScrollView scroll) {
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Color.rgb(15, 17, 24));
+        scroll.setBackgroundColor(GRAPHITE);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int inset = 20 + Math.max(0, (getResources().getConfiguration().screenWidthDp - 560) / 2);
+        content.setPadding(dp(inset), dp(24), dp(inset), dp(24));
+        scroll.addView(content);
+        return content;
+    }
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
-        int screenWidthDp = getResources().getConfiguration().screenWidthDp;
-        int extraPad = Math.max(0, (screenWidthDp - 560) / 2);
-        root.setPadding(dp(20 + extraPad), dp(32), dp(20 + extraPad), dp(32));
+    private TextView label(String text, int size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+        view.setTextColor(color);
+        if (bold) view.setTypeface(Typeface.DEFAULT_BOLD);
+        return view;
+    }
 
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(22), dp(24), dp(22), dp(24));
-        GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(Color.rgb(24, 28, 40));
-        cardBg.setCornerRadius(dp(16));
-        cardBg.setStroke(dp(1), Color.rgb(52, 60, 84));
-        card.setBackground(cardBg);
+    private GradientDrawable surface(int fill, int border) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(fill);
+        shape.setCornerRadius(dp(6));
+        shape.setStroke(dp(1), border);
+        return shape;
+    }
 
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        cardLp.gravity = Gravity.CENTER_HORIZONTAL;
-
-        TextView title = new TextView(this);
-        title.setText("hell2k v" + BuildConfig.VERSION_NAME + " \u2014 Work Time Fun");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        card.addView(title);
-
-        TextView subtitle = new TextView(this);
-        subtitle.setText("Select your legal PSP UMD .iso (USA ULUS-10172) to import and play.");
-        subtitle.setTextColor(Color.rgb(180, 188, 210));
-        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        subtitle.setPadding(0, dp(6), 0, dp(18));
-        card.addView(subtitle);
-
-        readyFileView = new TextView(this);
-        readyFileView.setTextColor(Color.rgb(130, 230, 165));
-        readyFileView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        readyFileView.setPadding(0, 0, 0, dp(8));
-        card.addView(readyFileView);
-
-        saveRecapView = new TextView(this);
-        saveRecapView.setTextColor(Color.rgb(215, 224, 245));
-        saveRecapView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        saveRecapView.setPadding(dp(12), dp(10), dp(12), dp(10));
-        GradientDrawable recapBg = new GradientDrawable();
-        recapBg.setColor(Color.rgb(18, 22, 34));
-        recapBg.setCornerRadius(dp(10));
-        recapBg.setStroke(dp(1), Color.rgb(46, 56, 82));
-        saveRecapView.setBackground(recapBg);
-        LinearLayout.LayoutParams recapLp = new LinearLayout.LayoutParams(
+    private void add(LinearLayout parent, View child, int topDp) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        recapLp.bottomMargin = dp(12);
-        saveRecapView.setVisibility(View.GONE);
-        card.addView(saveRecapView, recapLp);
+        params.topMargin = dp(topDp);
+        parent.addView(child, params);
+    }
 
-        playButton = makeButton("PLAY", Color.rgb(46, 160, 90), Color.WHITE);
-        playButton.setOnClickListener(v -> startGame());
-        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
-        playLp.bottomMargin = dp(12);
-        card.addView(playButton, playLp);
+    private LinearLayout panel(int fill) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(14), dp(14), dp(14), dp(14));
+        panel.setBackground(surface(fill, LINE));
+        return panel;
+    }
 
-        pickButton = makeButton("Select PSP .ISO", Color.rgb(55, 98, 215), Color.WHITE);
-        pickButton.setOnClickListener(v -> openIsoPicker());
-        LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        pickLp.bottomMargin = dp(10);
-        card.addView(pickButton, pickLp);
+    private void buildUi() {
+        launcherView = new ScrollView(this);
+        LinearLayout root = page(launcherView);
 
-        Button syncButton = makeButton("Memory Card Sync (E2EE)", Color.rgb(9, 125, 138), Color.WHITE);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.addView(logo, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        LinearLayout identity = new LinearLayout(this);
+        identity.setOrientation(LinearLayout.VERTICAL);
+        identity.setPadding(dp(12), 0, 0, 0);
+        TextView wordmark = label("hell2k", 30, OLIVE, true);
+        wordmark.setTypeface(Typeface.DEFAULT, Typeface.BOLD_ITALIC);
+        identity.addView(wordmark);
+        identity.addView(label("WTF: Work Time Fun", 14, MUTED, false));
+        header.addView(identity);
+        root.addView(header);
+        View rule = new View(this);
+        rule.setBackgroundColor(LINE);
+        LinearLayout.LayoutParams ruleParams = new LinearLayout.LayoutParams(-1, dp(2));
+        ruleParams.topMargin = dp(18);
+        root.addView(rule, ruleParams);
+
+        LinearLayout memory = panel(PANEL);
+        memory.addView(label("Memory Card", 19, OLIVE, true));
+        saveRecapView = label("", 14, INK, false);
+        add(memory, saveRecapView, 8);
+        syncButton = makeButton("Sync with another device", OLIVE, DARK_INK);
         syncButton.setOnClickListener(v -> startActivity(new Intent(this, MemoryCardActivity.class)));
-        LinearLayout.LayoutParams syncLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
-        syncLp.bottomMargin = dp(14);
-        card.addView(syncButton, syncLp);
+        add(memory, syncButton, 12);
+        add(root, memory, 20);
 
+        LinearLayout terminal = panel(METAL);
+        terminal.addView(label("Play Work Time Fun", 19, INK, true));
+        pickButton = makeButton("Choose PSP ISO", PAPER, DARK_INK);
+        pickButton.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        pickButton.setOnClickListener(v -> openIsoPicker());
+        add(terminal, pickButton, 12);
+        playButton = makeButton("Play", DISPLAY, PHOSPHOR);
+        playButton.setMinimumHeight(dp(54));
+        playButton.setOnClickListener(v -> startGame());
+        add(terminal, playButton, 10);
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setProgressTintList(ColorStateList.valueOf(OLIVE));
         progressBar.setMax(100);
         progressBar.setVisibility(View.GONE);
-        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
-        pbLp.bottomMargin = dp(10);
-        card.addView(progressBar, pbLp);
+        add(terminal, progressBar, 8);
+        statusView = label("", 13, MUTED, false);
+        add(terminal, statusView, 8);
+        add(root, terminal, 22);
 
-        statusView = new TextView(this);
-        statusView.setTextColor(Color.rgb(190, 200, 220));
-        statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        card.addView(statusView);
-
-        // Improvements & Debug toggles (cleanly separated from game code via CLI flags).
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        TextView optsHeader = new TextView(this);
-        optsHeader.setText("Improvements & Debug");
-        optsHeader.setTextColor(Color.rgb(150, 175, 220));
-        optsHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        optsHeader.setTypeface(Typeface.DEFAULT_BOLD);
-        optsHeader.setPadding(0, dp(16), 0, dp(6));
-        card.addView(optsHeader);
-
-        card.addView(makeToggle("Skip intro logos (D3 / Sony)", PREF_SKIP_INTRO, false, prefs));
-        card.addView(makeToggle("Show FPS counter", PREF_SHOW_FPS, false, prefs));
-        card.addView(makeToggle("2x HD resolution (960x544)", PREF_HD_SCALE, false, prefs));
-        card.addView(makeToggle("PSP-V-JIT (ARM64)", PREF_ENABLE_JIT, true, prefs));
-        card.addView(makeToggle("Debug mode (isolated save, unlocks all)", PREF_DEBUG_MODE, false, prefs));
-
-        TextView footer = new TextView(this);
-        footer.setText("hell2k v" + BuildConfig.VERSION_NAME + "  \u2022  In-game: hold MENU (top-right) to return here, tap LITE/FULL (top-left) for touch layout.");
-        footer.setTextColor(Color.rgb(125, 134, 160));
-        footer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        footer.setPadding(0, dp(16), 0, 0);
-        card.addView(footer);
-
-        root.addView(card, cardLp);
-        scroll.addView(root);
-        setContentView(scroll);
-    }
-
-    private CheckBox makeToggle(String label, String key, boolean defVal, SharedPreferences prefs) {
-        CheckBox cb = new CheckBox(this);
-        cb.setText(label);
-        cb.setTextColor(Color.rgb(225, 232, 248));
-        cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        cb.setChecked(prefs.getBoolean(key, defVal));
-        cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            prefs.edit().putBoolean(key, isChecked).apply();
-            if (PREF_DEBUG_MODE.equals(key)) {
-                refreshState(false);
+        LinearLayout footer = new LinearLayout(this);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        Button github = makeButton("GitHub", PANEL, INK);
+        github.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/VFansss/hell2k")));
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(this, "No app can open the GitHub link.", Toast.LENGTH_SHORT).show();
             }
         });
-        return cb;
+        LinearLayout.LayoutParams githubLayout = new LinearLayout.LayoutParams(0, -2, 1);
+        githubLayout.setMarginEnd(dp(8));
+        footer.addView(github, githubLayout);
+        Button settings = makeButton("Settings", PANEL, INK);
+        settings.setOnClickListener(v -> openSettings());
+        footer.addView(settings, new LinearLayout.LayoutParams(0, -2, 1));
+        add(root, footer, 18);
+        TextView version = label("hell2k " + BuildConfig.VERSION_NAME, 13, MUTED, false);
+        version.setGravity(Gravity.CENTER);
+        add(root, version, 10);
+        setContentView(launcherView);
     }
 
-    private Button makeButton(String text, int bgColor, int fgColor) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setTextColor(fgColor);
-        b.setAllCaps(false);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(bgColor);
-        bg.setCornerRadius(dp(10));
-        b.setBackground(bg);
-        return b;
+    private void openSettings() {
+        if (settingsView == null) {
+            settingsView = new ScrollView(this);
+            LinearLayout content = page(settingsView);
+            LinearLayout header = new LinearLayout(this);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            Button back = makeButton("\u2190", PANEL, INK);
+            back.setContentDescription("Back to launcher");
+            back.setOnClickListener(v -> closeSettings());
+            header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            TextView title = label("Settings", 28, OLIVE, true);
+            title.setAccessibilityHeading(true);
+            LinearLayout.LayoutParams titleLayout = new LinearLayout.LayoutParams(0, -2, 1);
+            titleLayout.setMarginStart(dp(14));
+            header.addView(title, titleLayout);
+            content.addView(header);
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            add(content, label("Play", 18, OLIVE, true), 18);
+            add(content, makeToggle("Skip intro logos", "Go straight to the title screen.", PREF_SKIP_INTRO, false, prefs), 4);
+            add(content, makeToggle("HD resolution", "Render at 960 x 544.", PREF_HD_SCALE, false, prefs), 0);
+            add(content, label("Runtime", 18, OLIVE, true), 22);
+            add(content, makeToggle("Show FPS", "Display the frame rate during play.", PREF_SHOW_FPS, false, prefs), 4);
+            add(content, makeToggle("PSP-V-JIT", "Dynamic recompilation on ARM64.", PREF_ENABLE_JIT, true, prefs), 0);
+            add(content, makeToggle("Debug mode", "Unlocks jobs, tools, and trinkets in an isolated save.", PREF_DEBUG_MODE, false, prefs), 0);
+        }
+        settingsOpen = true;
+        setContentView(settingsView);
+    }
+
+    private void closeSettings() {
+        settingsOpen = false;
+        setContentView(launcherView);
+        if (!busy) refreshState(false);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (settingsOpen) closeSettings();
+        else super.onBackPressed();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("settings_open", settingsOpen);
+    }
+
+    private View makeToggle(String name, String detail, String key, boolean defVal, SharedPreferences prefs) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(64));
+        row.setPadding(0, dp(8), 0, dp(8));
+        row.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        copy.addView(label(name, 15, INK, true));
+        add(copy, label(detail, 13, MUTED, false), 2);
+        LinearLayout.LayoutParams copyLayout = new LinearLayout.LayoutParams(0, -2, 1);
+        copyLayout.setMarginEnd(dp(12));
+        row.addView(copy, copyLayout);
+
+        Switch toggle = new Switch(this);
+        toggle.setShowText(false);
+        toggle.setContentDescription(name + ". " + detail);
+        toggle.setSwitchMinWidth(dp(40));
+        toggle.setSplitTrack(false);
+        toggle.setThumbDrawable(switchDrawable(16, 16, MUTED, PAPER));
+        toggle.setTrackDrawable(switchDrawable(40, 22, LINE, MOSS));
+        toggle.setGravity(Gravity.CENTER_VERTICAL);
+        StateListDrawable focus = new StateListDrawable();
+        focus.addState(new int[]{android.R.attr.state_focused}, surface(GRAPHITE, PHOSPHOR));
+        focus.addState(new int[]{}, new GradientDrawable());
+        toggle.setBackground(focus);
+        toggle.setChecked(prefs.getBoolean(key, defVal));
+        toggle.setOnCheckedChangeListener((view, checked) -> prefs.edit().putBoolean(key, checked).apply());
+        row.addView(toggle, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        row.setOnClickListener(v -> toggle.performClick());
+        row.setFocusable(false);
+        item.addView(row);
+
+        View divider = new View(this);
+        divider.setBackgroundColor(LINE);
+        item.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+        return item;
+    }
+
+    private StateListDrawable switchDrawable(int width, int height, int off, int on) {
+        GradientDrawable checked = new GradientDrawable();
+        checked.setColor(on);
+        checked.setCornerRadius(dp(height) / 2f);
+        checked.setSize(dp(width), dp(height));
+        GradientDrawable unchecked = new GradientDrawable();
+        unchecked.setColor(off);
+        unchecked.setCornerRadius(dp(height) / 2f);
+        unchecked.setSize(dp(width), dp(height));
+
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_checked}, checked);
+        states.addState(new int[]{}, unchecked);
+        return states;
+    }
+
+    private Button makeButton(String text, int fill, int ink) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setTextColor(new ColorStateList(
+                new int[][] {{-android.R.attr.state_enabled}, {}}, new int[] {MUTED, ink}));
+        button.setAllCaps(false);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setMinimumHeight(dp(48));
+        button.setPadding(dp(12), dp(8), dp(12), dp(8));
+        StateListDrawable background = new StateListDrawable();
+        background.addState(new int[]{-android.R.attr.state_enabled}, surface(METAL, LINE));
+        background.addState(new int[]{android.R.attr.state_focused}, surface(fill, PHOSPHOR));
+        background.addState(new int[]{android.R.attr.state_pressed}, surface(fill, OLIVE));
+        background.addState(new int[]{}, surface(fill, LINE));
+        button.setBackground(background);
+        return button;
     }
 
     private void refreshState(boolean backFromGame) {
+        boolean debug = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(PREF_DEBUG_MODE, false);
+        syncButton.setEnabled(!debug);
+        syncButton.setText(debug ? "Sync unavailable in debug mode" : "Sync with another device");
+        if (busy) return;
         boolean ready = GameFiles.isReady(this);
-        playButton.setVisibility(ready ? View.VISIBLE : View.GONE);
-        readyFileView.setVisibility(ready ? View.VISIBLE : View.GONE);
-        if (ready) {
-            String name = GameFiles.sourceName(this);
-            readyFileView.setText("Ready: " + (name != null ? name : "Work Time Fun (imported)"));
-            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-            boolean debugMode = prefs.getBoolean(PREF_DEBUG_MODE, false);
-            SaveSummary recap = SaveSummary.load(GameFiles.ms0Dir(this, debugMode));
-            if (recap != null) {
-                String prefix = debugMode ? "[DEBUG SAVE \u2014 isolated, never synced]\n" : "";
-                saveRecapView.setText(prefix + String.format(Locale.US,
-                        "Player: %s   \u2022   %s\nJobs: %d/%d   \u2022   Tools: %d/%d   \u2022   Trinkets: %d/%d",
-                        recap.playerName.isEmpty() ? "Wtf Jr." : recap.playerName,
-                        SaveSummary.formatMoney(recap.money),
-                        recap.jobsUnlocked, recap.jobsTotal,
-                        recap.toolsUnlocked, recap.toolsTotal,
-                        recap.trinketsOwned, recap.trinketsTotal));
-                saveRecapView.setTextColor(debugMode ? Color.rgb(255, 215, 130) : Color.rgb(215, 224, 245));
-                saveRecapView.setVisibility(View.VISIBLE);
-            } else if (debugMode) {
-                saveRecapView.setText("[DEBUG SAVE \u2014 isolated, never synced]\nNo debug save yet (main save is untouched).");
-                saveRecapView.setTextColor(Color.rgb(255, 215, 130));
-                saveRecapView.setVisibility(View.VISIBLE);
-            } else {
-                saveRecapView.setVisibility(View.GONE);
-            }
-            pickButton.setText("Change .ISO");
-            statusView.setText(backFromGame ? "Game closed. Tap PLAY to resume or select another ISO." : "");
-            statusView.setTextColor(Color.rgb(180, 192, 215));
-        } else {
-            pickButton.setText("Select PSP .ISO");
-            statusView.setText("No ISO imported yet. Tap 'Select PSP .ISO' to choose your disc image.");
-            statusView.setTextColor(Color.rgb(190, 200, 220));
-        }
+        playButton.setEnabled(ready);
+        String name = ready ? GameFiles.sourceName(this) : null;
+        pickButton.setText(ready
+                ? (name != null ? name : "Work Time Fun") + "\nTap to change ISO"
+                : "Choose PSP ISO\nImport your copy to play");
+        statusView.setText(ready
+                ? (backFromGame ? "Game closed. Tap Play to resume." : "Touch controls or gamepad")
+                : "Choose your ISO to enable Play.");
+        statusView.setTextColor(ready ? MUTED : AMBER);
+
+        SaveSummary recap = SaveSummary.load(GameFiles.ms0Dir(this, debug));
+        String warning = debug ? "Debug save (isolated, never synced)\n" : "";
+        saveRecapView.setTextColor(debug ? AMBER : MUTED);
+        saveRecapView.setText(warning + (recap == null ? "No save on this phone yet."
+                : String.format(Locale.US, "%s  \u2022  %s\nJobs %d/%d  \u2022  Tools %d/%d  \u2022  Trinkets %d/%d\n%s",
+                        recap.playerName.isEmpty() ? "Local save" : recap.playerName,
+                        SaveSummary.formatMoney(recap.money), recap.jobsUnlocked, recap.jobsTotal,
+                        recap.toolsUnlocked, recap.toolsTotal, recap.trinketsOwned, recap.trinketsTotal,
+                        recap.updatedAt)));
     }
 
     private void openIsoPicker() {
@@ -309,7 +398,7 @@ public class LauncherActivity extends Activity {
     private void unpackBundledDisc() {
         setBusy(true);
         progressBar.setProgress(0);
-        statusView.setTextColor(Color.rgb(170, 210, 255));
+        statusView.setTextColor(AMBER);
         statusView.setText("Preparing bundled game data...");
 
         io.execute(() -> {
@@ -325,7 +414,6 @@ public class LauncherActivity extends Activity {
                 main.post(() -> {
                     setBusy(false);
                     refreshState(false);
-                    startGame();
                 });
             } catch (Exception e) {
                 final String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
@@ -340,7 +428,7 @@ public class LauncherActivity extends Activity {
     private void importIso(Uri uri) {
         setBusy(true);
         progressBar.setProgress(0);
-        statusView.setTextColor(Color.rgb(170, 210, 255));
+        statusView.setTextColor(AMBER);
         statusView.setText("Opening ISO...");
 
         final String name = queryDisplayName(uri);
@@ -357,7 +445,6 @@ public class LauncherActivity extends Activity {
                 main.post(() -> {
                     setBusy(false);
                     refreshState(false);
-                    startGame();
                 });
             } catch (Exception e) {
                 final String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
@@ -370,13 +457,14 @@ public class LauncherActivity extends Activity {
     }
 
     private void setBusy(boolean busy) {
-        playButton.setEnabled(!busy);
+        this.busy = busy;
+        playButton.setEnabled(!busy && GameFiles.isReady(this));
         pickButton.setEnabled(!busy);
         progressBar.setVisibility(busy ? View.VISIBLE : View.GONE);
     }
 
     private void setError(String msg) {
-        statusView.setTextColor(Color.rgb(255, 130, 130));
+        statusView.setTextColor(ERROR);
         statusView.setText(msg);
     }
 

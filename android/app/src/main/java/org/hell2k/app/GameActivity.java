@@ -153,6 +153,8 @@ public class GameActivity extends SDLActivity {
 
     private void openMemoryCardOverlay() {
         if (memoryCardView != null || mLayout == null) return;
+        SharedPreferences prefs = getSharedPreferences(LauncherActivity.PREFS_NAME, MODE_PRIVATE);
+        if (prefs.getBoolean(LauncherActivity.PREF_DEBUG_MODE, false)) return;
         try {
             nativeSetTouchInput(0, 128, 128);
             nativeSetPaused(true);
@@ -165,9 +167,7 @@ public class GameActivity extends SDLActivity {
             mSurface.setFocusable(false);
             mSurface.setFocusableInTouchMode(false);
         }
-        SharedPreferences prefs = getSharedPreferences(LauncherActivity.PREFS_NAME, MODE_PRIVATE);
-        boolean debugMode = prefs.getBoolean(LauncherActivity.PREF_DEBUG_MODE, false);
-        memoryCardView = new MemoryCardView(this, GameFiles.ms0Dir(this, debugMode), this::closeMemoryCardOverlay);
+        memoryCardView = new MemoryCardView(this, GameFiles.ms0Dir(this, false), this::closeMemoryCardOverlay);
         RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT

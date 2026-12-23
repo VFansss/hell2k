@@ -17,7 +17,11 @@ public class MemoryCardActivity extends Activity {
         super.onCreate(savedInstanceState);
         SharedPreferences prefs = getSharedPreferences(LauncherActivity.PREFS_NAME, MODE_PRIVATE);
         boolean debugMode = prefs.getBoolean(LauncherActivity.PREF_DEBUG_MODE, false);
-        File ms0Dir = GameFiles.ms0Dir(this, debugMode);
+        if (debugMode) {
+            finish();
+            return;
+        }
+        File ms0Dir = GameFiles.ms0Dir(this, false);
         view = new MemoryCardView(this, ms0Dir, this::finish);
         setContentView(view);
     }

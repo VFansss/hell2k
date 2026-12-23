@@ -172,7 +172,11 @@ var Module = {
     var running = text === 'running';
     statusEl.textContent = running ? 'Running' : 'Stopped: ' + text;
     statusEl.className = 'status ' + (running || text === 'exit' ? 'ok' : 'err');
-    if (running && window.hell2kSetStageState) window.hell2kSetStageState('running');
+    if (running) {
+      gameHasStarted = true;
+      updateSaveSyncAvailability();
+      if (window.hell2kSetStageState) window.hell2kSetStageState('running');
+    }
     if (document.body.classList.contains('touch')) {
       document.body.classList.toggle('touch-running', running);
       if (running && touchOverlay) touchOverlay.resize();
@@ -242,6 +246,7 @@ var landscape = matchMedia('(orientation: landscape)');
 var requestFullscreen = root.requestFullscreen || root.webkitRequestFullscreen;
 var exitFullscreen = document.exitFullscreen || document.webkitExitFullscreen;
 var prefs = {}, fullscreen = false;
+var gameHasStarted = false, debugSaveSyncLocked = false;
 try { prefs = JSON.parse(localStorage.getItem('pspweb-ui') || '{}') || {}; } catch (e) {}
 function savePrefs() { try { localStorage.setItem('pspweb-ui', JSON.stringify(prefs)); } catch (e) {} }
 if (matchMedia('(pointer: coarse)').matches || /[?&]touch\b/.test(location.search)) body.classList.add('touch');
@@ -270,7 +275,34 @@ var optEnableJit = document.getElementById('opt-enable-jit');
 var optDebugMode = document.getElementById('opt-debug-mode');
 var optStartFs = document.getElementById('opt-start-fs');
 
+window.hell2kSaveSyncAllowed = function () {
+  return !prefs.debugMode && !debugSaveSyncLocked;
+};
+
+function updateSaveSyncAvailability() {
+  if (gameHasStarted && prefs.debugMode) debugSaveSyncLocked = true;
+  var blocked = !window.hell2kSaveSyncAllowed();
+  var sync = document.getElementById('memory-card-btn');
+  var touchSync = document.getElementById('tm-mc');
+  var note = document.getElementById('save-sync-debug-note');
+  if (sync) sync.disabled = blocked;
+  if (touchSync) {
+    touchSync.disabled = blocked;
+    touchSync.textContent = blocked ? 'Sync unavailable in debug mode' : 'Memory Card Sync (E2EE)';
+  }
+  if (note) {
+    note.hidden = !blocked;
+    note.textContent = debugSaveSyncLocked && !prefs.debugMode
+      ? 'Reload the page to sync saves after using debug mode.'
+      : 'Save sync is unavailable in debug mode.';
+  }
+  if (blocked && window.hell2kMemoryCardOpen && window.hell2kCloseMemoryCard) {
+    window.hell2kCloseMemoryCard();
+  }
+}
+
 function applyExtraOptions() {
+  updateSaveSyncAvailability();
   var showFps = typeof prefs.showFps === 'boolean' ? prefs.showFps : !body.classList.contains('touch');
   if (fpsEl) fpsEl.hidden = !showFps;
   if (touchOverlay) touchOverlay.setShowFps(!!prefs.showTouchFps || showFps && body.classList.contains('touch') || /[?&]profile\b/.test(location.search));

@@ -1030,6 +1030,7 @@
     var saveModified = false;
 
     function openModal() {
+      if (root.hell2kSaveSyncAllowed && !root.hell2kSaveSyncAllowed()) return;
       saveModified = false;
       modal.hidden = false;
       root.hell2kMemoryCardOpen = true;
@@ -1103,6 +1104,7 @@
     });
 
     root.hell2kOpenMemoryCard = openModal;
+    root.hell2kCloseMemoryCard = closeModal;
   }
 
   root.Hell2kMemoryCard = {

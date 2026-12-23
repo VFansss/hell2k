@@ -243,6 +243,7 @@
         <div class="save-col">
           <h3>Cross-Platform Memory Card Sync</h3>
           <p>Pair with your phone or PC using a 6-character code. Your <code>BH2000.BIN</code> save is encrypted end-to-end (ECDH P-256 + AES-256-GCM) and never stored on a server.</p>
+          <p id="save-sync-debug-note" role="status" hidden></p>
           <div class="memory-card-actions">
             <button id="memory-card-btn" type="button" class="btn btn-accent">
               <svg class="icon" aria-hidden="true"><use href="#i-sync" /></svg><span>Open Memory Card Sync</span>
@@ -428,7 +429,8 @@
       <h2 id="opt-title">Extra Options</h2>
       <p>Saved automatically in this browser.</p>
     </div>
-    <div class="opt-list">
+    <fieldset class="opt-list">
+      <legend>Play</legend>
       <label class="opt-item">
         <span class="opt-item-text">
           <strong>Skip intro logos (D3 / Sony)</strong>
@@ -436,6 +438,16 @@
         </span>
         <input id="opt-skip-intro" type="checkbox">
       </label>
+      <label class="opt-item">
+        <span class="opt-item-text">
+          <strong>Start in full screen</strong>
+          <small>Automatically enters fullscreen when you press Play.</small>
+        </span>
+        <input id="opt-start-fs" type="checkbox">
+      </label>
+    </fieldset>
+    <fieldset class="opt-list">
+      <legend>Runtime</legend>
       <label class="opt-item">
         <span class="opt-item-text">
           <strong>Show FPS counter</strong>
@@ -457,14 +469,7 @@
         </span>
         <input id="opt-debug-mode" type="checkbox">
       </label>
-      <label class="opt-item">
-        <span class="opt-item-text">
-          <strong>Start in full screen</strong>
-          <small>Automatically enters fullscreen when you press Play.</small>
-        </span>
-        <input id="opt-start-fs" type="checkbox">
-      </label>
-    </div>
+    </fieldset>
     <div class="opt-foot">
       <button id="opt-close" type="button" class="btn btn-accent">Done</button>
     </div>

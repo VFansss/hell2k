@@ -262,3 +262,11 @@ Because public GitHub Releases and GitHub Pages builds must stay `HELL2K_PURE_IN
 - The compact portal places Memory Card first because phones can serve as the user's save-sync hub. The portal moves the DOM to keep reading and keyboard order aligned, then presents browser play, native downloads when enabled, and any applicable compatibility notice before the player.
 - The WTF skin uses neutral graphite for the terminal, a paper ticket for ISO selection, green phosphor for ready and running states, and amber while the player is waiting or reading the ISO. The display follows the existing runtime controls and does not imply the disc was validated before Play.
 - Preloaded browser builds used to start the guest directly from Emscripten's main function. Both preloaded and player-supplied game data now wait for the same Play control. The ready screen only offers to clear an ISO when its data came from the browser cache.
+
+## 14. Android Portal
+
+- The launcher, settings screen, and Memory Card share the web portal's graphite and olive palette. The Memory Card remains available before importing game data, and the launcher waits for Play after the first import. A fresh Android launch with an already imported ISO goes directly to the game. Returning from the in-game menu opens the launcher without restarting the game.
+- Android and browser settings use Play and Runtime groups. Show FPS belongs to Runtime on both platforms. Existing preference keys remain stable.
+- A phone screenshot at 120% scaling showed that the inherited Android Switch styling could render nearly invisible controls. Settings give the label its own wrapping column and use explicit switch drawables with fixed dp dimensions, independent of font scaling.
+- Save synchronization is blocked in debug mode in the launcher, browser portal, desktop F2 overlay, and the in-game System menu. A browser session that applied debug patches must be reloaded before it can sync, since changing the preference does not undo the guest patches.
+- Every shared touch-control profile keeps Circle enabled in LITE mode so players can leave a minigame's HOW TO screen after opening it with Cross. The web portal and Android APK use the same control map.

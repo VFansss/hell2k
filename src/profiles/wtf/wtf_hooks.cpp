@@ -265,7 +265,7 @@ void stamp_system_menu_labels(std::uint8_t *pixels, const WtfConfig &cfg) noexce
     std::snprintf(res_buf, sizeof(res_buf), "RES %dX", std::clamp(cfg.render_scale, 1, 4));
     draw_text_swizzled_4bpp(pixels, 60, 45, res_buf, 15u);
     draw_text_swizzled_4bpp(pixels, 1, 54, cfg.skip_intro ? "SKIP INTRO: ON" : "SKIP INTRO: OFF", 15u);
-    draw_text_swizzled_4bpp(pixels, 1, 63, "SAVE SYNC", 15u);
+    draw_text_swizzled_4bpp(pixels, 1, 63, cfg.debug_mode ? "SAVE SYNC OFF" : "SAVE SYNC", 15u);
     draw_text_swizzled_4bpp(pixels, 42, 0, "CHANGE PROFILE", 15u);
 }
 
@@ -330,7 +330,7 @@ bool WtfHooks::filter_system_menu_input(psprecomp::GuestMemory &mem, std::uint32
     if (anim == 8u) {
         // Row 2 ("SAVE SYNC"): intercept Cross to open cross-platform Memory Card Sync menu
         // instead of launching Change Profile, while keeping Up/Down navigation intact.
-        if ((newly_pressed & kPspCross) != 0u) {
+        if ((newly_pressed & kPspCross) != 0u && !config_.debug_mode) {
             save_sync_requested_ = true;
         }
         buttons &= ~kPspCross;
@@ -363,6 +363,16 @@ bool WtfHooks::step_system_menu_shortcut(psprecomp::GuestMemory &mem) noexcept {
     if (!masked_start_tex_ && mem.load32(kStartMenuAddress + 56u) != 0u) {
         start_tex_addrs_ = find_and_stamp_start_menu_texture(mem, config_);
         masked_start_tex_ = !start_tex_addrs_.empty();
+        stamped_debug_mode_ = config_.debug_mode;
+    }
+    if (masked_start_tex_ && stamped_debug_mode_ != config_.debug_mode) {
+        for (std::uint32_t addr : start_tex_addrs_) {
+            if (auto *pix = mem.raw_pointer(addr, 80u * 80u)) {
+                stamp_system_menu_labels(pix, config_);
+            }
+        }
+        stamped_debug_mode_ = config_.debug_mode;
+        config_changed_ = true;
     }
     if (mem.load8(kStartMenuAddress + 52u) != 1u || mem.load8(kStartMenuAddress + 64u) != 1u) return false;
     // Safety guard: never allow Save (5), Erase Data (6), or Auto Save submenu (+65) to trigger.

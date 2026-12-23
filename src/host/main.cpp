@@ -362,7 +362,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void pspweb_set_extra_options(int skip_intro, in
     pspvjit::set_jit_enabled(jit_enabled != 0);
     auto cfg = g_session.wtf_hooks.config();
     cfg.skip_intro = (skip_intro != 0);
-    cfg.debug_mode = (debug_mode != 0);
+    cfg.debug_mode = (debug_mode != 0) || (g_session.runtime && cfg.debug_mode);
     g_session.wtf_hooks.set_config(cfg);
     if (cfg.debug_mode && g_session.runtime) {
         (void)g_session.wtf_hooks.apply_debug_patches(g_session.runtime->memory());

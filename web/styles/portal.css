@@ -607,7 +607,8 @@ body.immersive .stage-bar select option { color: #000; }
 .opt-hero-icon { width: 32px; height: 32px; color: var(--accent); }
 .opt-hero h2 { margin: 2px 0 0; font-size: 1.15rem; font-weight: 800; }
 .opt-hero p { margin: 0; font-size: 0.84rem; color: var(--muted); }
-.opt-list { display: flex; flex-direction: column; gap: 10px; }
+.opt-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.opt-list legend { width: 100%; padding: 0 0 8px; color: var(--accent); font-weight: 750; }
 .opt-item {
   display: flex; align-items: center; justify-content: space-between; gap: 14px;
   padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px;
