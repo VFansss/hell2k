@@ -1063,6 +1063,7 @@ class Command:
     options: Callable[[argparse.ArgumentParser], None] | None = None
     chain: tuple[str, ...] = ()  # existing commands, run in order until one fails; used instead of func
     private: bool = False  # contains game data or code made from it: never published
+    internal: bool = False  # used by workflows, scripts or debugging: last in the menu, without a number
     systems: tuple[str, ...] = ()  # systems where it works, when not all: ("macos",)
 
     @property
@@ -1090,10 +1091,14 @@ COMMANDS: dict[str, list[Command]] = {
         Command("android-package", "Build - Android ARM64 + package", cmd_package_android),
         Command("web-private", "Build - Web + game", functools.partial(cmd_private_web, preset="web-aot"),
                 jobs_option, private=True),
+        Command("web-private-interp", "Build - Web + game, interpreter, for debugging",
+                functools.partial(cmd_private_web, preset="web-preload"), jobs_option, private=True, internal=True),
         Command("windows-private", "Build - Windows x64 + game", cmd_private_windows, jobs_option, private=True,
                 systems=("windows",)),
         Command("android-private", "Build - Android ARM64 + game", cmd_private_android, private_apk_options,
                 private=True),
+        Command("headless", "Build - Runner without a window, for tools/headless_test.py", cmd_build_headless,
+                jobs_option, internal=True),
     ],
     "run": [
         *per_system("{}", "Run - {}", cmd_run_desktop, program_args),
@@ -1119,6 +1124,10 @@ COMMANDS: dict[str, list[Command]] = {
         Command("info", "Project - Info", cmd_info),
         Command("bump-patch", "Project - Version + fix", lambda _args: cmd_bump("patch")),
         Command("bump-minor", "Project - Version + feature", lambda _args: cmd_bump("minor")),
+        Command("check-version", "Project - Tag matches VERSION, for the release workflow", cmd_check_version,
+                tag_argument, internal=True),
+        Command("release-notes", "Project - Changes without a pull request, for the release workflow",
+                cmd_release_notes, tag_argument, internal=True),
     ],
     "chain": [
         # "for-testing", "for-release" and "for-private" come from config/build-for.json.
@@ -1127,20 +1136,12 @@ COMMANDS: dict[str, list[Command]] = {
         Command("check-all", "All checks",
                 chain=("check legal", "check cpp", "check python", "check server", "check recompiler")),
     ],
-    # Not for people: the menu shows them without a number, so that nothing exists that it does not show.
-    "internal": [
-        Command("check-version", "Release workflow - Tag matches VERSION", cmd_check_version, tag_argument),
-        Command("release-notes", "Release workflow - Changes without a pull request", cmd_release_notes, tag_argument),
-        Command("headless", "tools/headless_test.py - Runner without a window", cmd_build_headless, jobs_option),
-        Command("web-private-interp", "Debug - Web + game, interpreter",
-                functools.partial(cmd_private_web, preset="web-preload"), jobs_option, private=True),
-    ],
 }
 
 # Names used before 2026-12-23. They only point to the new ones.
 OLD_NAMES = {
     "dev": "run dev", "serve": "run web", "test": "chain check-all", "setup": "install tools",
-    "publish-check": "check legal", "info": "project info", "release-notes": "internal release-notes",
+    "publish-check": "check legal", "info": "project info", "release-notes": "project release-notes",
 }
 
 
@@ -1246,33 +1247,40 @@ def run_chain(steps: Sequence[str]) -> int:
 
 # ---- menu & command line -------------------------------------------------------------------
 
+def in_menu(command: Command) -> bool:
+    return works_here(command) and (not command.chain or bool(possible_steps(command.chain)))
+
+
 def menu_sections() -> dict[str, list[Command]]:
-    """What this system can do, by category."""
-    return {category: [c for c in commands if works_here(c) and (not c.chain or possible_steps(c.chain))]
+    """What a person can do on this system, by category."""
+    return {category: [c for c in commands if in_menu(c) and not c.internal]
             for category, commands in all_commands().items()}
 
 
 def menu_entries() -> dict[str, tuple[str, Command]]:
     """Number -> (category, command). First digit: category. Second: position in it, at most nine."""
     return {f"{digit}{position}": (category, command)
-            for digit, (category, commands) in enumerate(menu_sections().items(), 1) if category != "internal"
+            for digit, (category, commands) in enumerate(menu_sections().items(), 1)
             for position, command in enumerate(commands, 1)}
 
 
 def print_menu() -> None:
-    numbers = {(category, c.name): number for number, (category, c) in menu_entries().items()}
+    sections: dict[str, list[tuple[str, str, Command]]] = {}  # title -> (number, category, command)
+    for number, (category, command) in menu_entries().items():
+        sections.setdefault(category, []).append((number, category, command))
+    # Last and without a number: they are not for people, but nothing exists that the menu does not show.
+    sections["internal"] = [("--", category, c) for category, commands in all_commands().items()
+                            for c in commands if c.internal and in_menu(c)]
     print(f"\n=== {NAME} {project_version()} ===")
-    for category, commands in menu_sections().items():
-        if not commands:
+    for title, rows in sections.items():
+        if not rows:
             continue
-        print(f"\n  {category.upper()}")
-        rows = [(numbers.get((category, c.name), "--"), c.title, describe(possible_steps(c.chain)), c.name)
-                for c in commands]
-        wide = max(len(label) for _, label, _, _ in rows)
-        texts = [f"{label:<{wide}}   {steps}" if steps else label for _, label, steps, _ in rows]
+        print(f"\n  {title.upper()}")
+        wide = max(len(c.title) for _, _, c in rows)
+        texts = [f"{c.title:<{wide}}   {describe(possible_steps(c.chain))}" if c.chain else c.title for _, _, c in rows]
         column = max(40, *map(len, texts))  # the same column everywhere, unless a chain is longer
-        for (number, _, _, name), text in zip(rows, texts):
-            print(f"  {number}  {text:<{column}}   build.py {category} {name}")
+        for (number, category, command), text in zip(rows, texts):
+            print(f"  {number}  {text:<{column}}   build.py {category} {command.name}")
     print("\n   q  Quit")
 
 

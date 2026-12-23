@@ -55,8 +55,8 @@ class BuildCliTests(unittest.TestCase):
         for category, commands in build.menu_sections().items():
             self.assertLess(len(commands), 10, f"{category}: two-digit numbers end at 9")
             self.assertTrue(all(build.works_here(c) for c in commands), category)
-        self.assertEqual(list(build.COMMANDS)[-2:], ["chain", "internal"])
-        self.assertNotIn("internal", [category for category, _ in build.menu_entries().values()])
+        self.assertEqual(list(build.COMMANDS)[-1], "chain", "chains are the last numbered section")
+        self.assertFalse(any(command.internal for _, command in build.menu_entries().values()))
 
     def test_menu_shows_every_command(self) -> None:
         with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -157,7 +157,7 @@ class BuildCliTests(unittest.TestCase):
         self.assertEqual(urls, ["http://localhost:5173/?profile"])
 
     def test_release_notes_parser(self) -> None:
-        args = build.build_parser().parse_args(["internal", "release-notes", "v0.1.0"])
+        args = build.build_parser().parse_args(["project", "release-notes", "v0.1.0"])
         self.assertEqual(args.tag, "v0.1.0")
         self.assertIs(args.func, build.cmd_release_notes)
 
@@ -217,7 +217,7 @@ class BuildCliTests(unittest.TestCase):
             self.assertEqual(command.private, "private" in command.name, command.name)
 
     def test_private_commands_say_do_not_redistribute(self) -> None:
-        for category in ("build", "run", "internal"):
+        for category in ("build", "run"):
             for command in build.COMMANDS[category]:
                 self.assertEqual(command.title.startswith(build.PRIVATE_MARK), "private" in command.name, command.name)
         self.assertTrue(build.find_command("chain for-private").title.startswith(build.PRIVATE_MARK))

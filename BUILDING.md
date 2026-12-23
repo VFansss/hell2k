@@ -77,14 +77,14 @@ Builds prepare everything else by themselves.
 
 ### Internal
 
-Not for people. The menu lists them without a number.
+Commands of the categories above that people do not need. The menu lists them last, without a number.
 
 | Command | Who uses it |
 | --- | --- |
-| `build.py internal check-version` | Release workflow: the tag must match `VERSION` |
-| `build.py internal release-notes` | Release workflow: commits that reached `master` without a pull request |
-| `build.py internal headless` | `tools/headless_test.py`: runner without a window |
-| `build.py internal web-private-interp` | **(! Do not redistribute)** Debugging: the site with your game files and the interpreter |
+| `build.py project check-version` | Release workflow: the tag must match `VERSION` |
+| `build.py project release-notes` | Release workflow: commits that reached `master` without a pull request |
+| `build.py build headless` | `tools/headless_test.py`: runner without a window |
+| `build.py build web-private-interp` | **(! Do not redistribute)** Debugging: the site with your game files and the interpreter |
 
 `config/build-for.json` lists which builds go together. To test something else on your computer only, write your own `testing` list in `config/build-for.local.json`, which git ignores.
 
