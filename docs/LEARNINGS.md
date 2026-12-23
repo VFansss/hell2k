@@ -275,3 +275,8 @@ Because public GitHub Releases and GitHub Pages builds must stay `HELL2K_PURE_IN
 
 - In ULUS-10172 v1.01, the controller vtable slot at `0x08A091E0` calls the new-press query at `0x08950114`. Hell Cantina queries Cross from return PCs `0x089AFC7C` and `0x089AFF38` to confirm one of its three choices. Its separate welcome dismissal uses `0x089AF504`. Tool List confirms from `0x089D1138`, with Ramen Timer at grid slot `2` in `0x08A0216C`. The host overrides the virtual query only for the blocked confirmations, before the guest starts any transition. The boot-time slot and instruction checks scope the hook to the verified guest layout.
 - Chicken Sorting is overlay `b11`. Its live-chick-to-Heaven error uses `b11_tx104_001_syouten_ng.gim` and `b11_se006_miss`. The face is a swizzled 96×272 indexed-8 image with a RGBA4444 palette. The sound bank's sequence 7 uses note `0x52`, mapped to mono PSP ADPCM wave 19 with root note `0x5A`. The blocker reads these resources from the player's RPK at runtime and uses the existing host banner and audio mixer. The menu hook and toast still work if either resource is unavailable.
+
+## 16. Public Build and Release Workflows
+
+- GitHub branch filters apply to branch pushes, so the release workflow checks tag ancestry explicitly. A version-tag push can publish only when the tagged commit is reachable from `master` and the tag matches `VERSION`.
+- Manual runs on feature branches exercise Pages packaging and Windows and Android release builds without deploying or publishing them. Pushes to `master` deploy the zero-preload Pages bundle without a release tag.

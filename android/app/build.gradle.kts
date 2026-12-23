@@ -24,6 +24,16 @@ fun signingValue(name: String): String? =
 
 val releaseKeystore = signingValue("hell2k.android.keystore.path")
 
+val licenseAssetsDir = layout.buildDirectory.dir("generated/license-assets")
+val stageLicenseAssets by tasks.registering(Sync::class) {
+    from(repoRoot.resolve("LICENSE"), repoRoot.resolve("LICENSE-MIT"), repoRoot.resolve("THIRD_PARTY_LICENSES.md"))
+    into(licenseAssetsDir.map { it.dir("licenses") })
+}
+
+tasks.named("preBuild") {
+    dependsOn(stageLicenseAssets)
+}
+
 android {
     namespace = "org.hell2k.app"
     compileSdk = 37
@@ -112,6 +122,7 @@ android {
         getByName("main") {
             // Package shared config/controls.json directly into APK assets (no duplication).
             assets.srcDir(repoRoot.resolve("config"))
+            assets.srcDir(licenseAssetsDir)
             // Optional local private build only: bundle local gitignored disc assets when explicitly requested.
             if (hell2kHasBundledDisc) {
                 assets.srcDir(file(hell2kBundleAssetsDir!!))

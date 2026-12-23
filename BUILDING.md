@@ -65,3 +65,9 @@ Edit [`config/web-portal.json`](config/web-portal.json) to set the site title, r
 Vite reads this file live. Static builds resolve it when CMake configures the portal. The shared [asset manifest](web/assets.json) maps source files to their published URLs, including original icons in [`packaging/web/icons/`](packaging/web/icons). GitHub Pages installs the `web-portal` component from the zero-preload interpreter build. That component is available only for zero-preload interpreter builds.
 
 To reuse the portal, keep the page, scripts, and base styles in `web/`, and supply your own project config, theme, and icons. Adapt the runtime and game-specific integrations in the ISO bridge, save parser, and touch controls to match your target.
+
+## GitHub Pages and releases
+
+Pull requests build the zero-preload web bundle. Pushes to `master` build and deploy it to GitHub Pages independently of version tags. Running **Deploy Web** on a feature branch builds the Pages artifact for inspection.
+
+Run **Release (Zero-Game-Code Public Builds)** manually on a branch to verify the Windows ZIP and Android ARM64 APK. To publish a GitHub Release, push a `v` tag matching the `VERSION` file at a commit on `master`. The release workflow checks both conditions before building and then publishes the two packages with their SHA-256 checksums.

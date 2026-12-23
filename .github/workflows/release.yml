@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   hygiene-gate:
@@ -18,6 +18,8 @@ jobs:
       release_tag: ${{ steps.tag-info.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -26,15 +28,23 @@ jobs:
           test ! -d work/generated
           python3 build.py publish-check
       - id: tag-info
-        name: Inspect release tag & verify VERSION match
+        name: Verify the release tag matches VERSION and points to master history
         run: |
+          if [[ "$GITHUB_REF" != refs/tags/* ]]; then
+            echo 'Building release artifacts for verification without publishing a release.'
+            exit 0
+          fi
           tag="${GITHUB_REF_NAME}"
           expected="v$(tr -d ' \r\n' < VERSION)"
-          echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
-          if [[ "${GITHUB_REF}" == refs/tags/v* && "$tag" != "$expected" ]]; then
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ || "$tag" != "$expected" ]]; then
             echo "::error::Tag '$tag' does not match VERSION file ('$expected'). Update VERSION before tagging."
             exit 1
           fi
+          if ! git merge-base --is-ancestor HEAD origin/master; then
+            echo "::error::Tag '$tag' must point to a commit on master."
+            exit 1
+          fi
+          echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
           if [[ "$tag" == *-* ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
@@ -73,7 +83,7 @@ jobs:
           Copy-Item build/win-x64/hell2k.exe dist/hell2k/
           Copy-Item build/win-x64/SDL3.dll dist/hell2k/
           Copy-Item config/controls.json dist/hell2k/config/
-          Copy-Item LICENSE, THIRD_PARTY_LICENSES.md, README.md dist/hell2k/
+          Copy-Item LICENSE, LICENSE-MIT, THIRD_PARTY_LICENSES.md, README.md dist/hell2k/
           Compress-Archive -Path dist/hell2k/* -DestinationPath ${{ matrix.archive }}
       - uses: actions/upload-artifact@v4
         with:
@@ -109,6 +119,8 @@ jobs:
               if bad:
                   print('FORBIDDEN GAME ASSETS IN APK:', bad)
                   sys.exit(1)
+              if 'assets/licenses/LICENSE-MIT' not in z.namelist():
+                  sys.exit('PSP-V-JIT MIT notice is missing from the APK.')
           print('APK verified clean: 0 game assets.')
           "
           cp android/app/build/outputs/apk/debug/app-debug.apk hell2k-android-arm64.apk
@@ -120,7 +132,9 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [hygiene-gate, build-desktop, build-android]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
