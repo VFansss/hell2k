@@ -40,7 +40,7 @@ The runtime includes [**PSP-V-JIT**](docs/PSP-V-JIT.md), our MIT-licensed Allegr
 | :--- | :--- |
 | **Target Original** | *WTF: Work Time Fun* (`ULUS-10172`, USA v1.01) |
 | **Play Online** | <https://vfansss.github.io/hell2k/> |
-| **License** | [AGPL-3.0-only](LICENSE) for `hell2k` and [MIT](LICENSE-MIT) for PSP-V-JIT and designated clean-room files |
+| **License** | [AGPL-3.0-only](LICENSE) for `hell2k`, [MIT](LICENSE-MIT) for PSP-V-JIT and some files: see [what is under which license](#credits-third-party-libraries--licensing) |
 | **Repository** | <https://github.com/VFansss/hell2k> |
 | **Platforms** | Web (`WebAssembly` + `WebGL 2`), Windows (`SDL3` + `OpenGL 3.3`), Android (`SDL3` + `GLES 3`), macOS / Linux (from source) |
 | **Original Assets** | `0 bytes` — Bring Your Own ISO |
@@ -166,9 +166,15 @@ See [`BUILDING.md`](BUILDING.md) for native desktop/SDL3 builds, Android APK bui
 
 ## Credits, Third-Party Libraries & Licensing
 
-The `hell2k` application is licensed under **[AGPL-3.0-only](LICENSE)**. The [PSP-V-JIT source in `src/jit/`](src/jit/) is available under the **[MIT License](LICENSE-MIT)** and can be reused independently. When distributed as part of `hell2k`, the application is covered by the AGPL and carries the JIT's MIT notice.
+| What | License |
+| :--- | :--- |
+| Everything not listed below | [AGPL-3.0-only](LICENSE) |
+| PSP-V-JIT: everything in [`src/jit/`](src/jit/) and [`docs/PSP-V-JIT.md`](docs/PSP-V-JIT.md) | [MIT](LICENSE-MIT) |
+| Files that say MIT at the top, such as `src/host/hell2k_hle.cpp`, `tools/iso_extract.py` and `tools/rpk_extract.py` | [MIT](LICENSE-MIT) |
+| `SAVEDATA.md`, `docs/RPK_FORMAT.md` and `docs/LEARNINGS.md` | [MIT](LICENSE-MIT) |
+| Code from other projects | Its own license: see [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) |
 
-Other designated clean-room modules and *Work Time Fun* tools and docs, including `tools/iso_extract.py`, `tools/rpk_extract.py`, `SAVEDATA.md`, `docs/RPK_FORMAT.md`, and `docs/LEARNINGS.md`, are also available under MIT for reuse and upstream contributions.
+You can reuse the MIT parts on their own, in any project. `hell2k` as a whole, including every program built from it, is under the AGPL.
 
 `hell2k` builds upon and gratefully acknowledges the following open-source projects (see [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for full details and licenses):
 
