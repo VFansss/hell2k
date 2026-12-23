@@ -8,6 +8,7 @@
 #include "kernel.hpp"
 #include "memory_card_sync.hpp"
 #include "psmf_demuxer.hpp"
+#include "vag_adpcm.hpp"
 #include "wtf_hooks.hpp"
 #include "psprecomp/interpreter.hpp"
 #include "psprecomp/runtime.hpp"
@@ -241,6 +242,75 @@ void test_psmf_demuxer() {
     CHECK(pkts.size() == 2u, "demuxed 1 video + 1 audio packet");
     CHECK(pkts[0].kind == hell2k::PsmfPacket::Kind::VideoAvc && pkts[0].payload.size() == 4u, "video PES payload");
     CHECK(pkts[1].kind == hell2k::PsmfPacket::Kind::AudioAtrac3Plus && pkts[1].payload.size() == 2u, "audio PES payload");
+}
+
+void test_vag_sample_block() {
+    std::array<std::uint8_t, 16> block{};
+    block[0] = 0x11u;
+    block[2] = 0xF1u;
+    std::int32_t previous = 0, before_previous = 0;
+    std::array<std::int16_t, 28> samples{};
+    pspweb::decode_vag_block(block.data(), previous, before_previous, samples);
+    CHECK(samples[0] == 2048 && samples[1] == -128 && samples[2] == -120,
+          "VAG uses low nibble first and applies the predictor to signed samples");
+    CHECK(previous == samples[27] && before_previous == samples[26], "VAG preserves predictor state between blocks");
+}
+
+void test_wtf_unavailable_menu() {
+    psprecomp::Runtime rt;
+    pspweb::Kernel kernel(rt);
+    auto &memory = rt.memory();
+    hell2k::WtfHooks hooks;
+    constexpr std::uint32_t kQuerySlot = 0x08A091E0u;
+    constexpr std::uint32_t kOriginalQuery = 0x08950114u;
+    constexpr std::uint32_t kPad = 0x09DF6760u;
+    constexpr std::uint32_t kToolSelection = 0x08A0216Cu;
+    constexpr std::uint32_t kToolConfirm = 0x089D1138u;
+    constexpr std::uint32_t kCantinaConfirm = 0x089AFF38u;
+    constexpr std::uint32_t kCantinaWelcomeConfirm = 0x089AFC7Cu;
+    constexpr std::uint32_t kCross = 0x4000u;
+
+    CHECK(!hooks.install_unavailable_menu_hook(rt), "unrecognized guest leaves its input untouched");
+    memory.store32(kQuerySlot, kOriginalQuery);
+    memory.store32(kCantinaWelcomeConfirm, 0x5040002Bu);
+    memory.store32(kCantinaConfirm, 0x50400029u);
+    memory.store32(kToolConfirm, 0x10400003u);
+    CHECK(hooks.install_unavailable_menu_hook(rt), "recognized guest gets the unavailable menu hook");
+    const auto callback = memory.load32(kQuerySlot);
+    auto query = [&](std::uint32_t caller, std::uint32_t button) {
+        psprecomp::AllegrexContext ctx{};
+        ctx.gpr[4] = kPad;
+        ctx.gpr[5] = button;
+        ctx.gpr[31] = caller;
+        CHECK(rt.invoke_isolated_aot(callback, ctx), "virtual query reaches the host hook");
+        if (ctx.pc == caller) CHECK(ctx.gpr[2] == 0, "blocked query returns false");
+        return ctx.pc;
+    };
+
+    std::vector<std::uint8_t> rgba;
+    int width = 0, height = 0;
+    auto banner = [&] { return hooks.step_unavailable_banner(kernel, rgba, width, height); };
+    memory.store16(kPad + 20u, kCross);
+    CHECK(query(kCantinaConfirm, 0x2000u) == kOriginalQuery, "Cantina Back reaches the original query");
+    CHECK(query(0x089AF504u, kCross) == kOriginalQuery, "Cross can skip the Cantina welcome dialogue");
+    memory.store32(kToolSelection, 1u);
+    CHECK(query(kToolConfirm, kCross) == kOriginalQuery, "other tools keep their confirm action");
+    CHECK(!banner(), "other input leaves the banner hidden");
+
+    for (const auto caller : {kCantinaWelcomeConfirm, kCantinaConfirm, kToolConfirm}) {
+        memory.store32(kToolSelection, 2u);
+        CHECK(query(caller, kCross) == caller, "unsupported choice stays in the current menu");
+        CHECK(banner() && width == 480 && height == 272 && rgba.size() == 480u * 272u * 4u,
+              "unsupported choice shows a banner even without disc feedback assets");
+        memory.store16(kPad + 24u, kCross);
+        for (int i = 0; i < 149; ++i) (void)banner();
+        CHECK(query(caller, kCross) == caller, "held Cross stays blocked");
+        CHECK(!banner(), "a held Cross does not retrigger the banner");
+        memory.store16(kPad + 24u, 0u);
+    }
+
+    memory.store32(kPad + 8u, 0x10000u);
+    CHECK(query(kCantinaConfirm, kCross) == kCantinaConfirm && !banner(), "disabled guest input makes no toast");
 }
 
 void test_wtf_hooks() {
@@ -737,6 +807,8 @@ int main(int argc, char **argv) {
     test_vfpu_vcrs_interpreter();
     test_psmf_demuxer();
     test_wtf_hooks();
+    test_vag_sample_block();
+    test_wtf_unavailable_menu();
     test_memory_card_sync();
     test_ge_texflush_invalidates_ram_texture();
     test_ge_vram_tail_texture_not_dropped();

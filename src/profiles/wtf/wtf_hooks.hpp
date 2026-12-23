@@ -12,6 +12,9 @@
 #include <string>
 #include <vector>
 
+namespace psprecomp { class Runtime; }
+namespace pspweb { class Kernel; }
+
 namespace hell2k {
 
 inline constexpr std::uint32_t kOverlayBaseAddress = 0x09F19200u;
@@ -72,6 +75,12 @@ public:
     //   Row 3 (anim 9): Change Profile (native Enter Profile screen)
     bool filter_system_menu_input(psprecomp::GuestMemory &mem, std::uint32_t &buttons) noexcept;
     bool step_system_menu_shortcut(psprecomp::GuestMemory &mem) noexcept;
+    // Blocks unsupported menu confirmations in ULUS-10172 v1.01.
+    bool install_unavailable_menu_hook(psprecomp::Runtime &runtime);
+    void load_unavailable_feedback(pspweb::Kernel &kernel);
+    bool step_unavailable_banner(pspweb::Kernel &kernel, std::vector<std::uint8_t> &rgba,
+                                 int &width, int &height);
+    static void composite_banner(std::uint8_t *frame, const std::uint8_t *banner, int height) noexcept;
     bool consume_config_changed() noexcept {
         const bool c = config_changed_;
         config_changed_ = false;
@@ -119,6 +128,12 @@ private:
     bool masked_start_tex_{false};
     bool config_changed_{false};
     bool save_sync_requested_{false};
+    bool unavailable_requested_{false};
+    int unavailable_frames_{0};
+    int unavailable_face_width_{0};
+    int unavailable_face_height_{0};
+    std::vector<std::uint8_t> unavailable_face_;
+    std::vector<std::int16_t> unavailable_sound_;
     bool stamped_debug_mode_{false};
     std::vector<std::uint32_t> start_tex_addrs_;
     std::uint32_t prev_sys_buttons_{0u};

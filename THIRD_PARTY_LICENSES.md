@@ -16,7 +16,7 @@ Clean-room original modules created specifically for *Work Time Fun* (such as `R
 ### 2. psp-web-recomp
 - **Repository:** https://github.com/snuri00/psp-web-recomp
 - **License:** MIT (with `at3_standalone` under LGPL-2.1+)
-- **Usage:** Runtime patches `0001`–`0010` (including fallback MIPS interpreter `0010` and dynamic module support `0006`), WebGL2/GLES3 GE renderer (`ge`, `ge_gl`, `ge_worker`), PSP HLE host (`kernel`, `devices`, `io`, `modules`, `sas`, `atrac`, `savedata`, `mpeg`, `webfs`), and `at3_standalone`.
+- **Usage:** Runtime patches `0001`–`0010` (including fallback MIPS interpreter `0010` and dynamic module support `0006`), WebGL2/GLES3 GE renderer (`ge`, `ge_gl`, `ge_worker`), PSP HLE host (`kernel`, `devices`, `io`, `modules`, `sas`, `atrac`, `savedata`, `mpeg`, `webfs`), shared PSP ADPCM decoding (`vag_adpcm.hpp`), and `at3_standalone`.
 
 ### 3. FFmpeg / `at3_standalone` (via PPSSPP & `psp-web-recomp`)
 - **Repositories:** https://ffmpeg.org / https://github.com/hrydgard/ppsspp

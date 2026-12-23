@@ -250,6 +250,12 @@ void Kernel::mix_audio(std::uint64_t start_sample, const std::int16_t *stereo, s
     }
 }
 
+void Kernel::play_host_sound(std::span<const std::int16_t> stereo) {
+    if (stereo.empty()) return;
+    const auto start = mix_read_ != 0u ? mix_read_ : now_us() * kAudioRate / 1000000u;
+    mix_audio(start, stereo.data(), static_cast<std::uint32_t>(stereo.size() / 2u), 0x6000, 0x6000);
+}
+
 void Kernel::drain_audio(std::uint64_t until_us) {
     const std::uint64_t until = until_us * kAudioRate / 1000000u;
     if (mix_ring_.empty() || mix_read_ == 0u || until <= mix_read_) return;

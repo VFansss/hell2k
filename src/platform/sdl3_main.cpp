@@ -594,6 +594,7 @@ int main(int argc, char **argv) {
             kernel.set_roots(disc_root, active_ms_root);
             kernel.add_main_module(*mod, image_start, image_end - image_start);
             kernel.install(imports);
+            if (wtf_hooks.install_unavailable_menu_hook(rt)) wtf_hooks.load_unavailable_feedback(kernel);
             kernel.set_audio_sink(&sdl_audio_sink);
             kernel.boot(elf.runtime_entry(load_base), mod->gp, "disc0:/PSP_GAME/SYSDIR/BOOT.BIN");
 
@@ -817,9 +818,12 @@ int main(int argc, char **argv) {
                 }
 
                 int banner_tick = 0;
-                const bool banner_active = kernel.is_savedata_banner_active(banner_tick);
-                if (banner_active) {
+                bool banner_active = wtf_hooks.step_unavailable_banner(kernel, banner_rgba, banner_w, banner_h);
+                if (!banner_active && kernel.is_savedata_banner_active(banner_tick)) {
                     hell2k::WtfHooks::render_savedata_banner(banner_tick, banner_rgba, banner_w, banner_h);
+                    banner_active = true;
+                }
+                if (banner_active) {
                     if (use_gles && ge_gl) {
                         ge_gl->set_top_banner(banner_rgba.data(), banner_w, banner_h);
                     }
@@ -839,17 +843,7 @@ int main(int argc, char **argv) {
                     }
                 } else if (renderer && texture && (!skipping_intro || (frames_done % 15) == 0)) {
                     kernel.read_framebuffer(rgba.data());
-                    if (banner_active && banner_w == kPspWidth && banner_h > 0 && banner_h <= kPspHeight) {
-                        for (int i = 0; i < banner_w * banner_h; ++i) {
-                            const std::uint8_t sa = banner_rgba[static_cast<std::size_t>(i * 4 + 3)];
-                            if (sa == 0u) continue;
-                            const int inv = 255 - sa;
-                            for (int c = 0; c < 3; ++c) {
-                                const std::size_t idx = static_cast<std::size_t>(i * 4 + c);
-                                rgba[idx] = static_cast<std::uint8_t>((banner_rgba[idx] * sa + rgba[idx] * inv) / 255);
-                            }
-                        }
-                    }
+                    if (banner_active) hell2k::WtfHooks::composite_banner(rgba.data(), banner_rgba.data(), banner_h);
                     SDL_UpdateTexture(texture, nullptr, rgba.data(), kPspWidth * 4);
                     SDL_RenderClear(renderer);
                     SDL_RenderTexture(renderer, texture, nullptr, nullptr);

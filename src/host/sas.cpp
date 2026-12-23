@@ -7,6 +7,7 @@
 // Envelope rates and curves follow the behaviour documented by PPSSPP and JPCSP.
 
 #include "kernel.hpp"
+#include "vag_adpcm.hpp"
 
 #include <algorithm>
 #include <array>
@@ -122,7 +123,6 @@ struct VagDecoder {
             ended = true;
             return;
         }
-        const int shift = p[0] & 0xF, filter = std::min(p[0] >> 4, 4);
         const int flags = p[1];
         if (flags == 7) {
             ended = true;
@@ -130,16 +130,7 @@ struct VagDecoder {
         }
         if (flags == 6) loop_start = static_cast<int>(block);
         if (flags == 3 && loop) loop_after_block = true;
-        static constexpr int kCoef[5][2] = {{0, 0}, {60, 0}, {115, -52}, {98, -55}, {122, -60}};
-        for (int i = 0; i < 28; ++i) {
-            const int nibble = (p[2 + i / 2] >> ((i & 1) * 4)) & 0xF;
-            std::int32_t s = static_cast<std::int16_t>(static_cast<std::uint16_t>(nibble << 12)) >> shift;
-            s += (s1 * kCoef[filter][0] + s2 * kCoef[filter][1]) >> 6;
-            s = std::clamp(s, -32768, 32767);
-            s2 = s1;
-            s1 = s;
-            samples[static_cast<std::size_t>(i)] = static_cast<std::int16_t>(s);
-        }
+        decode_vag_block(p, s1, s2, samples);
         cursor = 0;
         ++block;
     }

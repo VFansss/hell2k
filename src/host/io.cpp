@@ -63,6 +63,32 @@ bool Kernel::enable_webfs(const std::string &manifest_path, const std::string &u
     return true;
 }
 
+void Kernel::read_disc_range(const std::string &relative_path, std::uint64_t offset,
+                             std::uint32_t length, DiscRangeReceiver receive) {
+    if (webfs_) {
+        const auto *file = webfs_->find(relative_path);
+        if (!file || file->directory || offset > file->size || length > file->size - offset) {
+            receive({});
+            return;
+        }
+        webfs_->fetch(*file, offset, length, [this, file, offset, length, receive = std::move(receive)](bool ok) {
+            std::vector<std::uint8_t> bytes(ok ? length : 0u);
+            if (ok && !webfs_->read_cached(*file, offset, length, bytes.data())) bytes.clear();
+            receive(std::move(bytes));
+        });
+        return;
+    }
+
+    std::ifstream in(host_path("disc0:/" + relative_path), std::ios::binary);
+    if (!in.seekg(static_cast<std::streamoff>(offset))) {
+        receive({});
+        return;
+    }
+    std::vector<std::uint8_t> bytes(length);
+    if (!in.read(reinterpret_cast<char *>(bytes.data()), length)) bytes.clear();
+    receive(std::move(bytes));
+}
+
 void Kernel::poll_io() {
 #if !defined(__EMSCRIPTEN__)
     if (webfs_) webfs_native_poll(*webfs_);

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 
 #include "wtf_hooks.hpp"
+#include "kernel.hpp"
+#include "psprecomp/runtime.hpp"
 
 #include <algorithm>
 #include <array>
@@ -176,9 +178,8 @@ void WtfHooks::on_savedata_access(psprecomp::GuestMemory &mem, std::uint32_t add
     }
 }
 
-// Clean-room 5x7 uppercase bitmap font (each row is a 5-bit mask, bit 4 = leftmost pixel).
+// Clean-room 5x7 bitmap font (each row is a 5-bit mask, bit 4 = leftmost pixel).
 std::array<std::uint8_t, 7> glyph5x7(char c) noexcept {
-    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
     switch (c) {
     case 'A': return {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11};
     case 'C': return {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E};
@@ -200,6 +201,16 @@ std::array<std::uint8_t, 7> glyph5x7(char c) noexcept {
     case 'V': return {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04};
     case 'X': return {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11};
     case 'Y': return {0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04};
+    case 'd': return {0x01, 0x01, 0x0F, 0x11, 0x11, 0x11, 0x0F};
+    case 'e': return {0x00, 0x00, 0x0E, 0x11, 0x1F, 0x10, 0x0F};
+    case 'i': return {0x04, 0x00, 0x0C, 0x04, 0x04, 0x04, 0x0E};
+    case 'l': return {0x0C, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E};
+    case 'm': return {0x00, 0x00, 0x1A, 0x15, 0x15, 0x15, 0x15};
+    case 'n': return {0x00, 0x00, 0x1E, 0x11, 0x11, 0x11, 0x11};
+    case 'o': return {0x00, 0x00, 0x0E, 0x11, 0x11, 0x11, 0x0E};
+    case 'p': return {0x00, 0x00, 0x1E, 0x11, 0x11, 0x1E, 0x10};
+    case 't': return {0x04, 0x04, 0x0F, 0x04, 0x04, 0x04, 0x03};
+    case 'y': return {0x00, 0x00, 0x11, 0x11, 0x11, 0x0F, 0x1E};
     case '1': return {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E};
     case '2': return {0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F};
     case '3': return {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E};
@@ -392,6 +403,104 @@ bool WtfHooks::step_system_menu_shortcut(psprecomp::GuestMemory &mem) noexcept {
         clamped = true;
     }
     return clamped;
+}
+
+bool WtfHooks::install_unavailable_menu_hook(psprecomp::Runtime &runtime) {
+    constexpr std::uint32_t kPressedQuerySlot = 0x08A091E0u;
+    constexpr std::uint32_t kPressedQuery = 0x08950114u;
+    constexpr std::uint32_t kMenuHook = 0x08800104u;
+    auto &mem = runtime.memory();
+    if (mem.load32(kPressedQuerySlot) != kPressedQuery ||
+        mem.load32(0x089AFC7Cu) != 0x5040002Bu ||
+        mem.load32(0x089AFF38u) != 0x50400029u ||
+        mem.load32(0x089D1138u) != 0x10400003u) {
+        return false;
+    }
+
+    // Replace the virtual call target, which both the interpreter and generated code read from RAM.
+    runtime.register_function(kMenuHook, +[](psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+        rt.invoke_import("hell2k.wtf", kMenuHook, ctx);
+    }, "wtf_unavailable_menu");
+    runtime.register_hle("hell2k.wtf", kMenuHook, [this](psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+        const auto &memory = rt.memory();
+        const auto caller = ctx.gpr[31];
+        const bool blocked = ctx.gpr[5] == kPspCross &&
+            (caller == 0x089AFC7Cu || caller == 0x089AFF38u ||
+             (caller == 0x089D1138u && memory.load32(0x08A0216Cu) == 2u));
+        if (!blocked) {
+            ctx.pc = kPressedQuery;
+            return;
+        }
+
+        const auto pad = ctx.gpr[4];
+        // The original Cross query requires enabled input, a new press, and no held press.
+        if ((memory.load32(pad + 8u) & 0x10000u) == 0u &&
+            (memory.load16(pad + 24u) & kPspCross) == 0u &&
+            (memory.load16(pad + 20u) & kPspCross) != 0u) {
+            unavailable_requested_ = true;
+        }
+        ctx.gpr[2] = 0u;
+        ctx.pc = caller;
+    });
+    mem.store32(kPressedQuerySlot, kMenuHook);
+    return true;
+}
+
+bool WtfHooks::step_unavailable_banner(pspweb::Kernel &kernel, std::vector<std::uint8_t> &rgba,
+                                       int &width, int &height) {
+    constexpr int kDuration = 150;
+    if (unavailable_requested_) {
+        unavailable_requested_ = false;
+        kernel.play_host_sound(unavailable_sound_);
+        unavailable_frames_ = kDuration;
+    }
+    if (unavailable_frames_ == 0) return false;
+    const int tick = kDuration - unavailable_frames_--;
+    width = 480;
+    height = 272;
+    rgba.assign(static_cast<std::size_t>(width * height * 4), 0);
+
+    const int face_w = unavailable_face_width_;
+    const int travel = std::min({tick * 8, (kDuration - tick) * 8, face_w});
+    for (int y = 0; y < unavailable_face_height_; ++y) {
+        const auto src = static_cast<std::size_t>(y * face_w * 4);
+        const auto dst = static_cast<std::size_t>((y * width + width - travel) * 4);
+        std::copy_n(unavailable_face_.data() + src, travel * 4, rgba.data() + dst);
+    }
+
+    constexpr char kMessage[] = "Not implemented yet";
+    constexpr int kTextWidth = (sizeof(kMessage) - 1) * 6 - 1;
+    constexpr int kTextX = (480 - kTextWidth) / 2;
+    constexpr int kTextY = 208;
+    auto pixel = [&](int x, int y, const std::array<std::uint8_t, 4> &color) {
+        std::copy(color.begin(), color.end(), rgba.begin() + (y * width + x) * 4);
+    };
+    for (int y = kTextY - 7; y < kTextY + 14; ++y) {
+        for (int x = kTextX - 12; x < kTextX + kTextWidth + 12; ++x) {
+            const bool edge = y == kTextY - 7 || y == kTextY + 13 ||
+                x == kTextX - 12 || x == kTextX + kTextWidth + 11;
+            pixel(x, y, edge ? std::array<std::uint8_t, 4>{240, 244, 255, 255}
+                             : std::array<std::uint8_t, 4>{14, 18, 34, 245});
+        }
+    }
+    for (int i = 0; kMessage[i] != '\0'; ++i) {
+        const auto glyph = glyph5x7(kMessage[i]);
+        for (int row = 0; row < 7; ++row) {
+            for (int col = 0; col < 5; ++col) {
+                if ((glyph[row] & (1u << (4 - col))) != 0u)
+                    pixel(kTextX + i * 6 + col, kTextY + row, {245, 248, 255, 255});
+            }
+        }
+    }
+    return true;
+}
+
+void WtfHooks::composite_banner(std::uint8_t *frame, const std::uint8_t *banner, int height) noexcept {
+    for (int i = 0; i < 480 * height * 4; i += 4) {
+        const int alpha = banner[i + 3];
+        for (int c = 0; c < 3; ++c)
+            frame[i + c] = static_cast<std::uint8_t>((banner[i + c] * alpha + frame[i + c] * (255 - alpha)) / 255);
+    }
 }
 
 void WtfHooks::render_savedata_banner(int tick, std::vector<std::uint8_t> &rgba_out, int &w_out, int &h_out) {

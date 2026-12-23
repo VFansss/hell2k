@@ -235,6 +235,9 @@ public:
     // Native builds complete simulated streaming reads here, once per frame.
     void poll_io();
     [[nodiscard]] const WebFs *webfs() const noexcept { return webfs_.get(); }
+    using DiscRangeReceiver = std::function<void(std::vector<std::uint8_t>)>;
+    void read_disc_range(const std::string &relative_path, std::uint64_t offset,
+                         std::uint32_t length, DiscRangeReceiver receive);
 
     // Copies the visible 480x272 framebuffer into `rgba` (480*272*4 bytes).
     void read_framebuffer(std::uint8_t *rgba) const;
@@ -250,6 +253,7 @@ public:
     // Receives the mixed 44.1 kHz stereo output once per frame.
     using AudioSink = void (*)(const std::int16_t *samples, std::uint32_t frames);
     void set_audio_sink(AudioSink sink) { audio_sink_ = sink; }
+    void play_host_sound(std::span<const std::int16_t> stereo);
     using SavedataObserver = std::function<void(std::uint32_t addr, std::uint32_t size, bool is_load)>;
     void set_savedata_observer(SavedataObserver obs) { savedata_observer_ = std::move(obs); }
     // Holds the initial boot AutoLoad status=2 (Visible) for N frames (~150 = 2.5s) so the

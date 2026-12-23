@@ -143,6 +143,7 @@ bool start_session(const std::string &module_path, const std::string &disc_root,
         std::cerr << "[pspweb] no disc manifest at " << manifest << ", using local files\n";
     s.kernel->add_main_module(*module, image_start, image_end - image_start);
     s.kernel->install(imports);
+    if (s.wtf_hooks.install_unavailable_menu_hook(rt)) s.wtf_hooks.load_unavailable_feedback(*s.kernel);
 #ifdef HELL2K_VERSION
     std::cerr << "[hell2k] version v" << HELL2K_VERSION << "\n";
 #endif
@@ -191,12 +192,16 @@ bool step(double budget_ms) {
         }
 #endif
     }
-    if (s.use_gl) {
+    bool banner_active = s.wtf_hooks.step_unavailable_banner(*s.kernel, s.banner_rgba, s.banner_w, s.banner_h);
 #if defined(__EMSCRIPTEN__)
-        int banner_tick = 0;
-        const bool banner_active = s.kernel->is_savedata_banner_active(banner_tick);
+    int banner_tick = 0;
+    if (!banner_active && s.kernel->is_savedata_banner_active(banner_tick)) {
+        hell2k::WtfHooks::render_savedata_banner(banner_tick, s.banner_rgba, s.banner_w, s.banner_h);
+        banner_active = true;
+    }
+#endif
+    if (s.use_gl) {
         if (banner_active) {
-            hell2k::WtfHooks::render_savedata_banner(banner_tick, s.banner_rgba, s.banner_w, s.banner_h);
             auto copy = s.banner_rgba;
             const int bw = s.banner_w, bh = s.banner_h;
             s.kernel->ge_worker().post([copy = std::move(copy), bw, bh] {
@@ -208,12 +213,13 @@ bool step(double budget_ms) {
             });
         }
         s.banner_was_active = banner_active;
-#endif
         s.kernel->ge_worker().post([] {
             if (auto *gl = g_session.gl.get()) gl->next_frame();
         });
     } else {
         s.kernel->read_framebuffer(s.rgba.data());
+        if (banner_active)
+            hell2k::WtfHooks::composite_banner(s.rgba.data(), s.banner_rgba.data(), s.banner_h);
     }
     if (!s.running) std::cout << "[pspweb] guest stopped: " << s.kernel->halt_reason() << "\n";
     return s.running;

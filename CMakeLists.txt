@@ -103,6 +103,7 @@ set(HELL2K_HOST_SOURCES
     src/host/hell2k_hle.cpp
     src/host/psmf_demuxer.cpp
     src/profiles/wtf/wtf_hooks.cpp
+    src/profiles/wtf/unavailable_feedback.cpp
     src/host/overlay_dispatch.cpp
     src/host/ge.cpp
     src/host/ge_worker.cpp
