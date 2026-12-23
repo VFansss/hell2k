@@ -57,7 +57,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: package-windows
-          path: dist/hell2k-win-x64.zip
+          path: dist/windows/*.zip
           if-no-files-found: error
 
   build-android:
@@ -98,7 +98,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: package-android
-          path: dist/hell2k-android-arm64*.apk
+          path: dist/android-package/*.apk
           if-no-files-found: error
 
   publish-release:
@@ -141,12 +141,12 @@ jobs:
           {
             printf '## Which file should I download?\n\n'
             printf 'Choose the package for your device from **Assets**. The **Source code** archives are for building from source.\n\n'
-            if [[ -f packages/hell2k-android-arm64.apk ]]; then
-              printf -- '- **Android (ARM64 — with Dynamic ARM64 JIT):** Download [hell2k-android-arm64.apk](%s/hell2k-android-arm64.apk). Install it and select your legal `.iso` in the built-in launcher.\n' "$downloads"
-            fi
-            if [[ -f packages/hell2k-win-x64.zip ]]; then
-              printf -- '- **Windows (x64):** Download [hell2k-win-x64.zip](%s/hell2k-win-x64.zip). Extract it, place your `.iso` in `game/` or next to `hell2k.exe`, and launch.\n' "$downloads"
-            fi
+            for file in packages/hell2k-*-android-arm64.apk; do
+              printf -- '- **Android (ARM64 — with Dynamic ARM64 JIT):** Download [%s](%s/%s). Install it and select your legal `.iso` in the built-in launcher.\n' "${file##*/}" "$downloads" "${file##*/}"
+            done
+            for file in packages/hell2k-*-windows-x64.zip; do
+              printf -- '- **Windows (x64):** Download [%s](%s/%s). Extract it, place your `.iso` in `game/` or next to `hell2k.exe`, and launch.\n' "${file##*/}" "$downloads" "${file##*/}"
+            done
             printf -- '- **Web (Browser — with Dynamic WebAssembly JIT):** Play directly on [GitHub Pages](https://%s.github.io/%s/) — drag & drop your `.iso`.\n\n' "$owner" "$repo"
             printf '**Legal & Copyright Notice:** Every binary in this release is built in **Zero-Game-Code mode** (`HELL2K_PURE_INTERPRETER=ON`, with Dynamic ARM64/WebAssembly JIT) and contains **0 bytes of copyrighted game data, assets, or translated game code**. Supply your own legally obtained *WTF: Work Time Fun* (`ULUS-10172`, USA v1.01) `.iso` file to play.\n\n'
           } > notes.md

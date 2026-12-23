@@ -12,8 +12,6 @@ val hell2kVersionCode: Int = run {
 val hell2kAbis: List<String> =
     (findProperty("hell2k.abis") as String? ?: "arm64-v8a,x86_64")
         .split(",").map { it.trim() }.filter { it.isNotEmpty() }
-val hell2kAot: Boolean =
-    (findProperty("hell2k.aot") as String? ?: "false").equals("true", ignoreCase = true)
 val hell2kBundleAssetsDir: String? =
     (findProperty("hell2k.bundleAssetsDir") as String?)?.takeIf { it.isNotBlank() }
 val hell2kHasBundledDisc: Boolean =
@@ -46,12 +44,11 @@ android {
                     "-DHELL2K_ENABLE_SDL3=ON",
                     "-DHELL2K_BUILD_TESTS=OFF",
                     "-DANDROID_STL=c++_static",
-                    "-DHELL2K_PURE_INTERPRETER=${if (hell2kAot) "OFF" else "ON"}",
+                    "-DHELL2K_PURE_INTERPRETER=ON",
                 )
-                val localSdl3 = listOf(
-                    repoRoot.resolve("build/desktop/_deps/sdl3-src"),
-                    repoRoot.resolve("build/private/desktop-aot/_deps/sdl3-src"),
-                ).firstOrNull { it.resolve("CMakeLists.txt").isFile }
+                val localSdl3 = listOf("windows", "linux", "macos").map {
+                    repoRoot.resolve("build/$it/_deps/sdl3-src")
+                }.firstOrNull { it.resolve("CMakeLists.txt").isFile }
                 if (localSdl3 != null) {
                     cmakeArgs += "-DFETCHCONTENT_SOURCE_DIR_SDL3=${localSdl3.invariantSeparatorsPath}"
                 }

@@ -5,6 +5,7 @@
       "name": "base",
       "hidden": true,
       "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "HELL2K_BUILD_TESTS": "OFF"
@@ -14,28 +15,39 @@
       "name": "headless",
       "displayName": "Headless runner and C++ tests",
       "inherits": "base",
-      "binaryDir": "${sourceDir}/build/headless",
       "cacheVariables": {
         "HELL2K_BUILD_TESTS": "ON"
       }
     },
     {
       "name": "desktop",
-      "displayName": "Desktop program (SDL3), no game code",
+      "hidden": true,
       "inherits": "base",
-      "binaryDir": "${sourceDir}/build/desktop",
       "cacheVariables": {
         "HELL2K_ENABLE_SDL3": "ON",
         "HELL2K_PURE_INTERPRETER": "ON"
       }
     },
     {
-      "name": "desktop-aot",
-      "displayName": "PRIVATE desktop program with recompiled game code",
-      "inherits": "base",
-      "binaryDir": "${sourceDir}/build/private/desktop-aot",
+      "name": "windows",
+      "displayName": "Windows program, no game code",
+      "inherits": "desktop"
+    },
+    {
+      "name": "linux",
+      "displayName": "Linux program, no game code",
+      "inherits": "desktop"
+    },
+    {
+      "name": "macos",
+      "displayName": "macOS program, no game code",
+      "inherits": "desktop"
+    },
+    {
+      "name": "windows-private-recompiled",
+      "displayName": "PRIVATE Windows program with recompiled game code",
+      "inherits": "desktop",
       "cacheVariables": {
-        "HELL2K_ENABLE_SDL3": "ON",
         "HELL2K_PURE_INTERPRETER": "OFF"
       }
     },
@@ -43,7 +55,6 @@
       "name": "web",
       "displayName": "Public web build, no game data",
       "inherits": "base",
-      "binaryDir": "${sourceDir}/build/web",
       "cacheVariables": {
         "HELL2K_PURE_INTERPRETER": "ON",
         "HELL2K_ENABLE_JIT": "ON",
@@ -51,21 +62,12 @@
       }
     },
     {
-      "name": "web-preload",
-      "displayName": "PRIVATE web build with game data, interpreter",
+      "name": "web-private",
+      "displayName": "PRIVATE web build with game data",
       "inherits": "base",
-      "binaryDir": "${sourceDir}/build/private/web-preload",
       "cacheVariables": {
-        "HELL2K_PURE_INTERPRETER": "ON"
-      }
-    },
-    {
-      "name": "web-aot",
-      "displayName": "PRIVATE web build with game data and recompiled code",
-      "inherits": "base",
-      "binaryDir": "${sourceDir}/build/private/web-aot",
-      "cacheVariables": {
-        "HELL2K_PURE_INTERPRETER": "OFF"
+        "HELL2K_PURE_INTERPRETER": "ON",
+        "HELL2K_ENABLE_JIT": "ON"
       }
     }
   ]

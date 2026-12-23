@@ -17,15 +17,23 @@ Start with `py build.py chain build-run-dev` for the browser or `py build.py cha
 
 ### Build
 
+Each command leaves its finished result in a folder with its own name, emptied every time:
+
+| Folder | What is in it |
+| --- | --- |
+| `build/` | Unfinished pieces of the compiler. Deleting it only means compiling everything again |
+| `dist/<command>/` | Finished, can be published |
+| `private/<command>/` | Finished, **(! Do not redistribute)** |
+
 | Command | What it does |
 | --- | --- |
 | `build.py build web` | Public site, checked, in `dist/web/` |
-| `build.py build windows` | Windows program in `build/desktop/`, and `dist/hell2k-win-x64.zip` for players, checked for game data and missing DLLs. On Linux and macOS, `build linux` and `build macos` make only the program |
-| `build.py build android` | APK signed with a debug key, for testing, in `build/android/` (`--abis`) |
-| `build.py build android-package` | Release APK in `dist/`, checked. See [signing](#android-release-signing) |
-| `build.py build web-private` | **(! Do not redistribute)** Site with your game files and the recompiled game code |
-| `build.py build windows-private` | **(! Do not redistribute)** Program with your game files and the recompiled game code |
-| `build.py build android-private` | **(! Do not redistribute)** APK with both (`--no-game` leaves the disc out) |
+| `build.py build windows` | Program in `dist/windows/hell2k/`, and beside it `hell2k-<version>-windows-x64.zip` for players, checked for game data and missing DLLs. On Linux and macOS, `build linux` and `build macos` make only the program |
+| `build.py build android` | APK signed with a debug key, for testing, in `dist/android/` (`--abis`) |
+| `build.py build android-package` | Release APK in `dist/android-package/`, checked. See [signing](#android-release-signing) |
+| `build.py build web-private` | **(! Do not redistribute)** The public site with your game inside |
+| `build.py build windows-private` | **(! Do not redistribute)** The public program with your game beside it |
+| `build.py build android-private` | **(! Do not redistribute)** The public APK with your game inside (`--abis`) |
 
 ### Run
 
@@ -54,7 +62,6 @@ Builds prepare everything else by themselves.
 | `build.py check cpp` | Build and run the C++ tests, then run the generated WebAssembly in Node.js |
 | `build.py check python` | Python tests |
 | `build.py check server` | Relay server tests (Bun) |
-| `build.py check recompiler` | Compile `psp_recomp`, which only private builds use |
 
 ### Project
 
@@ -70,7 +77,7 @@ Builds prepare everything else by themselves.
 | --- | --- |
 | `build.py chain build-run-windows` | `build windows`, `run windows` |
 | `build.py chain build-run-dev` | `build web`, `run dev` |
-| `build.py chain check-all` | Every `check` command. Run it before committing |
+| `build.py chain check-all` | Every `check` command above. Run it before committing |
 | `build.py chain for-testing` | The builds listed under `testing` |
 | `build.py chain for-release` | `check-all`, then the builds listed under `release` |
 | `build.py chain for-private` | **(! Do not redistribute)** The builds listed under `private` |
@@ -84,11 +91,12 @@ Commands of the categories above that people do not need. The menu lists them la
 | `build.py project check-version` | Release workflow: the tag must match `VERSION` |
 | `build.py project release-notes` | Release workflow: commits that reached `master` without a pull request |
 | `build.py build headless` | `tools/headless_test.py`: runner without a window |
-| `build.py build web-private-interp` | **(! Do not redistribute)** Debugging: the site with your game files and the interpreter |
+| `build.py check recompiler` | CI workflow: `psp_recomp` still compiles with our patches |
+| `build.py build windows-private-recompiled` | **(! Do not redistribute)** Nobody, normally. The program with the game's code translated to C++ by PSPRecomp: about an hour to compile, kept in case a minigame is too slow without it |
 
 `config/build-for.json` lists which builds go together. To test something else on your computer only, write your own `testing` list in `config/build-for.local.json`, which git ignores.
 
-Builds marked **(! Do not redistribute)** contain game data or code made from it. They go in `build/private/` and must never be published or shared. `build.py` refuses them in the public lists, and `check legal` rejects a program that contains recompiled game code.
+Builds marked **(! Do not redistribute)** contain game data or code made from it. They go in `private/` and must never be published or shared. `build.py` refuses them in the public lists, and `check legal` rejects a program that contains recompiled game code.
 
 ## PSP-V-JIT build and benchmark flags
 
@@ -144,6 +152,6 @@ Gradle reads four values from environment variables, or from the matching proper
 | `HELL2K_ANDROID_KEY_ALIAS` | `hell2k.android.key.alias` |
 | `HELL2K_ANDROID_KEY_PASSWORD` | `hell2k.android.key.password` |
 
-Then `py build.py build android-package` writes `dist/hell2k-android-arm64.apk`. Without the values the file is `hell2k-android-arm64-unsigned.apk`, which cannot be installed.
+Then `py build.py build android-package` writes `dist/android-package/hell2k-<version>-android-arm64.apk`. Without the values the name ends in `-unsigned.apk`, which cannot be installed.
 
 The release workflow uses four repository secrets: `HELL2K_ANDROID_KEYSTORE_BASE64` (the keystore encoded as base64) and the last three variables above. A tag fails without them; a manual run builds an unsigned APK for inspection. The build log prints the certificate: its SHA-256 must be the same in every release.

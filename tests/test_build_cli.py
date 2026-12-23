@@ -209,12 +209,47 @@ class BuildCliTests(unittest.TestCase):
                 self.assertNotRegex(text, rf"build\.py \w+ {name}\b", path.name)
 
     def test_private_builds_have_their_own_folders(self) -> None:
-        for preset in ("desktop-aot", "web-aot", "web-preload"):
-            self.assertIn(build.PRIVATE_DIR, build.preset_dir(preset).parents, preset)
-        for preset in ("headless", "desktop", "web"):
-            self.assertNotIn(build.PRIVATE_DIR, build.preset_dir(preset).parents, preset)
+        ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertLessEqual({"build/", "dist/", "private/", "work/"}, set(ignored))
+        self.assertNotIn(build.DIST_DIR, build.PRIVATE_DIR.parents, "publishing all of dist/ must be safe")
         for command in build.COMMANDS["build"]:
             self.assertEqual(command.private, "private" in command.name, command.name)
+            self.assertEqual(build.output_dir(command.name).parent == build.PRIVATE_DIR, command.private, command.name)
+
+    def test_private_windows_is_the_public_program_plus_the_game(self) -> None:
+        """Checked with stand-ins: private builds are never compiled by tests."""
+        with tempfile.TemporaryDirectory() as tmp:
+            built, disc = Path(tmp) / "built", Path(tmp) / "disc"
+            built.mkdir()
+            disc.mkdir()
+            (built / f"hell2k{build.EXE}").write_bytes(b"program")
+            (disc / "data").write_bytes(b"game")
+            with mock.patch.multiple(build, PRIVATE_DIR=Path(tmp) / "private", DISC_DIR=disc,
+                                     missing_dlls=mock.Mock(return_value=[]), need_game=mock.DEFAULT,
+                                     need_game_code=mock.DEFAULT, build_preset=mock.DEFAULT) as fake, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                fake["build_preset"].return_value = built
+                args = build.argparse.Namespace(jobs=0)
+                build.cmd_private_windows(args)
+                fake["need_game_code"].assert_not_called()
+                self.assertEqual(fake["build_preset"].call_args.args[0], "windows")
+                folder = Path(tmp) / "private" / "windows-private" / "hell2k"
+                self.assertTrue((folder / f"hell2k{build.EXE}").is_file())
+                self.assertTrue((folder / "game" / "disc" / "data").is_file())
+                build.cmd_private_windows(args, recompiled=True)
+                fake["need_game_code"].assert_called_once()
+                self.assertEqual(fake["build_preset"].call_args.args[0], "windows-private-recompiled")
+
+    def test_output_holds_only_the_last_build(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(build, "DIST_DIR", Path(tmp)):
+            (build.new_output("windows") / "hell2k-0.0.1-windows-x64.zip").touch()
+            self.assertEqual(list(build.new_output("windows").iterdir()), [])
+
+    def test_package_names_say_version_system_and_processor(self) -> None:
+        with mock.patch.object(build, "project_version", return_value="1.2.3"):
+            self.assertEqual(build.package_name("windows", "x64"), "hell2k-1.2.3-windows-x64")
+            self.assertEqual(build.package_name("android", build.apk_machine("arm64-v8a,x86_64"), "debug"),
+                             "hell2k-1.2.3-android-arm64-x64-debug")
 
     def test_private_commands_say_do_not_redistribute(self) -> None:
         for category in ("build", "run"):

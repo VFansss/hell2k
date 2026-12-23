@@ -7,7 +7,7 @@ const repoRoot = import.meta.dirname;
 const webSrcDir = path.resolve(repoRoot, "web");
 const portalConfigPath = path.resolve(repoRoot, "config/web-portal.json");
 const assetManifestPath = path.join(webSrcDir, "assets.json");
-const webDir = process.env.HELL2K_WEB_DIR || path.resolve(repoRoot, "build/web");
+const webDir = process.env.HELL2K_WEB_DIR || path.resolve(repoRoot, "dist/web");
 const useHttps = process.env.HELL2K_HTTPS === "1";
 
 const MIME_TYPES = {
