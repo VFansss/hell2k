@@ -49,6 +49,7 @@ BUILD_DIR = ROOT / "build"
 TOOLS_BUILD_DIR = BUILD_DIR / "recompiler"
 PRIVATE_DIR = ROOT / "private"  # finished, with game data or code: outside dist/, so that it cannot be published
 PRIVATE_MARK = "(! Do not redistribute)"
+SIGNING_FILE = Path.home() / ".hell2k-signing" / "signing.properties"  # the owner's Android key, never in the repo
 DIST_DIR = ROOT / "dist"  # public files only, checked before they get here
 
 DEV_PORT = 5173
@@ -681,6 +682,24 @@ def copy_game(target: Path) -> None:
     shutil.copytree(DISC_DIR, target)
 
 
+def signing_values() -> dict[str, str]:
+    """Read SIGNING_FILE as the environment variables Gradle expects. Variables already set, as in CI, win."""
+    names = ["hell2k.android.keystore.path", "hell2k.android.keystore.password",
+             "hell2k.android.key.alias", "hell2k.android.key.password"]
+    if "HELL2K_ANDROID_KEYSTORE_PATH" in os.environ or not SIGNING_FILE.is_file():
+        return {}
+    lines = [line.partition("=") for line in SIGNING_FILE.read_text(encoding="utf-8-sig").splitlines()]
+    values = {name.strip(): value.strip() for name, _, value in lines}
+    missing = [name for name in names if not values.get(name)]
+    if missing:
+        raise ToolError(f"{SIGNING_FILE} has no value for: {', '.join(missing)}")
+    keystore = SIGNING_FILE.parent / values[names[0]]  # a full path also works
+    if not keystore.is_file():
+        raise ToolError(f"{SIGNING_FILE}: {keystore} not found")
+    values[names[0]] = str(keystore)
+    return {name.upper().replace(".", "_"): values[name] for name in names}
+
+
 def build_apk(kind: str, *, abis: str, options: Sequence[str] = ()) -> Path:
     """Run Gradle and return the only APK it made. `kind` is "debug" or "release"."""
     need_framework()
@@ -689,6 +708,8 @@ def build_apk(kind: str, *, abis: str, options: Sequence[str] = ()) -> Path:
         raise ToolError("Android SDK not found: install it or set ANDROID_HOME")
     java = find_java()
     env = {**os.environ, "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk), "JAVA_HOME": str(java)}
+    if kind == "release":
+        env |= signing_values()  # not on the command line, where other programs could read them
     output = ROOT / "android" / "app" / "build" / "outputs" / "apk" / kind
     if output.exists():
         shutil.rmtree(output)  # Gradle uses the same name for every variant: never pick up an older one

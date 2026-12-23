@@ -143,15 +143,26 @@ Create it once, outside the repository. `keytool` comes with the JDK and asks fo
 keytool -genkeypair -v -keystore hell2k-release.jks -alias hell2k -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-Gradle reads four values from environment variables, or from the matching properties in `~/.gradle/gradle.properties`:
+To sign on your computer, put the key in a folder named `.hell2k-signing` in your home folder, and beside it a file `signing.properties`:
 
-| Environment variable | Gradle property |
+```
+hell2k.android.keystore.path=hell2k-release.jks
+hell2k.android.keystore.password=...
+hell2k.android.key.alias=hell2k
+hell2k.android.key.password=...
+```
+
+`build.py` reads it only for `build android-release`. Write the passwords as they are, without quotes. They are plain text, so keep the folder private. Do not use `~/.gradle/gradle.properties`: every Gradle project you build could read them there. **Never** put them in `android/gradle.properties`, which is in git.
+
+Environment variables work too, and win over the file. The release workflow uses them:
+
+| Environment variable | Same value in `signing.properties` |
 | --- | --- |
 | `HELL2K_ANDROID_KEYSTORE_PATH` | `hell2k.android.keystore.path` |
 | `HELL2K_ANDROID_KEYSTORE_PASSWORD` | `hell2k.android.keystore.password` |
 | `HELL2K_ANDROID_KEY_ALIAS` | `hell2k.android.key.alias` |
 | `HELL2K_ANDROID_KEY_PASSWORD` | `hell2k.android.key.password` |
 
-Then `py build.py build android-release` writes `dist/android-release/hell2k-<version>-android-arm64.apk`. Without the values the name ends in `-unsigned.apk`, which cannot be installed.
+Then `py build.py build android-release` writes `dist/android-release/hell2k-<version>-android-arm64.apk`. It is the same app that GitHub publishes, with the same key, so one can update the other. Without the values the name ends in `-unsigned.apk`, which cannot be installed.
 
 The release workflow uses four repository secrets: `HELL2K_ANDROID_KEYSTORE_BASE64` (the keystore encoded as base64) and the last three variables above. A tag fails without them; a manual run builds an unsigned APK for inspection. The build log prints the certificate: its SHA-256 must be the same in every release.

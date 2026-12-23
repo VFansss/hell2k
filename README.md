@@ -96,7 +96,7 @@ Open **<https://vfansss.github.io/hell2k/>** — the web player ships the zero-p
 ### Desktop & Android
 
 - **Windows (`SDL3` + `OpenGL 3.3`)**: Build `hell2k.exe` natively via `py build.py build windows`. Place your ISO next to the executable or pass its path on startup.
-- **Android (`SDL3` + `GLES 3`)**: Build an `arm64-v8a` APK via `py build.py build android-debug`. Includes touch controls (with mini analog stick for tools like *Eye Spy*) and full controller support.
+- **Android (`SDL3` + `GLES 3`)**: Build an `arm64-v8a` APK via `py build.py build android-debug`. `py build.py build android-release` makes the APK for players and signs it if you have a key: see [signing](BUILDING.md#android-release-signing). Includes touch controls (with mini analog stick for tools like *Eye Spy*) and full controller support.
 - **macOS & Linux**: Native headless and SDL3 builds work directly through the same Python + CMake + Ninja workflow (zero WSL2 or Bash scripts required).
 
 ---
