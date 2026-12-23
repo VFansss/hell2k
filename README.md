@@ -76,7 +76,7 @@ The runtime includes [**PSP-V-JIT**](docs/PSP-V-JIT.md), our MIT-licensed Allegr
   - **Windows x64** runs at a locked **60 FPS** on our fast C++ basic-block MIPS interpreter (~2–3 ms/frame CPU) — no JIT needed, no AOT game code shipped.
   - **Android ARM64 & Web (Browser)** pair the same pure-interpreter runtime with our clean-room on-device **Dynamic JIT** (`src/jit/`, ARM64 & WebAssembly) that translates the user's ISO locally at runtime for full 60 FPS gameplay.
 - **Client-side Bring Your Own ISO (BYO-ISO):** You supply your own legally obtained *WTF: Work Time Fun* (`ULUS-10172` v1.01) ISO. In the browser, it is read locally on your device and is **never uploaded** to any server.
-- **Local-only AOT Static Recompilation:** If you want full native AOT performance (`BOOT.BIN` + all 50 minigame overlays), `py build.py install game-code` generates C++ **strictly on your own machine** inside gitignored `work/` and `build/` folders for personal use only.
+- **Local-only AOT Static Recompilation:** If you want full native AOT performance (`BOOT.BIN` + all 50 minigame overlays), `py build.py chain for-private` generates C++ **strictly on your own machine** inside gitignored `work/` and `build/` folders for personal use only.
 - **Automated CI enforcement:** Every test run and CI workflow executes [`tools/publish_check.py`](tools/publish_check.py) over all tracked files and inside every finished package, blocking game extensions, PSP/ELF/PMF/RPK/GIM magic headers, and generated recompiler C++.
 
 ---
@@ -150,8 +150,8 @@ All build orchestration runs natively on **Windows, macOS, and Linux** using std
 # Interactive menu listing every setup, build, test, and dev command
 py build.py
 
-# 1. Fetch patched PSPRecomp and the web tools
-py build.py chain install-public
+# 1. See which programs are missing, and how to install them
+py build.py install tools
 
 # 2. Build the WebAssembly player (0 bytes of game data) and open it
 py build.py chain build-run-dev

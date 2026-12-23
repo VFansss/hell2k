@@ -13,22 +13,19 @@ No WSL2 or Bash scripts required. All orchestration runs via Python 3 stdlib ([b
 
 Run `py build.py` for a menu, or `py build.py <category> <command>`. On macOS and Linux use `python3`. `--help` after a command shows its options.
 
-The first time: `py build.py chain install-public`, then `py build.py chain build-run-dev` for the browser or `py build.py chain build-run-windows` for the desktop.
+Start with `py build.py chain build-run-dev` for the browser or `py build.py chain build-run-windows` for the desktop. Each command prepares what it needs by itself, and private builds ask where your ISO is. If a program is missing on your computer, `py build.py install tools` says how to install it.
 
 ### Build
 
 | Command | What it does |
 | --- | --- |
 | `build.py build web` | Public site, checked, in `dist/web/` |
-| `build.py build windows` | Windows program, in `build/desktop/` (`linux` and `macos` on those systems) |
-| `build.py build windows-package` | `dist/hell2k-win-x64.zip`, checked for game data and missing DLLs |
+| `build.py build windows` | Windows program in `build/desktop/`, and `dist/hell2k-win-x64.zip` for players, checked for game data and missing DLLs. On Linux and macOS, `build linux` and `build macos` make only the program |
 | `build.py build android` | APK signed with a debug key, for testing, in `build/android/` (`--abis`) |
 | `build.py build android-package` | Release APK in `dist/`, checked. See [signing](#android-release-signing) |
 | `build.py build web-private` | **(! Do not redistribute)** Site with your game files and the recompiled game code |
-| `build.py build web-private-interp` | **(! Do not redistribute)** The same with the interpreter: faster to build, slower to play |
 | `build.py build windows-private` | **(! Do not redistribute)** Program with your game files and the recompiled game code |
 | `build.py build android-private` | **(! Do not redistribute)** APK with both (`--no-game` leaves the disc out) |
-| `build.py build headless` | Runner without a window, used by `tools/headless_test.py` |
 
 ### Run
 
@@ -46,11 +43,8 @@ The first time: `py build.py chain install-public`, then `py build.py chain buil
 | Command | What it does |
 | --- | --- |
 | `build.py install tools` | Say which tools are missing and how to install them |
-| `build.py install framework` | Fetch the `src/third_party/PSPRecomp` submodule and apply `patches/` inside it |
-| `build.py install recompiler` | Build `psp_recomp`, needed only for private builds |
-| `build.py install web-tools` | Install Vite |
-| `build.py install game` | Extract your ISO into `work/disc/` (`--iso <path>`) |
-| `build.py install game-code` | Recompile the extracted game into `work/generated/` (`--clean`) |
+
+Builds prepare everything else by themselves.
 
 ### Check
 
@@ -60,6 +54,7 @@ The first time: `py build.py chain install-public`, then `py build.py chain buil
 | `build.py check cpp` | Build and run the C++ tests, then run the generated WebAssembly in Node.js |
 | `build.py check python` | Python tests |
 | `build.py check server` | Relay server tests (Bun) |
+| `build.py check recompiler` | Compile `psp_recomp`, which only private builds use |
 
 ### Project
 
@@ -68,8 +63,6 @@ The first time: `py build.py chain install-public`, then `py build.py chain buil
 | `build.py project info` | Versions, tools, network addresses, what is installed |
 | `build.py project bump-patch` | Next `VERSION` for a fix |
 | `build.py project bump-minor` | Next `VERSION` for a feature |
-| `build.py project check-version` | Check that a release tag matches `VERSION` |
-| `build.py project release-notes` | Commits that reached `master` without a pull request |
 
 ### Chain
 
@@ -78,11 +71,20 @@ The first time: `py build.py chain install-public`, then `py build.py chain buil
 | `build.py chain build-run-windows` | `build windows`, `run windows` |
 | `build.py chain build-run-dev` | `build web`, `run dev` |
 | `build.py chain check-all` | Every `check` command. Run it before committing |
-| `build.py chain install-public` | Everything the public builds need |
-| `build.py chain install-private` | Everything the private builds need, starting from your ISO |
 | `build.py chain for-testing` | The builds listed under `testing` |
 | `build.py chain for-release` | `check-all`, then the builds listed under `release` |
 | `build.py chain for-private` | **(! Do not redistribute)** The builds listed under `private` |
+
+### Internal
+
+Commands of the categories above that people do not need. The menu lists them last, without a number.
+
+| Command | Who uses it |
+| --- | --- |
+| `build.py project check-version` | Release workflow: the tag must match `VERSION` |
+| `build.py project release-notes` | Release workflow: commits that reached `master` without a pull request |
+| `build.py build headless` | `tools/headless_test.py`: runner without a window |
+| `build.py build web-private-interp` | **(! Do not redistribute)** Debugging: the site with your game files and the interpreter |
 
 `config/build-for.json` lists which builds go together. To test something else on your computer only, write your own `testing` list in `config/build-for.local.json`, which git ignores.
 

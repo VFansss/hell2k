@@ -1,5 +1,5 @@
 name: Set up build
-description: Python, Ninja and the patched PSPRecomp framework.
+description: Python and Ninja. Builds fetch and patch PSPRecomp by themselves.
 
 runs:
   using: composite
@@ -11,6 +11,3 @@ runs:
       if: runner.os == 'Linux'
       shell: bash
       run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
-    - name: PSPRecomp and patches
-      shell: bash
-      run: python build.py install framework

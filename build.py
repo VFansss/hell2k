@@ -37,11 +37,14 @@ NAME = "hell2k"
 WORK_DIR = ROOT / "work"
 FRAMEWORK_DIR = ROOT / "src" / "third_party" / "PSPRecomp"  # submodule: Git pins the commit
 FRAMEWORK_STAMP = ".hell2k-patches"
-TOOLS_BUILD_DIR = WORK_DIR / "build-tools"
 DISC_DIR = WORK_DIR / "disc"
 BOOT_BIN = DISC_DIR / "PSP_GAME" / "SYSDIR" / "BOOT.BIN"
 GENERATED_DIR = WORK_DIR / "generated" / "hell2k"
+# Written last: without them the work was interrupted, and starts again.
+DISC_MANIFEST = WORK_DIR / "disc_manifest.json"
+GENERATED_DONE = WORK_DIR / "generated" / "complete"
 BUILD_DIR = ROOT / "build"
+TOOLS_BUILD_DIR = BUILD_DIR / "recompiler"
 PRIVATE_DIR = BUILD_DIR / "private"
 PRIVATE_MARK = "(! Do not redistribute)"
 DIST_DIR = ROOT / "dist"  # public files only, checked before they get here
@@ -546,19 +549,6 @@ def cmd_release_notes(args: argparse.Namespace) -> int:
 
 # ---- build ---------------------------------------------------------------------------------
 
-def need_framework() -> None:
-    state = framework_state()
-    if state != "ready":
-        raise ToolError(f"PSPRecomp is {state}: run 'build.py install framework'")
-
-
-def need_game(code: bool = False) -> None:
-    if not BOOT_BIN.is_file():
-        raise ToolError("the extracted game is missing: run 'build.py install game'")
-    if code and not (GENERATED_DIR / "generated_registry.cpp").is_file():
-        raise ToolError("the recompiled game code is missing: run 'build.py install game-code'")
-
-
 def preset_dir(preset: str) -> Path:
     """The preset's own folder, read from CMakePresets.json so that it is written in one place."""
     presets = json.loads((ROOT / "CMakePresets.json").read_text(encoding="utf-8"))["configurePresets"]
@@ -598,7 +588,10 @@ def cmd_build_headless(args: argparse.Namespace) -> int:
 
 
 def cmd_build_desktop(args: argparse.Namespace) -> int:
+    """On Windows also the ZIP for players: it takes seconds, and shows at once if the program works only here."""
     out = build_preset("desktop", args.jobs, target="hell2k_sdl3")
+    if SYSTEM == "windows":
+        done("Packaged", package_windows(out))
     return done("Built", out / f"hell2k{EXE}")
 
 
@@ -640,13 +633,12 @@ def stage_windows(source: Path, stage: Path) -> None:
         raise ToolError(f"hell2k.exe needs DLLs that players do not have: {', '.join(missing)}")
 
 
-def cmd_package_windows(args: argparse.Namespace) -> int:
-    """It builds first, so it can never pack an old program."""
+def package_windows(program: Path) -> Path:
     archive, stage = DIST_DIR / "hell2k-win-x64.zip", BUILD_DIR / "package-windows"
     archive.unlink(missing_ok=True)  # a failure below must not leave an older file that looks new
     if stage.exists():
         shutil.rmtree(stage)
-    stage_windows(build_preset("desktop", args.jobs, target="hell2k_sdl3"), stage)
+    stage_windows(program, stage)
     for name in ("LICENSE", "LICENSE-MIT", "THIRD_PARTY_LICENSES.md", "README.md"):
         shutil.copy2(ROOT / name, stage)
     check_public(stage)
@@ -654,11 +646,11 @@ def cmd_package_windows(args: argparse.Namespace) -> int:
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         for path in sorted(p for p in stage.rglob("*") if p.is_file()):
             z.write(path, path.relative_to(stage))
-    return done("Packaged", archive)
+    return archive
 
 
 def cmd_private_windows(args: argparse.Namespace) -> int:
-    need_game(code=True)
+    need_game_code()
     folder = PRIVATE_DIR / "windows"
     stage_windows(build_preset("desktop-aot", args.jobs, target="hell2k_sdl3"), folder)
     copy_game(folder / "game" / "disc")
@@ -725,7 +717,7 @@ def cmd_package_android(_args: argparse.Namespace) -> int:
 
 
 def cmd_private_android(args: argparse.Namespace) -> int:
-    need_game(code=True)
+    need_game_code()
     options = ["-Phell2k.aot=true"]
     if not args.no_game:
         assets = WORK_DIR / "android_bundled_assets"
@@ -752,7 +744,7 @@ def cmd_build_web(args: argparse.Namespace) -> int:
 
 
 def cmd_private_web(args: argparse.Namespace, preset: str) -> int:
-    need_game(code=preset == "web-aot")
+    need_game_code() if preset == "web-aot" else need_game()
     preload = WORK_DIR / "preload"
     (preload / "ms0").mkdir(parents=True, exist_ok=True)
     eboot = preload / "EBOOT.BIN"
@@ -796,7 +788,7 @@ WEB_PRESETS = {"web": "web", "web-private": "web-aot", "web-private-interp": "we
 def web_folder(folder: Path, build: str) -> Path:
     page = folder / "index.html"
     if not page.is_file():
-        raise ToolError(f"{page} not found: use 'build.py build {build}'")
+        raise ToolError(f"{page} not found: make the build '{build}' first")
     made = datetime.datetime.fromtimestamp((folder / "index.wasm").stat().st_mtime)
     say(f"[build.py] Serving '{build}', built on {made:%Y-%m-%d %H:%M}")
     return folder
@@ -822,7 +814,7 @@ def cmd_run_dev(args: argparse.Namespace) -> int:
     """Vite: the page and its scripts reload while you edit them. HTTPS for other devices, which threads need."""
     folder = web_folder(preset_dir(WEB_PRESETS[args.build]), args.build)
     if not (ROOT / "node_modules").is_dir():
-        raise ToolError("Vite is missing: run 'build.py install web-tools'")
+        run([tool("npm"), "ci"])
     need_ports(args.port)
     https = args.https or args.lan
 
@@ -839,7 +831,7 @@ def cmd_run_dev(args: argparse.Namespace) -> int:
     return group.wait()
 
 
-# ---- install -------------------------------------------------------------------------------
+# ---- what builds need -------------------------------------------------------------------------------
 
 # Program -> how to install it on (windows, macos, linux with apt).
 TOOLS = {
@@ -896,57 +888,70 @@ def framework_state() -> str:
     return "ready" if stamp.is_file() and stamp.read_text().strip() == framework_stamp() else "out of date"
 
 
-def cmd_install_framework(_args: argparse.Namespace) -> int:
+def need_framework() -> None:
     """Check out the submodule and apply patches/ inside it, without committing them there."""
     state = framework_state()
-    if state != "ready":
-        git = tool("git")
-        if state == "out of date":  # a stash, so that no hand-made edit is lost
-            run([git, "-c", "user.name=hell2k-setup", "-c", "user.email=setup@localhost",
-                 "stash", "push", "--include-untracked"], cwd=FRAMEWORK_DIR)
-        run([git, "submodule", "update", "--init", "--force", str(FRAMEWORK_DIR)])
-        run([git, "apply", "--whitespace=nowarn", *map(str, framework_patches())], cwd=FRAMEWORK_DIR)
-        (FRAMEWORK_DIR / FRAMEWORK_STAMP).write_text(framework_stamp() + "\n")
-    return done("PSPRecomp is ready", FRAMEWORK_DIR)
+    if state == "ready":
+        return
+    print(f"[build.py] PSPRecomp is {state}: preparing it", flush=True)
+    git = tool("git")
+    if state == "out of date":  # a stash, so that no hand-made edit is lost
+        run([git, "-c", "user.name=hell2k-setup", "-c", "user.email=setup@localhost",
+             "stash", "push", "--include-untracked"], cwd=FRAMEWORK_DIR)
+    run([git, "submodule", "update", "--init", "--force", str(FRAMEWORK_DIR)])
+    run([git, "apply", "--whitespace=nowarn", *map(str, framework_patches())], cwd=FRAMEWORK_DIR)
+    (FRAMEWORK_DIR / FRAMEWORK_STAMP).write_text(framework_stamp() + "\n")
 
 
-def cmd_install_recompiler(_args: argparse.Namespace) -> int:
+def find_iso() -> Path:
+    for path in DEFAULT_ISO_CANDIDATES:
+        if path.is_file():
+            return path
+    if not sys.stdin.isatty():
+        raise ToolError(f"game ISO not found: put it in {DEFAULT_ISO_CANDIDATES[-1]}")
+    path = Path(input("Path of your WTF: Work Time Fun (USA) ISO: ").strip().strip('"'))
+    if not path.is_file():
+        raise ToolError(f"ISO not found: {path}")
+    return path
+
+
+def need_game() -> None:
+    if BOOT_BIN.is_file() and DISC_MANIFEST.is_file():
+        return
+    iso = find_iso()
+    print(f"[build.py] Extracting {iso.name}", flush=True)
+    iso_extract.extract_iso(iso, DISC_DIR, write_manifest=DISC_MANIFEST)
+    if not BOOT_BIN.is_file():
+        raise ToolError(f"{iso} is not WTF: Work Time Fun (USA)")
+
+
+def build_recompiler() -> Path:
     need_framework()
     run([tool("cmake"), "--fresh", "-S", str(FRAMEWORK_DIR), "-B", str(TOOLS_BUILD_DIR), "-G", "Ninja",
          "-DCMAKE_BUILD_TYPE=Release"])
     run([tool("cmake"), "--build", str(TOOLS_BUILD_DIR), "--target", "psp_analyze", "psp_recomp"])
-    return done("Recompiler is ready", TOOLS_BUILD_DIR)
+    return TOOLS_BUILD_DIR / f"psp_recomp{EXE}"
 
 
-def cmd_install_web_tools(_args: argparse.Namespace) -> int:
-    run([tool("npm"), "ci"])
-    return done("Vite is ready", ROOT / "node_modules")
+def game_code_ready() -> bool:
+    return GENERATED_DONE.is_file() and GENERATED_DONE.read_text().strip() == framework_stamp()
 
 
-def cmd_install_game(args: argparse.Namespace) -> int:
-    candidates = [Path(args.iso)] if args.iso else DEFAULT_ISO_CANDIDATES
-    iso = next((path for path in candidates if path.is_file()), None)
-    if iso is None:
-        raise ToolError(f"ISO not found: {args.iso}" if args.iso else
-                        "no WTF ISO found: pass --iso <path> to your legal copy of WTF: Work Time Fun (USA)")
-    entries = iso_extract.extract_iso(iso, DISC_DIR, write_manifest=WORK_DIR / "disc_manifest.json")
-    return done(f"Extracted {len(entries)} files", DISC_DIR)
-
-
-def cmd_install_game_code(args: argparse.Namespace) -> int:
-    """Translate the game's own code into C++, for the private builds."""
-    codegen = TOOLS_BUILD_DIR / f"psp_recomp{EXE}"
-    if not codegen.is_file():
-        raise ToolError("the recompiler is missing: run 'build.py install recompiler'")
+def need_game_code() -> None:
+    """Translate the game's own code into C++, again when PSPRecomp or its patches change."""
     need_game()
-    if args.clean and GENERATED_DIR.exists():
+    if game_code_ready():
+        return
+    print("[build.py] Recompiling the game code", flush=True)
+    recompiler, overlays = build_recompiler(), GENERATED_DIR.parent / "overlays"
+    GENERATED_DONE.unlink(missing_ok=True)
+    if GENERATED_DIR.exists():
         shutil.rmtree(GENERATED_DIR)
-    GENERATED_DIR.mkdir(parents=True, exist_ok=True)
-    run([str(codegen), str(BOOT_BIN), "--auto", str(GENERATED_DIR), "0x08900000", args.unit_span])
-    overlays = GENERATED_DIR.parent / "overlays"
-    run([sys.executable, str(ROOT / "tools" / "recomp_overlays.py"), "--disc", str(DISC_DIR), "--recomp", str(codegen),
-         "--out", str(overlays), *(["--clean"] if args.clean else [])])
-    return done("PRIVATE game code is ready", GENERATED_DIR.parent)
+    GENERATED_DIR.mkdir(parents=True)
+    run([str(recompiler), str(BOOT_BIN), "--auto", str(GENERATED_DIR), "0x08900000", "0x4000"])
+    run([sys.executable, str(ROOT / "tools" / "recomp_overlays.py"), "--disc", str(DISC_DIR),
+         "--recomp", str(recompiler), "--out", str(overlays), "--clean"])
+    GENERATED_DONE.write_text(framework_stamp() + "\n")
 
 
 # ---- check ---------------------------------------------------------------------------------
@@ -966,6 +971,11 @@ def cmd_check_cpp(args: argparse.Namespace) -> int:
         return 0
     run([sys.executable, "-m", "unittest", "tests.test_jit_wasm"], env={**os.environ, "HELL2K_TESTS": str(program)})
     return 0
+
+
+def cmd_check_recompiler(_args: argparse.Namespace) -> int:
+    """Only private builds use it, so nothing else would notice a patch that breaks it."""
+    return done("Recompiler", build_recompiler())
 
 
 def cmd_check_python(_args: argparse.Namespace) -> int:
@@ -1001,7 +1011,7 @@ def cmd_info(_args: argparse.Namespace) -> int:
     print("[build.py] Local state (gitignored):")
     print(f"    framework  {framework_state()}")
     print(f"    game       {'ready' if BOOT_BIN.is_file() else 'missing'}")
-    print(f"    game code  {'ready' if (GENERATED_DIR / 'generated_registry.cpp').is_file() else 'missing'}")
+    print(f"    game code  {'ready' if game_code_ready() else 'missing'}")
     print(f"    Vite       {'ready' if (ROOT / 'node_modules').is_dir() else 'missing'}")
     return 0
 
@@ -1037,15 +1047,6 @@ def dev_options(p: argparse.ArgumentParser, **defaults: object) -> None:
     p.set_defaults(**{"port": DEV_PORT, **defaults})
 
 
-def iso_option(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--iso", help="Your copy of WTF: Work Time Fun (USA)")
-
-
-def game_code_options(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--unit-span", default="0x4000", help="Bytes of game code in each C++ file")
-    p.add_argument("--clean", action="store_true", help="Delete the generated code first")
-
-
 def paths_argument(p: argparse.ArgumentParser) -> None:
     p.add_argument("paths", nargs="*", help="Built folders or archives (.zip, .apk) to inspect instead of the repo")
 
@@ -1061,13 +1062,15 @@ class Command:
     func: Callable[[argparse.Namespace], int] | None = None
     options: Callable[[argparse.ArgumentParser], None] | None = None
     chain: tuple[str, ...] = ()  # existing commands, run in order until one fails; used instead of func
-    menu: bool = True
     private: bool = False  # contains game data or code made from it: never published
+    internal: bool = False  # used by workflows, scripts or debugging: last in the menu, without a number
     systems: tuple[str, ...] = ()  # systems where it works, when not all: ("macos",)
 
-    @property
-    def title(self) -> str:
-        return f"{PRIVATE_MARK} {self.label}" if self.private else self.label
+    def title(self, category: str) -> str:
+        mark = f"{PRIVATE_MARK} " if self.private else ""
+        if self.internal:  # their section mixes categories, so the category stands out
+            return f"{category.upper()} - {mark}{self.label}"
+        return mark + (self.label if category == "chain" else f"{category.capitalize()} - {self.label}")
 
 
 def per_system(name: str, label: str, func: Callable | None = None, options: Callable | None = None,
@@ -1084,71 +1087,63 @@ def per_system(name: str, label: str, func: Callable | None = None, options: Cal
 # In "build", labels are the job names of the pipeline: "Windows x64" is the job "Build - Windows x64".
 COMMANDS: dict[str, list[Command]] = {
     "build": [
-        Command("web", "Build - Web", cmd_build_web, jobs_option),
-        *per_system("{}", "Build - {}", cmd_build_desktop, jobs_option),
-        Command("windows-package", "Build - Windows x64 + package", cmd_package_windows, jobs_option,
-                systems=("windows",)),
-        Command("android", "Build - Android ARM64 + debug", cmd_build_android, abis_option),
-        Command("android-package", "Build - Android ARM64 + package", cmd_package_android),
-        Command("web-private", "Build - Web + game", functools.partial(cmd_private_web, preset="web-aot"),
+        Command("web", "Web", cmd_build_web, jobs_option),
+        *per_system("{}", "{}", cmd_build_desktop, jobs_option),
+        Command("android", "Android ARM64 + debug", cmd_build_android, abis_option),
+        Command("android-package", "Android ARM64 + package", cmd_package_android),
+        Command("web-private", "Web + game", functools.partial(cmd_private_web, preset="web-aot"),
                 jobs_option, private=True),
-        Command("web-private-interp", "Build - Web + game, interpreter",
-                functools.partial(cmd_private_web, preset="web-preload"), jobs_option, private=True),
-        Command("windows-private", "Build - Windows x64 + game", cmd_private_windows, jobs_option, private=True,
+        Command("web-private-interp", "Web + game, interpreter, for debugging",
+                functools.partial(cmd_private_web, preset="web-preload"), jobs_option, private=True, internal=True),
+        Command("windows-private", "Windows x64 + game", cmd_private_windows, jobs_option, private=True,
                 systems=("windows",)),
-        Command("android-private", "Build - Android ARM64 + game", cmd_private_android, private_apk_options,
+        Command("android-private", "Android ARM64 + game", cmd_private_android, private_apk_options,
                 private=True),
-        Command("headless", "Build - Headless runner", cmd_build_headless, jobs_option, menu=False),
+        Command("headless", "Runner without a window, for tools/headless_test.py", cmd_build_headless,
+                jobs_option, internal=True),
     ],
     "run": [
-        *per_system("{}", "Run - {}", cmd_run_desktop, program_args),
-        Command("windows-private", "Run - Windows x64 + game", cmd_run_private_windows, program_args,
+        *per_system("{}", "{}", cmd_run_desktop, program_args),
+        Command("windows-private", "Windows x64 + game", cmd_run_private_windows, program_args,
                 private=True, systems=("windows",)),
-        Command("web", "Run - Web, as published", cmd_run_web, web_options),
-        Command("dev", "Run - Web dev", cmd_run_dev, dev_options),
-        Command("dev-lan", "Run - Web dev + network", cmd_run_dev, functools.partial(dev_options, lan=True)),
-        Command("dev-lan-private", "Run - Web dev + network + game", cmd_run_dev,
+        Command("web", "Web, as published", cmd_run_web, web_options),
+        Command("dev", "Web dev", cmd_run_dev, dev_options),
+        Command("dev-lan", "Web dev + network", cmd_run_dev, functools.partial(dev_options, lan=True)),
+        Command("dev-lan-private", "Web dev + network + game", cmd_run_dev,
                 functools.partial(dev_options, lan=True, build="web-private"), private=True),
     ],
     "install": [
-        Command("tools", "Install - Find missing tools", cmd_install_tools),
-        Command("framework", "Install - PSPRecomp + patches", cmd_install_framework),
-        Command("recompiler", "Install - Recompiler", cmd_install_recompiler),
-        Command("web-tools", "Install - Vite", cmd_install_web_tools),
-        Command("game", "Install - Game files from your ISO", cmd_install_game, iso_option),
-        Command("game-code", "Install - Recompiled game code", cmd_install_game_code, game_code_options),
+        Command("tools", "Find missing tools", cmd_install_tools),
     ],
     "check": [
-        Command("legal", "Check - Legal", cmd_check_legal, paths_argument),
-        Command("cpp", "Check - C++ tests", cmd_check_cpp, jobs_option),
-        Command("python", "Check - Python tests", cmd_check_python),
-        Command("server", "Check - Relay server tests", cmd_check_server),
+        Command("legal", "Legal", cmd_check_legal, paths_argument),
+        Command("cpp", "C++ tests", cmd_check_cpp, jobs_option),
+        Command("python", "Python tests", cmd_check_python),
+        Command("server", "Relay server tests", cmd_check_server),
+        Command("recompiler", "Recompiler still compiles", cmd_check_recompiler),
     ],
     "project": [
-        Command("info", "Project - Info", cmd_info),
-        Command("bump-patch", "Project - Version + fix", lambda _args: cmd_bump("patch")),
-        Command("bump-minor", "Project - Version + feature", lambda _args: cmd_bump("minor")),
-        # For the release workflow.
-        Command("check-version", "Fail unless a tag matches VERSION", cmd_check_version, tag_argument, menu=False),
-        Command("release-notes", "Changes pushed without a pull request", cmd_release_notes, tag_argument, menu=False),
+        Command("info", "Info", cmd_info),
+        Command("bump-patch", "Version + fix", lambda _args: cmd_bump("patch")),
+        Command("bump-minor", "Version + feature", lambda _args: cmd_bump("minor")),
+        Command("check-version", "Tag matches VERSION, for the release workflow", cmd_check_version,
+                tag_argument, internal=True),
+        Command("release-notes", "Changes without a pull request, for the release workflow",
+                cmd_release_notes, tag_argument, internal=True),
     ],
     "chain": [
         # "for-testing", "for-release" and "for-private" come from config/build-for.json.
         *per_system("build-run-{}", "Run fresh {} build", chain=("build {}", "run {}")),
         Command("build-run-dev", "Run fresh web build", chain=("build web", "run dev")),
-        Command("check-all", "All checks", chain=("check legal", "check cpp", "check python", "check server")),
-        Command("install-public", "Prepare for the public builds",
-                chain=("install tools", "install framework", "install web-tools")),
-        Command("install-private", "Prepare for the private builds",
-                chain=("install framework", "install recompiler", "install game", "install game-code")),
+        Command("check-all", "All checks",
+                chain=("check legal", "check cpp", "check python", "check server", "check recompiler")),
     ],
 }
 
 # Names used before 2026-12-23. They only point to the new ones.
 OLD_NAMES = {
-    "dev": "run dev", "serve": "run web", "test": "chain check-all", "setup": "chain install-public",
-    "extract": "install game", "recomp": "install game-code", "publish-check": "check legal", "info": "project info",
-    "release-notes": "project release-notes",
+    "dev": "run dev", "serve": "run web", "test": "chain check-all", "setup": "install tools",
+    "publish-check": "check legal", "info": "project info", "release-notes": "project release-notes",
 }
 
 
@@ -1221,7 +1216,7 @@ def possible_steps(steps: Sequence[str]) -> list[str]:
 
 
 def describe(steps: Sequence[str]) -> str:
-    """'BUILD > RUN', or with names when they differ: 'CHECK all > BUILD windows-package + android'."""
+    """'BUILD > RUN', or with names when they differ: 'CHECK all > BUILD windows + android-package'."""
     parts: list[tuple[str, list[str]]] = []
     for step in steps:
         category, name = step.split()
@@ -1254,9 +1249,13 @@ def run_chain(steps: Sequence[str]) -> int:
 
 # ---- menu & command line -------------------------------------------------------------------
 
+def in_menu(command: Command) -> bool:
+    return works_here(command) and (not command.chain or bool(possible_steps(command.chain)))
+
+
 def menu_sections() -> dict[str, list[Command]]:
-    """What this system can do, by category."""
-    return {category: [c for c in commands if c.menu and works_here(c) and (not c.chain or possible_steps(c.chain))]
+    """What a person can do on this system, by category."""
+    return {category: [c for c in commands if in_menu(c) and not c.internal]
             for category, commands in all_commands().items()}
 
 
@@ -1268,19 +1267,24 @@ def menu_entries() -> dict[str, tuple[str, Command]]:
 
 
 def print_menu() -> None:
-    entries = menu_entries()
+    sections: dict[str, list[tuple[str, str, Command]]] = {}  # title -> (number, category, command)
+    for number, (category, command) in menu_entries().items():
+        sections.setdefault(category, []).append((number, category, command))
+    # Last and without a number: they are not for people, but nothing exists that the menu does not show.
+    sections["internal"] = [("--", category, c) for category, commands in all_commands().items()
+                            for c in commands if c.internal and in_menu(c)]
     print(f"\n=== {NAME} {project_version()} ===")
-    for category, commands in menu_sections().items():
-        if not commands:
+    for title, rows in sections.items():
+        if not rows:
             continue
-        print(f"\n  {category.upper()}")
-        rows = [(number, c.title, describe(possible_steps(c.chain)), c.name)
-                for number, (section, c) in entries.items() if section == category]
-        wide = max(len(label) for _, label, _, _ in rows)
-        texts = [f"{label:<{wide}}   {steps}" if steps else label for _, label, steps, _ in rows]
+        print(f"\n  {title.upper()}")
+        titles = [c.title(category) for _, category, c in rows]
+        wide = max(map(len, titles))
+        texts = [f"{name:<{wide}}   {describe(possible_steps(c.chain))}" if c.chain else name
+                 for name, (_, _, c) in zip(titles, rows)]
         column = max(40, *map(len, texts))  # the same column everywhere, unless a chain is longer
-        for (number, _, _, name), text in zip(rows, texts):
-            print(f"  {number}  {text:<{column}}   build.py {category} {name}")
+        for (number, category, command), text in zip(rows, texts):
+            print(f"  {number}  {text:<{column}}   build.py {category} {command.name}")
     print("\n   q  Quit")
 
 
@@ -1308,7 +1312,7 @@ def build_parser() -> argparse.ArgumentParser:
         group = categories.add_parser(category, help=", ".join(c.name for c in commands))
         names = group.add_subparsers(dest="command", metavar="command", required=True)
         for command in commands:
-            text = f"{command.title}: {describe(command.chain)}" if command.chain else command.title
+            text = command.title(category) + (f": {describe(command.chain)}" if command.chain else "")
             p = names.add_parser(command.name, help=text, description=text)
             if command.options:
                 command.options(p)
@@ -1329,7 +1333,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ToolError(f"'{argv[0]}' is now 'build.py {OLD_NAMES[argv[0]]}'")
         if len(argv) == 1 and argv[0] in COMMANDS:
             for command in all_commands()[argv[0]]:
-                print(f"  build.py {argv[0]} {command.name:<20} {command.title}")
+                print(f"  build.py {argv[0]} {command.name:<20} {command.title(argv[0])}")
             return 2  # nothing was done: a workflow that forgot the name must not pass
         args = build_parser().parse_args(argv)
         if not works_here(args.entry):

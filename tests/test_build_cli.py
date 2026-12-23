@@ -28,7 +28,7 @@ class BuildCliTests(unittest.TestCase):
                 for step in command.chain:
                     parser.parse_args(step.split())
 
-    def test_builds_stop_when_the_patches_change(self) -> None:
+    def test_builds_patch_again_when_the_patches_change(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             framework, patch = Path(folder) / "PSPRecomp", Path(folder) / "0001.patch"
             patch.write_bytes(b"one\n")
@@ -44,14 +44,28 @@ class BuildCliTests(unittest.TestCase):
                 patch.write_bytes(b"one\r\n")
                 self.assertEqual(build.framework_state(), "ready", "line endings do not matter")
                 patch.write_bytes(b"two\n")
-                with self.assertRaises(build.ToolError):
+                self.assertEqual(build.framework_state(), "out of date")
+                with mock.patch.object(build, "run") as run, contextlib.redirect_stdout(io.StringIO()):
                     build.need_framework()
+                self.assertEqual([next(w for w in ("stash", "submodule", "apply") if w in call.args[0])
+                                  for call in run.call_args_list], ["stash", "submodule", "apply"])
+                self.assertEqual(build.framework_state(), "ready")
 
     def test_menu_shows_only_this_system(self) -> None:
         for category, commands in build.menu_sections().items():
             self.assertLess(len(commands), 10, f"{category}: two-digit numbers end at 9")
             self.assertTrue(all(build.works_here(c) for c in commands), category)
-        self.assertEqual(list(build.COMMANDS)[-1], "chain", "chains are the last section")
+        self.assertEqual(list(build.COMMANDS)[-1], "chain", "chains are the last numbered section")
+        self.assertFalse(any(command.internal for _, command in build.menu_entries().values()))
+
+    def test_menu_shows_every_command(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            build.print_menu()
+        for category, commands in build.all_commands().items():
+            for command in filter(build.works_here, commands):
+                self.assertRegex(out.getvalue(), rf"build\.py {category} {command.name}\n")
+
+    def test_first_run_command_has_a_number(self) -> None:
         self.assertEqual(build.menu_entries()["21"][1].name, build.SYSTEM)
 
     def test_steps_are_described_from_the_chain(self) -> None:
@@ -188,7 +202,7 @@ class BuildCliTests(unittest.TestCase):
         folder = ROOT / ".github" / "workflows"
         built = re.findall(r"build\.py build ([\w-]+)", (folder / "release.yml").read_text(encoding="utf-8"))
         self.assertEqual(sorted(built), sorted(release))
-        private = [c.name for c in build.COMMANDS["build"] if c.private] + ["for-private", "game-code"]
+        private = [c.name for commands in build.all_commands().values() for c in commands if c.private]
         for path in folder.glob("*.yml"):
             text = path.read_text(encoding="utf-8")
             for name in private:
@@ -205,8 +219,10 @@ class BuildCliTests(unittest.TestCase):
     def test_private_commands_say_do_not_redistribute(self) -> None:
         for category in ("build", "run"):
             for command in build.COMMANDS[category]:
-                self.assertEqual(command.title.startswith(build.PRIVATE_MARK), "private" in command.name, command.name)
-        self.assertTrue(build.find_command("chain for-private").title.startswith(build.PRIVATE_MARK))
+                before = f"{category.upper()} - " if command.internal else ""
+                self.assertEqual(command.title(category).startswith(f"{before}{build.PRIVATE_MARK} "),
+                                 "private" in command.name, command.name)
+        self.assertIn(build.PRIVATE_MARK, build.find_command("chain for-private").title("chain"))
 
     def test_old_names_point_to_real_commands(self) -> None:
         for old, new in build.OLD_NAMES.items():
