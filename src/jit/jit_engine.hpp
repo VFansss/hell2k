@@ -17,10 +17,11 @@ namespace pspvjit {
 //   Returns next guest PC, or 0 on slow-memory bailout (with ctx->pc set to the faulting op).
 using JitBlockFn = std::uint32_t (*)(void *ctx_ptr, std::uint8_t *ram_ptr);
 
+// These defaults are also the engine's initial settings. 4096 blocks filled up during boot and menus.
 struct JitConfig {
     bool enabled = true;
-    std::uint32_t hot_threshold = 64u;
-    std::uint32_t max_compiled_blocks = 4096u;
+    std::uint32_t hot_threshold = 256u;
+    std::uint32_t max_compiled_blocks = 16384u;
 };
 
 struct JitStats {

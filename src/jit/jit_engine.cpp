@@ -41,9 +41,9 @@ struct JitSlot {
     JitSlot *chain_fallthrough{nullptr};
 };
 
-std::atomic<bool> g_jit_enabled{true};
-std::atomic<std::uint32_t> g_hot_threshold{256u};
-std::atomic<std::uint32_t> g_max_blocks{16384u};
+std::atomic<bool> g_jit_enabled{JitConfig{}.enabled};
+std::atomic<std::uint32_t> g_hot_threshold{JitConfig{}.hot_threshold};
+std::atomic<std::uint32_t> g_max_blocks{JitConfig{}.max_compiled_blocks};
 
 thread_local std::array<JitSlot, kJitCacheSize> g_slots{};
 thread_local JitStats g_stats{};

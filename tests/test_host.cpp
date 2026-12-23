@@ -737,6 +737,12 @@ void test_jit_block_and_emitters(const std::string &dump_wasm_dir) {
     const auto wasm_delay = pspvjit::emit_wasm_block(delay_ir, unshared_spec);
 
     // 4. Runtime toggle & reset
+    const pspvjit::JitConfig defaults{};
+    CHECK(defaults.hot_threshold == 256u && defaults.max_compiled_blocks == 16384u,
+          "JitConfig defaults are the values tuned on real devices");
+    CHECK(pspvjit::jit_config().hot_threshold == defaults.hot_threshold &&
+              pspvjit::jit_config().max_compiled_blocks == defaults.max_compiled_blocks,
+          "the engine starts with the JitConfig defaults");
     const std::string_view jit_version = pspvjit::version();
     CHECK(jit_version.size() == 8u && jit_version.find_first_not_of("0123456789") == std::string_view::npos,
           "PSP-V-JIT version uses YYYYMMDD format");
