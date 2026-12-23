@@ -1,110 +1,76 @@
-name: Release (Zero-Game-Code Public Builds)
+name: Release
 
+# A v* tag publishes. A manual run builds the packages for inspection and publishes nothing.
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  hygiene-gate:
-    name: Legal Hygiene Gate (publish_check)
+  check-release:
+    name: Check - Release
     runs-on: ubuntu-latest
-    outputs:
-      prerelease: ${{ steps.tag-info.outputs.prerelease }}
-      release_tag: ${{ steps.tag-info.outputs.release_tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: Verify zero game assets or generated C++
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - name: Legal check (no game data in the repository)
+        run: python build.py check legal
+      - name: Python tests
+        run: python build.py check python
+      - name: Relay server tests
+        run: python build.py check server
+      - name: Tag matches VERSION and is on master
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          test ! -d work/generated
-          python3 build.py publish-check
-      - id: tag-info
-        name: Verify the release tag matches VERSION and points to master history
-        run: |
-          if [[ "$GITHUB_REF" != refs/tags/* ]]; then
-            echo 'Building release artifacts for verification without publishing a release.'
-            exit 0
-          fi
-          tag="${GITHUB_REF_NAME}"
-          expected="v$(tr -d ' \r\n' < VERSION)"
-          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ || "$tag" != "$expected" ]]; then
-            echo "::error::Tag '$tag' does not match VERSION file ('$expected'). Update VERSION before tagging."
-            exit 1
-          fi
-          if ! git merge-base --is-ancestor HEAD origin/master; then
-            echo "::error::Tag '$tag' must point to a commit on master."
-            exit 1
-          fi
-          echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
-          if [[ "$tag" == *-* ]]; then
-            echo "prerelease=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "prerelease=false" >> "$GITHUB_OUTPUT"
-          fi
+          python build.py project check-version "$TAG"
+          git merge-base --is-ancestor HEAD origin/master \
+            || { echo "::error::$TAG is not on master"; exit 1; }
 
-  build-desktop:
-    name: Desktop Zero-Game-Code (${{ matrix.label }})
-    needs: hygiene-gate
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            label: win-x64
-            archive: hell2k-win-x64.zip
-    runs-on: ${{ matrix.os }}
+  # The two build jobs together make the `release` list of config/build-for.json; a test compares them.
+  build-windows:
+    name: Build - Windows x64
+    needs: check-release
+    runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-build
+      - name: C++ tests
+        run: python build.py check cpp
+      - name: Package (legal check on its contents, no missing DLLs)
+        run: python build.py build windows-package
+      - uses: actions/upload-artifact@v7
         with:
-          python-version: "3.13"
-      - name: Setup PSPRecomp (clean runtime only, no game codegen)
-        run: python build.py setup --no-tools --no-web-deps
-      - name: Build Zero-Game-Code SDL3 executable (0 bytes game code)
-        run: |
-          cmake --preset native-sdl3 -DHELL2K_PURE_INTERPRETER=ON -DHELL2K_ENABLE_JIT=ON
-          cmake --build build/win-x64 --target hell2k_sdl3 -j4
-      - name: Verify zero generated game code
-        run: |
-          python -c "import pathlib, sys; sys.exit(1 if pathlib.Path('work/generated').exists() else 0)"
-      - name: Stage & package (Windows)
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force dist/hell2k/config | Out-Null
-          Copy-Item build/win-x64/hell2k.exe dist/hell2k/
-          Copy-Item build/win-x64/SDL3.dll dist/hell2k/
-          Copy-Item config/controls.json dist/hell2k/config/
-          Copy-Item LICENSE, LICENSE-MIT, THIRD_PARTY_LICENSES.md, README.md dist/hell2k/
-          Compress-Archive -Path dist/hell2k/* -DestinationPath ${{ matrix.archive }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-${{ matrix.label }}
-          path: ${{ matrix.archive }}
+          name: package-windows
+          path: dist/hell2k-win-x64.zip
+          if-no-files-found: error
 
   build-android:
-    name: Android Dynamic ARM64 JIT APK (arm64-v8a)
-    needs: hygiene-gate
+    name: Build - Android ARM64
+    needs: check-release
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-build
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
-      - name: Setup PSPRecomp (clean runtime only)
-        run: python3 build.py setup --no-tools --no-web-deps
       # Every public APK must carry the same key, or players cannot update without losing their saves.
       # A tag without the key fails here. A manual run may build an unsigned APK for inspection.
       - name: Release signing key
@@ -120,88 +86,65 @@ jobs:
           else
             echo "::warning::No signing secrets: the APK will be unsigned and cannot be installed."
           fi
-      - name: Build Zero-Game-Code ARM64 JIT APK (0 bytes game code, BYO-ISO)
-        working-directory: android
+      - name: Package (legal check on its contents, prints the certificate)
         env:
           HELL2K_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.HELL2K_ANDROID_KEYSTORE_PASSWORD }}
           HELL2K_ANDROID_KEY_ALIAS: ${{ secrets.HELL2K_ANDROID_KEY_ALIAS }}
           HELL2K_ANDROID_KEY_PASSWORD: ${{ secrets.HELL2K_ANDROID_KEY_PASSWORD }}
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleRelease -Phell2k.abis=arm64-v8a -Phell2k.aot=false
-          out=app/build/outputs/apk/release
-          if [[ -n "${HELL2K_ANDROID_KEYSTORE_PATH:-}" ]]; then
-            cp "$out/app-release.apk" ../hell2k-android-arm64.apk
-            apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
-            "$apksigner" verify --print-certs ../hell2k-android-arm64.apk
-          else
-            cp "$out/app-release-unsigned.apk" ../hell2k-android-arm64-unsigned.apk
-          fi
+        run: python build.py build android-package
       - name: Remove the decoded key
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
-      - name: Verify zero game assets inside APK
-        run: |
-          python3 -c "
-          import glob, zipfile, sys
-          with zipfile.ZipFile(glob.glob('hell2k-android-arm64*.apk')[0]) as z:
-              bad = [n for n in z.namelist() if n.lower().endswith(('.iso','.pkb','.pkh','.pmf','.prx')) or 'boot.bin' in n.lower()]
-              if bad:
-                  print('FORBIDDEN GAME ASSETS IN APK:', bad)
-                  sys.exit(1)
-              if 'assets/licenses/LICENSE-MIT' not in z.namelist():
-                  sys.exit('PSP-V-JIT MIT notice is missing from the APK.')
-          print('APK verified clean: 0 game assets.')
-          "
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: release-android-arm64
-          path: hell2k-android-arm64*.apk
+          name: package-android
+          path: dist/hell2k-android-arm64*.apk
           if-no-files-found: error
 
   publish-release:
-    name: Publish GitHub Release
-    needs: [hygiene-gate, build-desktop, build-android]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    name: Publish - Release
+    needs: [build-windows, build-android]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 0  # full history + tags for direct-commit release notes
-      - uses: actions/setup-python@v5
+          fetch-depth: 0  # history and tags for the release notes
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          path: release-assets
+          pattern: package-*
+          path: packages
           merge-multiple: true
-      - name: Generate SHA256SUMS.txt
-        working-directory: release-assets
-        run: sha256sum * > SHA256SUMS.txt
-      - name: Create GitHub Release (auto-generated PR + direct-commit notes)
+      - name: Legal check (no game data in the packages)
+        run: python build.py check legal packages
+      - name: Checksums
+        run: cd packages && sha256sum * > SHA256SUMS.txt
+      - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.hygiene-gate.outputs.release_tag }}
-          IS_PRERELEASE: ${{ needs.hygiene-gate.outputs.prerelease }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           flags=()
-          if [[ "$IS_PRERELEASE" == "true" ]]; then
+          if [[ "$RELEASE_TAG" == *-* ]]; then
             flags+=(--prerelease)
           fi
           shopt -s nullglob
-          assets=(release-assets/*)
+          assets=(packages/*)
           downloads="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
           owner="${GITHUB_REPOSITORY%%/*}"
           repo="${GITHUB_REPOSITORY#*/}"
           {
             printf '## Which file should I download?\n\n'
             printf 'Choose the package for your device from **Assets**. The **Source code** archives are for building from source.\n\n'
-            if [[ -f release-assets/hell2k-android-arm64.apk ]]; then
+            if [[ -f packages/hell2k-android-arm64.apk ]]; then
               printf -- '- **Android (ARM64 — with Dynamic ARM64 JIT):** Download [hell2k-android-arm64.apk](%s/hell2k-android-arm64.apk). Install it and select your legal `.iso` in the built-in launcher.\n' "$downloads"
             fi
-            if [[ -f release-assets/hell2k-win-x64.zip ]]; then
+            if [[ -f packages/hell2k-win-x64.zip ]]; then
               printf -- '- **Windows (x64):** Download [hell2k-win-x64.zip](%s/hell2k-win-x64.zip). Extract it, place your `.iso` in `game/` or next to `hell2k.exe`, and launch.\n' "$downloads"
             fi
             printf -- '- **Web (Browser — with Dynamic WebAssembly JIT):** Play directly on [GitHub Pages](https://%s.github.io/%s/) — drag & drop your `.iso`.\n\n' "$owner" "$repo"
@@ -212,7 +155,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$RELEASE_TAG" --jq .body >> notes.md
 
           # 2. Direct commits pushed straight to master/main since the previous release tag
-          direct="$(python3 build.py release-notes "$RELEASE_TAG")"
+          direct="$(python build.py project release-notes "$RELEASE_TAG")"
           if [[ -n "$direct" ]]; then
             printf '\n\n%s\n' "$direct" >> notes.md
           fi

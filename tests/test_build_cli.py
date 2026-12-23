@@ -1,10 +1,17 @@
-"""Unit and regression tests for build.py interactive console menu and CLI."""
+"""Unit and regression tests for build.py: commands, menu, groups of builds, workflows, release notes."""
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
+import re
+import shlex
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -13,30 +20,130 @@ import build  # type: ignore[import-not-found]
 
 
 class BuildCliTests(unittest.TestCase):
-    def test_all_menu_entries_parse_cleanly(self) -> None:
+    def test_chains_use_existing_commands(self) -> None:
         parser = build.build_parser()
-        for label, argv in build.MENU:
-            args = parser.parse_args(argv)
-            self.assertTrue(hasattr(args, "func"), f"Menu item '{label}' failed to resolve func")
+        for category, commands in build.all_commands().items():
+            for command in commands:
+                self.assertNotEqual(bool(command.func), bool(command.chain), command.name)
+                for step in command.chain:
+                    parser.parse_args(step.split())
 
-    def test_interactive_menu_dispatches_and_quits(self) -> None:
-        inputs = iter(["invalid", str(len(build.MENU)), "q"])
-        dispatched: list[list[str]] = []
+    def test_builds_stop_when_the_patches_change(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            framework, patch = Path(folder) / "PSPRecomp", Path(folder) / "0001.patch"
+            patch.write_bytes(b"one\n")
+            with mock.patch.object(build, "FRAMEWORK_DIR", framework), \
+                    mock.patch.object(build, "ROOT", Path(folder)), \
+                    mock.patch.object(build, "_git_lines", return_value=["f6e7d41"]), \
+                    mock.patch.object(build, "framework_patches", return_value=[patch]):
+                self.assertEqual(build.framework_state(), "missing")
+                framework.mkdir()
+                (framework / "CMakeLists.txt").touch()
+                self.assertEqual(build.framework_state(), "out of date", "never patched")
+                (framework / build.FRAMEWORK_STAMP).write_text(build.framework_stamp())
+                patch.write_bytes(b"one\r\n")
+                self.assertEqual(build.framework_state(), "ready", "line endings do not matter")
+                patch.write_bytes(b"two\n")
+                with self.assertRaises(build.ToolError):
+                    build.need_framework()
 
-        def fake_dispatch(argv: list[str]) -> int:
-            dispatched.append(argv)
-            return 0
+    def test_menu_shows_only_this_system(self) -> None:
+        for category, commands in build.menu_sections().items():
+            self.assertLess(len(commands), 10, f"{category}: two-digit numbers end at 9")
+            self.assertTrue(all(build.works_here(c) for c in commands), category)
+        self.assertEqual(list(build.COMMANDS)[-1], "chain", "chains are the last section")
+        self.assertEqual(build.menu_entries()["21"][1].name, build.SYSTEM)
 
-        rc = build.run_menu(input_fn=lambda _: next(inputs), dispatch=fake_dispatch)
-        self.assertEqual(rc, 0)
-        self.assertEqual(dispatched, [["info"]])
+    def test_steps_are_described_from_the_chain(self) -> None:
+        self.assertEqual(build.describe(["build web", "run web"]), "BUILD > RUN")
+        self.assertEqual(build.describe(["check legal", "check cpp"]), "CHECK legal + cpp")
+        self.assertEqual(build.describe(["chain check-all", "build web", "build android"]),
+                         "CHECK all > BUILD web + android")
+
+    def test_a_command_for_another_system_is_refused(self) -> None:
+        other = next(s for s in build.SYSTEMS if s != build.SYSTEM)
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(build.main(["build", other]), 1)
+        self.assertIn("works only on", err.getvalue())
+
+    def test_build_groups_keep_private_and_public_apart(self) -> None:
+        builds = [build.Command("web", "", print), build.Command("web-private", "", print, private=True)]
+        made = build.group_commands({"release": ["web"], "private": ["web-private"], "testing": []}, builds)
+        self.assertEqual({c.name: c.chain for c in made}, {
+            "for-release": ("chain check-all", "build web"), "for-private": ("build web-private",)})
+        for wrong in ({"release": ["web-private"]}, {"testing": ["web-private"]}, {"private": ["web"]},
+                      {"testing": ["typo"]}):
+            with self.subTest(wrong), self.assertRaises(build.ToolError):
+                build.group_commands(wrong, builds)
+
+    def test_local_file_changes_only_testing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "build-for.local.json"
+            self.assertEqual(build.read_groups(path, ["testing"]), {})
+            for text in ('{"release": ["web"]}', "[]", '{"testing": "web"}', "{"):
+                path.write_text(text, encoding="utf-8")
+                with self.subTest(text), self.assertRaises(build.ToolError):
+                    build.read_groups(path, ["testing"])
+
+    def test_chain_reports_what_this_system_cannot_build(self) -> None:
+        other = build.Command("other", "", print, systems=("elsewhere",))
+        here = build.Command("here", "", print)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.object(build, "main", return_value=0) as steps, \
+                mock.patch.object(build, "find_command", side_effect=lambda s: other if "other" in s else here):
+            self.assertEqual(build.run_chain(["build other", "build here"]), 0)
+            self.assertIn("SKIPPED build other", out.getvalue())
+            with self.assertRaises(build.ToolError):
+                build.run_chain(["check here", "build other"])  # the check alone would look like a success
+        self.assertEqual(steps.call_count, 1)
+
+    def test_menu_dispatches_and_quits(self) -> None:
+        answers = iter(["nope", "1", "19x", "11", "q"])
+        calls: list[list[str]] = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            build.run_menu(lambda _: next(answers), lambda argv: calls.append(argv) or 0)
+        self.assertEqual(calls, [["build", "web"]])
+
+    def test_chain_stops_at_the_first_failure(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), \
+                mock.patch.object(build, "main", side_effect=[0, 3]) as steps:
+            self.assertEqual(build.run_chain(["check legal", "check python", "check cpp"]), 3)
+        self.assertEqual(steps.call_count, 2)
+
+    def test_a_category_alone_is_not_a_success(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(build.main(["check"]), 2)
+
+    def test_workflows_use_existing_commands(self) -> None:
+        parser = build.build_parser()
+        for path in sorted((ROOT / ".github").rglob("*.yml")):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                match = re.search(r"python3? build\.py ([^|&;>#)]+)", line)
+                if match and not line.lstrip().startswith("#"):
+                    with self.subTest(file=path.name, line=line.strip()):
+                        try:
+                            parser.parse_args(shlex.split(match[1]))
+                        except SystemExit:
+                            self.fail("build.py does not accept this command")
+
+    def test_bump(self) -> None:
+        self.assertEqual(build.bumped("1.2.3", "patch"), "1.2.4")
+        self.assertEqual(build.bumped("1.2.3", "minor"), "1.3.0")
+        with self.assertRaises(build.ToolError):
+            build.bumped("1.2.3-rc.1", "patch")
+
+    def test_ranges(self) -> None:
+        cases = {"bytes=0-9": (0, 9), "bytes=90-": (90, 99), "bytes=-10": (90, 99), "bytes=5-500": (5, 99),
+                 "bytes=100-": None, "bytes=-0": None, "bytes=-": None, "junk": None}
+        for header, expected in cases.items():
+            self.assertEqual(build.parse_range(header, 100), expected, header)
 
     def test_page_urls_includes_localhost(self) -> None:
         urls = build.page_urls(5173, lan=False, query="?profile")
         self.assertEqual(urls, ["http://localhost:5173/?profile"])
 
     def test_release_notes_parser(self) -> None:
-        args = build.build_parser().parse_args(["release-notes", "v0.1.0"])
+        args = build.build_parser().parse_args(["project", "release-notes", "v0.1.0"])
         self.assertEqual(args.tag, "v0.1.0")
         self.assertIs(args.func, build.cmd_release_notes)
 
@@ -76,9 +183,55 @@ class BuildCliTests(unittest.TestCase):
             self.assertIn("From:", head, f"{patch.name} missing mbox 'From:' header for git am")
             self.assertIn("Subject:", head, f"{patch.name} missing mbox 'Subject:' header for git am")
 
-    def test_version_file_is_valid_semver(self) -> None:
-        import re
+    def test_release_workflow_builds_what_the_list_says_and_nothing_private(self) -> None:
+        release = json.loads((ROOT / "config" / "build-for.json").read_text(encoding="utf-8"))["release"]
+        folder = ROOT / ".github" / "workflows"
+        built = re.findall(r"build\.py build ([\w-]+)", (folder / "release.yml").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(built), sorted(release))
+        private = [c.name for c in build.COMMANDS["build"] if c.private] + ["for-private", "game-code"]
+        for path in folder.glob("*.yml"):
+            text = path.read_text(encoding="utf-8")
+            for name in private:
+                self.assertNotRegex(text, rf"build\.py \w+ {name}\b", path.name)
 
+    def test_private_builds_have_their_own_folders(self) -> None:
+        for preset in ("desktop-aot", "web-aot", "web-preload"):
+            self.assertIn(build.PRIVATE_DIR, build.preset_dir(preset).parents, preset)
+        for preset in ("headless", "desktop", "web"):
+            self.assertNotIn(build.PRIVATE_DIR, build.preset_dir(preset).parents, preset)
+        for command in build.COMMANDS["build"]:
+            self.assertEqual(command.private, "private" in command.name, command.name)
+
+    def test_private_commands_say_do_not_redistribute(self) -> None:
+        for category in ("build", "run"):
+            for command in build.COMMANDS[category]:
+                self.assertEqual(command.title.startswith(build.PRIVATE_MARK), "private" in command.name, command.name)
+        self.assertTrue(build.find_command("chain for-private").title.startswith(build.PRIVATE_MARK))
+
+    def test_old_names_point_to_real_commands(self) -> None:
+        for old, new in build.OLD_NAMES.items():
+            self.assertEqual(build.find_command(new).name, new.split()[1])
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(build.main([old]), 1)
+            self.assertIn(new, err.getvalue())
+
+    def test_a_program_missing_its_dlls_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(build, "windows_imports", return_value=["libstdc++-6.dll", "api-ms-win-crt-a.dll"]):
+            (Path(tmp) / "hell2k.exe").write_bytes(b"")
+            self.assertEqual(build.missing_dlls(Path(tmp)), ["libstdc++-6.dll"])
+            (Path(tmp) / "libstdc++-6.dll").write_bytes(b"")
+            self.assertEqual(build.missing_dlls(Path(tmp)), [])
+
+    def test_building_guide_covers_every_command(self) -> None:
+        guide = (ROOT / "BUILDING.md").read_text(encoding="utf-8")
+        for category, commands in build.all_commands().items():
+            for command in commands:
+                if command.systems and "windows" not in command.systems:
+                    continue  # the guide shows Windows as the example
+                self.assertRegex(guide, rf"build\.py {category} {command.name}[ `]", "document it in BUILDING.md")
+
+    def test_version_file_is_valid_semver(self) -> None:
         version_file = ROOT / "VERSION"
         self.assertTrue(version_file.is_file(), "Root VERSION file must exist")
         version = version_file.read_text(encoding="utf-8").strip()

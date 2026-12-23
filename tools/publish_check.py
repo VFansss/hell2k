@@ -1,5 +1,8 @@
 """Repository hygiene and legal safety checker for hell2k.
 
+Without arguments it inspects every tracked or non-ignored file of the repository. With arguments it
+inspects built folders or archives (.zip, .apk), which the repository scan never sees.
+
 Blocks commits, pushes, or releases that contain copyrighted PSP game data,
 extracted disc assets, generated recompiler C++, or compiled game binaries.
 Stdlib-only, cross-platform (Windows / macOS / Linux).
@@ -7,11 +10,13 @@ Stdlib-only, cross-platform (Windows / macOS / Linux).
 
 from __future__ import annotations
 
+import io
 import re
 import subprocess
 import sys
+import zipfile
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 FORBIDDEN_EXTENSIONS = {
     ".iso",
@@ -25,6 +30,10 @@ FORBIDDEN_EXTENSIONS = {
     ".gim",
     ".at3",
     ".vag",
+}
+
+# Our own programs: never in the repository, but expected in a package.
+BUILD_EXTENSIONS = {
     ".exe",
     ".dll",
     ".so",
@@ -40,6 +49,8 @@ FORBIDDEN_FILENAMES = {
     "param.sfo",
     "data_en.pkb",
     "data_en.pkh",
+    "index.data",  # the web builds that contain the game
+    "disc.manifest",
 }
 
 FORBIDDEN_NAME_PATTERNS = [
@@ -67,25 +78,62 @@ GENERATED_CPP_MARKERS = (
 TEXT_CHECK_EXTENSIONS = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".inc"}
 
 
+# Our program in each package. src/host/no_generated.cpp puts the marker in builds without game code.
+PROGRAMS = {"hell2k.exe", "hell2k", "libmain.so", "index.wasm"}
+PUBLIC_MARKER = b"HELL2K-NO-GAME-CODE"
+ARCHIVES = {".zip", ".apk", ".aab"}
+
+
 @dataclass(frozen=True)
 class Violation:
     path: str
     reason: str
 
 
+def is_own_elf(head: bytes) -> bool:
+    """An ELF program for a processor other than the PSP's MIPS (machine 8)."""
+    return head.startswith(b"\x7fELF") and len(head) >= 20 and head[18:20] != b"\x08\x00"
+
+
 def check_file(root: Path, rel_path: str) -> list[Violation]:
-    """Inspect a single file for forbidden extensions, names, magics, or generated C++."""
-    violations: list[Violation] = []
+    """Inspect one file of the repository."""
     full = root / rel_path
     if not full.is_file():
-        return violations
-
+        return []
     norm = rel_path.replace("\\", "/")
-    name = full.name
-    name_lower = name.lower()
-    suffix_lower = full.suffix.lower()
+    try:
+        with full.open("rb") as f:
+            return check_data(norm, f.read(4096), built=False)
+    except OSError as exc:
+        return [Violation(norm, f"unreadable file: {exc}")]
 
-    if suffix_lower in FORBIDDEN_EXTENSIONS:
+
+def check_built(name: str, data: bytes) -> list[Violation]:
+    """Inspect one file that is about to be published, including the contents of archives."""
+    path = PurePosixPath(name.replace("\\", "/"))
+    violations = check_data(name, data, built=True)
+    if path.name.lower() in PROGRAMS and PUBLIC_MARKER not in data:
+        violations.append(Violation(name, "this build does not declare itself free of recompiled game code"))
+    if path.suffix.lower() in ARCHIVES:
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                for info in archive.infolist():
+                    if not info.is_dir():
+                        violations.extend(check_built(f"{name}!{info.filename}", archive.read(info)))
+        except zipfile.BadZipFile:
+            violations.append(Violation(name, "unreadable archive"))
+    return violations
+
+
+def check_data(norm: str, head: bytes, *, built: bool) -> list[Violation]:
+    """Look for forbidden extensions, names, magics, or generated C++."""
+    violations: list[Violation] = []
+    path = PurePosixPath(norm.replace("!", "/"))
+    name = path.name
+    name_lower = name.lower()
+    suffix_lower = path.suffix.lower()
+
+    if suffix_lower in FORBIDDEN_EXTENSIONS or (not built and suffix_lower in BUILD_EXTENSIONS):
         violations.append(Violation(norm, f"forbidden file extension '{suffix_lower}'"))
 
     if name_lower in FORBIDDEN_FILENAMES:
@@ -95,22 +143,12 @@ def check_file(root: Path, rel_path: str) -> list[Violation]:
         if pat.match(name):
             violations.append(Violation(norm, f"forbidden game asset name '{name}'"))
 
-    try:
-        with full.open("rb") as f:
-            head = f.read(4096)
-    except OSError as exc:
-        violations.append(Violation(norm, f"unreadable file: {exc}"))
-        return violations
-
     for magic, desc in FORBIDDEN_MAGICS:
-        if head.startswith(magic):
+        if head.startswith(magic) and not (built and is_own_elf(head)):
             violations.append(Violation(norm, f"forbidden binary header ({desc})"))
 
     if suffix_lower in TEXT_CHECK_EXTENSIONS:
-        try:
-            text_head = head.decode("utf-8", errors="ignore")
-        except Exception:
-            text_head = ""
+        text_head = head.decode("utf-8", errors="ignore")
         for pat in GENERATED_CPP_MARKERS:
             if pat.search(text_head):
                 violations.append(Violation(norm, "appears to be generated recompiler C++ output"))
@@ -142,15 +180,24 @@ def run_check(root: Path, files: list[str] | None = None) -> list[Violation]:
 
 def main(argv: list[str] | None = None) -> int:
     root = Path(__file__).resolve().parent.parent
-    files = argv if argv else None
-    violations = run_check(root, files)
+    if argv:
+        files = []
+        for path in map(Path, argv):
+            found = [path] if path.is_file() else sorted(p for p in path.rglob("*") if p.is_file())
+            if not found:
+                print(f"publish_check FAILED: nothing to check in {path}", file=sys.stderr)
+                return 1
+            files += found
+        violations = [v for path in files for v in check_built(path.as_posix(), path.read_bytes())]
+    else:
+        files = list_candidate_files(root)
+        violations = run_check(root, files)
     if violations:
         print(f"publish_check FAILED ({len(violations)} violation(s)):", file=sys.stderr)
         for v in violations:
             print(f"  - {v.path}: {v.reason}", file=sys.stderr)
         return 1
-    checked = len(files) if files is not None else len(list_candidate_files(root))
-    print(f"publish_check PASSED ({checked} file(s) checked, 0 violations).")
+    print(f"publish_check PASSED ({len(files)} file(s) checked, 0 violations).")
     return 0
 
 

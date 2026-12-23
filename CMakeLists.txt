@@ -11,10 +11,10 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(HELL2K_FRAMEWORK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/work/framework" CACHE PATH
-    "Path to patched PSPRecomp checkout (created by 'py build.py setup')")
+# Submodule, patched by 'build.py install framework'
+set(HELL2K_FRAMEWORK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/third_party/PSPRecomp")
 set(HELL2K_GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/work/generated/hell2k" CACHE PATH
-    "Path to AOT-recompiled C++ units (created by 'py build.py recomp')")
+    "Path to AOT-recompiled C++ units (created by 'build.py install game-code')")
 set(HELL2K_PRELOAD_DIR "" CACHE PATH
     "Emscripten only: host directory preloaded as /game (EBOOT.BIN, disc.manifest, ms0/)")
 set(HELL2K_GUEST_PATH "disc0:/PSP_GAME/SYSDIR/BOOT.BIN" CACHE STRING
@@ -27,7 +27,7 @@ option(HELL2K_ENABLE_JIT "Enable dynamic MIPS JIT engine (WebAssembly on Web, AR
 option(HELL2K_BUILD_TESTS "Build native C++ regression test suite" ON)
 
 if(NOT EXISTS "${HELL2K_FRAMEWORK_DIR}/CMakeLists.txt")
-    message(FATAL_ERROR "Missing PSPRecomp framework at ${HELL2K_FRAMEWORK_DIR}. Run 'py build.py setup' first.")
+    message(FATAL_ERROR "Missing PSPRecomp framework at ${HELL2K_FRAMEWORK_DIR}. Run 'build.py install framework' first.")
 endif()
 
 if(EMSCRIPTEN)
@@ -153,7 +153,7 @@ function(hell2k_add_runner target_name is_interp)
     else()
         file(GLOB_RECURSE HELL2K_GEN_CPP CONFIGURE_DEPENDS "${HELL2K_GENERATED_DIR}/*.cpp")
         if(NOT HELL2K_GEN_CPP)
-            message(FATAL_ERROR "No AOT C++ found in ${HELL2K_GENERATED_DIR}. Run 'py build.py recomp' first.")
+            message(FATAL_ERROR "No AOT C++ found in ${HELL2K_GENERATED_DIR}. Run 'build.py install game-code' first.")
         endif()
         add_library(${target_name}_gen STATIC ${HELL2K_GEN_CPP})
         target_link_libraries(${target_name}_gen PUBLIC psprecomp_core)
@@ -292,6 +292,10 @@ else()
                 add_executable(hell2k_sdl3 ${_hell2k_sdl3_sources})
             endif()
             set_target_properties(hell2k_sdl3 PROPERTIES OUTPUT_NAME "hell2k")
+            if(MINGW)
+                # Players do not have the compiler's own DLLs (libstdc++, libgcc, libwinpthread).
+                target_link_options(hell2k_sdl3 PRIVATE -static)
+            endif()
             if(WIN32)
                 add_custom_command(TARGET hell2k_sdl3 POST_BUILD
                     COMMAND ${CMAKE_COMMAND} -E copy_if_different

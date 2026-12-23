@@ -30,6 +30,9 @@ PARAM.SFO
 *_bootbin.dat
 *_ol_rel.bin
 
+# Your own choice of testing builds
+config/build-for.local.json
+
 # Python / Node / OS / Editor
 __pycache__/
 *.py[cod]

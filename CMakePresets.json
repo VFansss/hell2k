@@ -2,80 +2,70 @@
   "version": 6,
   "configurePresets": [
     {
-      "name": "win-x64-headless",
-      "displayName": "Windows x64 Headless + C++ Tests",
+      "name": "base",
+      "hidden": true,
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/win-x64-headless",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "HELL2K_BUILD_TESTS": "ON"
-      }
-    },
-    {
-      "name": "win-x64",
-      "displayName": "Windows x64 Desktop SDL3 GUI",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/win-x64",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "HELL2K_ENABLE_SDL3": "ON",
         "HELL2K_BUILD_TESTS": "OFF"
       }
     },
     {
-      "name": "native",
-      "displayName": "Native Release (Headless + C++ Tests, cross-platform alias)",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/win-x64-headless",
+      "name": "headless",
+      "displayName": "Headless runner and C++ tests",
+      "inherits": "base",
+      "binaryDir": "${sourceDir}/build/headless",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
         "HELL2K_BUILD_TESTS": "ON"
       }
     },
     {
-      "name": "native-sdl3",
-      "displayName": "Native Desktop SDL3 GUI (cross-platform alias)",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/win-x64",
+      "name": "desktop",
+      "displayName": "Desktop program (SDL3), no game code",
+      "inherits": "base",
+      "binaryDir": "${sourceDir}/build/desktop",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
         "HELL2K_ENABLE_SDL3": "ON",
-        "HELL2K_BUILD_TESTS": "OFF"
+        "HELL2K_PURE_INTERPRETER": "ON"
       }
     },
     {
-      "name": "web-zero",
-      "displayName": "WebAssembly Zero-Preload GitHub Pages (0 bytes game data, Drag & Drop ISO)",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/web-zero",
+      "name": "desktop-aot",
+      "displayName": "PRIVATE desktop program with recompiled game code",
+      "inherits": "base",
+      "binaryDir": "${sourceDir}/build/private/desktop-aot",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
+        "HELL2K_ENABLE_SDL3": "ON",
+        "HELL2K_PURE_INTERPRETER": "OFF"
+      }
+    },
+    {
+      "name": "web",
+      "displayName": "Public web build, no game data",
+      "inherits": "base",
+      "binaryDir": "${sourceDir}/build/web",
+      "cacheVariables": {
         "HELL2K_PURE_INTERPRETER": "ON",
         "HELL2K_ENABLE_JIT": "ON",
-        "HELL2K_ZERO_PRELOAD": "ON",
-        "HELL2K_BUILD_TESTS": "OFF"
+        "HELL2K_ZERO_PRELOAD": "ON"
       }
     },
     {
-      "name": "web-interp",
-      "displayName": "WebAssembly Zero-Build Pure Interpreter (WebGL2)",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/web-interp",
+      "name": "web-preload",
+      "displayName": "PRIVATE web build with game data, interpreter",
+      "inherits": "base",
+      "binaryDir": "${sourceDir}/build/private/web-preload",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "HELL2K_PURE_INTERPRETER": "ON",
-        "HELL2K_BUILD_TESTS": "OFF"
+        "HELL2K_PURE_INTERPRETER": "ON"
       }
     },
     {
       "name": "web-aot",
-      "displayName": "WebAssembly Static Recomp AOT (WebGL2)",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/web-aot",
+      "displayName": "PRIVATE web build with game data and recompiled code",
+      "inherits": "base",
+      "binaryDir": "${sourceDir}/build/private/web-aot",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "HELL2K_PURE_INTERPRETER": "OFF",
-        "HELL2K_BUILD_TESTS": "OFF"
+        "HELL2K_PURE_INTERPRETER": "OFF"
       }
     }
   ]

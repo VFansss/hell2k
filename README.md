@@ -40,7 +40,7 @@ The runtime includes [**PSP-V-JIT**](docs/PSP-V-JIT.md), our MIT-licensed Allegr
 | :--- | :--- |
 | **Target Original** | *WTF: Work Time Fun* (`ULUS-10172`, USA v1.01) |
 | **Play Online** | <https://vfansss.github.io/hell2k/> |
-| **License** | [AGPL-3.0-only](LICENSE) for `hell2k` and [MIT](LICENSE-MIT) for PSP-V-JIT and designated clean-room files |
+| **License** | [AGPL-3.0-only](LICENSE) for `hell2k`, [MIT](LICENSE-MIT) for PSP-V-JIT and some files: see [what is under which license](#credits-third-party-libraries--licensing) |
 | **Repository** | <https://github.com/VFansss/hell2k> |
 | **Platforms** | Web (`WebAssembly` + `WebGL 2`), Windows (`SDL3` + `OpenGL 3.3`), Android (`SDL3` + `GLES 3`), macOS / Linux (from source) |
 | **Original Assets** | `0 bytes` — Bring Your Own ISO |
@@ -72,12 +72,12 @@ The runtime includes [**PSP-V-JIT**](docs/PSP-V-JIT.md), our MIT-licensed Allegr
 **hell2k does not contain, host, or distribute any copyrighted material.** Like open-source emulators (PPSSPP, Dolphin, RetroArch) and clean-room engine reimplementations, this project is designed from day one to stay 100% legally clean:
 
 - **0 bytes of game data:** No ISOs, `BOOT.BIN`, `EBOOT.BIN`, `.prx`, `.pkb`/`.pkh`, `.pmf` movies, audio, textures, saves, or decryption keys exist anywhere in this repository, GitHub Pages, or GitHub Releases.
-- **0 bytes of translated game code in every public build:** Unlike third-party sites that distribute pre-compiled AOT `.wasm` or `.exe` binaries translated from commercial games, **every public artifact** (GitHub Pages `web-zero`, Windows `hell2k-win-x64.zip`, and Android `hell2k-android-arm64.apk`) is compiled with **`HELL2K_PURE_INTERPRETER=ON`** — containing **0 bytes of game code or assets**, only our own open-source runtime, GE renderer, HLE, and MIPS execution engine (just like PPSSPP or Dolphin):
+- **0 bytes of translated game code in every public build:** Unlike third-party sites that distribute pre-compiled AOT `.wasm` or `.exe` binaries translated from commercial games, **every public artifact** (GitHub Pages, Windows `hell2k-win-x64.zip`, and Android `hell2k-android-arm64.apk`) is compiled with **`HELL2K_PURE_INTERPRETER=ON`** — containing **0 bytes of game code or assets**, only our own open-source runtime, GE renderer, HLE, and MIPS execution engine (just like PPSSPP or Dolphin):
   - **Windows x64** runs at a locked **60 FPS** on our fast C++ basic-block MIPS interpreter (~2–3 ms/frame CPU) — no JIT needed, no AOT game code shipped.
   - **Android ARM64 & Web (Browser)** pair the same pure-interpreter runtime with our clean-room on-device **Dynamic JIT** (`src/jit/`, ARM64 & WebAssembly) that translates the user's ISO locally at runtime for full 60 FPS gameplay.
 - **Client-side Bring Your Own ISO (BYO-ISO):** You supply your own legally obtained *WTF: Work Time Fun* (`ULUS-10172` v1.01) ISO. In the browser, it is read locally on your device and is **never uploaded** to any server.
-- **Local-only AOT Static Recompilation:** If you want full native AOT performance (`BOOT.BIN` + all 50 minigame overlays), `py build.py recomp` generates C++ **strictly on your own machine** inside gitignored `work/` and `build/` folders for personal use only.
-- **Automated CI enforcement:** Every test run and CI workflow executes [`tools/publish_check.py`](tools/publish_check.py) over all tracked files, blocking game extensions, PSP/ELF/PMF/RPK/GIM magic headers, and generated recompiler C++.
+- **Local-only AOT Static Recompilation:** If you want full native AOT performance (`BOOT.BIN` + all 50 minigame overlays), `py build.py install game-code` generates C++ **strictly on your own machine** inside gitignored `work/` and `build/` folders for personal use only.
+- **Automated CI enforcement:** Every test run and CI workflow executes [`tools/publish_check.py`](tools/publish_check.py) over all tracked files and inside every finished package, blocking game extensions, PSP/ELF/PMF/RPK/GIM magic headers, and generated recompiler C++.
 
 ---
 
@@ -85,18 +85,18 @@ The runtime includes [**PSP-V-JIT**](docs/PSP-V-JIT.md), our MIT-licensed Allegr
 
 ### Play in Your Browser
 
-Open **<https://vfansss.github.io/hell2k/>** — the web player ships the zero-preload WebAssembly runtime (`web-zero`, ~1.2 MB `.wasm`, 0 bytes of game data):
+Open **<https://vfansss.github.io/hell2k/>** — the web player ships the zero-preload WebAssembly runtime (~1.2 MB `.wasm`, 0 bytes of game data):
 
 1. Open <https://vfansss.github.io/hell2k/> in a modern browser with **WebAssembly** and **WebGL 2** support (Chromium-based browsers such as Edge or Chrome are recommended for full multi-threaded performance).
 2. Drop or select your legally obtained *WTF: Work Time Fun* (`ULUS-10172` v1.01) `.iso` file.
 3. The runtime reads disc sectors directly on demand inside your browser. Your ISO **never leaves your device** and can be cached locally in browser storage for instant subsequent launches.
 
-> You can also serve the web player locally at any time with `py build.py dev --mode zero`.
+> You can also serve the web player locally at any time with `py build.py chain build-run-dev`.
 
 ### Desktop & Android
 
-- **Windows (`SDL3` + `OpenGL 3.3`)**: Build `hell2k.exe` natively via `py build.py build win-x64 -j4`. Place your ISO next to the executable or pass its path on startup.
-- **Android (`SDL3` + `GLES 3`)**: Build an `arm64-v8a` APK via `py build.py build android --abis arm64-v8a`. Includes touch controls (with mini analog stick for tools like *Eye Spy*) and full controller support.
+- **Windows (`SDL3` + `OpenGL 3.3`)**: Build `hell2k.exe` natively via `py build.py build windows`. Place your ISO next to the executable or pass its path on startup.
+- **Android (`SDL3` + `GLES 3`)**: Build an `arm64-v8a` APK via `py build.py build android`. Includes touch controls (with mini analog stick for tools like *Eye Spy*) and full controller support.
 - **macOS & Linux**: Native headless and SDL3 builds work directly through the same Python + CMake + Ninja workflow (zero WSL2 or Bash scripts required).
 
 ---
@@ -119,10 +119,10 @@ See [`COMPATIBILITY.md`](COMPATIBILITY.md) for the live per-job and per-tool pla
 
 | Mode | Target | How it works |
 | :--- | :--- | :--- |
-| **Zero-Build Web Player + WASM JIT** (`web-zero`) | Browser (GitHub Pages) | Publishes only the ~1.2 MB WebAssembly runtime (`0 bytes` of game data). Dynamically compiles hot MIPS basic blocks into native `.wasm` modules at runtime (`src/jit/jit_wasm.cpp`, toggleable with `?jit=0/1`) directly from the ISO you supply in the browser. |
+| **Zero-Build Web Player + WASM JIT** (`build web`) | Browser (GitHub Pages) | Publishes only the ~1.2 MB WebAssembly runtime (`0 bytes` of game data). Dynamically compiles hot MIPS basic blocks into native `.wasm` modules at runtime (`src/jit/jit_wasm.cpp`, toggleable with `?jit=0/1`) directly from the ISO you supply in the browser. |
 | **Public Windows x64 & Android ARM64** (`HELL2K_PURE_INTERPRETER=ON`) | GitHub Releases (`0 bytes` game code) | Ships zero translated game code (100% legal to publish). **Windows x64** (`hell2k-win-x64.zip`) hits locked 60 FPS using our fast basic-block MIPS interpreter (~2–3 ms/frame CPU, no JIT required). **Android `arm64-v8a`** (`hell2k-android-arm64.apk`) and Apple Silicon additionally compile hot MIPS blocks on-device to native AArch64 machine code (`src/jit/jit_arm64.cpp`, toggleable via `--no-jit` or the Android launcher checkbox) for 60 FPS gameplay without shipping AOT game code. |
-| **Static Recompilation** (Native / `web-aot` / Android AOT) | Local BYO-ISO builds only | Translates `BOOT.BIN` **and all 50 minigame/tool overlays (`0x09F19200`)** ahead of time into native C++20 via `PSPRecomp` for maximum performance. Any unlowered path seamlessly falls back to the built-in basic-block MIPS Allegrex interpreter / JIT. Generated files stay strictly local (never committed or published). |
-| **Headless Runner** (`native`) | CI & regression tests | Runs without a window or GPU using the software GE renderer for automated boot, graphics, HLE, and savegame verification. |
+| **Static Recompilation** (`windows-private`, `web-private`, `android-private`) | Local BYO-ISO builds only | Translates `BOOT.BIN` **and all 50 minigame/tool overlays (`0x09F19200`)** ahead of time into native C++20 via `PSPRecomp` for maximum performance. Any unlowered path seamlessly falls back to the built-in basic-block MIPS Allegrex interpreter / JIT. Generated files stay strictly local (never committed or published). |
+| **Headless Runner** (`build headless`) | CI & regression tests | Runs without a window or GPU using the software GE renderer for automated boot, graphics, HLE, and savegame verification. |
 
 ---
 
@@ -150,15 +150,14 @@ All build orchestration runs natively on **Windows, macOS, and Linux** using std
 # Interactive menu listing every setup, build, test, and dev command
 py build.py
 
-# 1. Fetch patched PSPRecomp and build host tools
-py build.py setup
+# 1. Fetch patched PSPRecomp and the web tools
+py build.py chain install-public
 
-# 2. Build the zero-preload WebAssembly player (0 bytes of game data)
-py build.py build web-zero -j4
-py build.py dev --mode zero
+# 2. Build the WebAssembly player (0 bytes of game data) and open it
+py build.py chain build-run-dev
 
-# 3. Run repository hygiene checks (publish_check), Python tests, and C++ tests
-py build.py test
+# 3. Run the legal check and every test
+py build.py chain check-all
 ```
 
 See [`BUILDING.md`](BUILDING.md) for native desktop/SDL3 builds, Android APK builds, local ISO extraction, and AOT static recompilation.
@@ -167,9 +166,15 @@ See [`BUILDING.md`](BUILDING.md) for native desktop/SDL3 builds, Android APK bui
 
 ## Credits, Third-Party Libraries & Licensing
 
-The `hell2k` application is licensed under **[AGPL-3.0-only](LICENSE)**. The [PSP-V-JIT source in `src/jit/`](src/jit/) is available under the **[MIT License](LICENSE-MIT)** and can be reused independently. When distributed as part of `hell2k`, the application is covered by the AGPL and carries the JIT's MIT notice.
+| What | License |
+| :--- | :--- |
+| Everything not listed below | [AGPL-3.0-only](LICENSE) |
+| PSP-V-JIT: everything in [`src/jit/`](src/jit/) and [`docs/PSP-V-JIT.md`](docs/PSP-V-JIT.md) | [MIT](LICENSE-MIT) |
+| Files that say MIT at the top, such as `src/host/hell2k_hle.cpp`, `tools/iso_extract.py` and `tools/rpk_extract.py` | [MIT](LICENSE-MIT) |
+| `SAVEDATA.md`, `docs/RPK_FORMAT.md` and `docs/LEARNINGS.md` | [MIT](LICENSE-MIT) |
+| Code from other projects | Its own license: see [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) |
 
-Other designated clean-room modules and *Work Time Fun* tools and docs, including `tools/iso_extract.py`, `tools/rpk_extract.py`, `SAVEDATA.md`, `docs/RPK_FORMAT.md`, and `docs/LEARNINGS.md`, are also available under MIT for reuse and upstream contributions.
+You can reuse the MIT parts on their own, in any project. `hell2k` as a whole, including every program built from it, is under the AGPL.
 
 `hell2k` builds upon and gratefully acknowledges the following open-source projects (see [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for full details and licenses):
 

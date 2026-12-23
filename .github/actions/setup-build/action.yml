@@ -1,0 +1,16 @@
+name: Set up build
+description: Python, Ninja and the patched PSPRecomp framework.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.13"
+    - name: Install Ninja (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+    - name: PSPRecomp and patches
+      shell: bash
+      run: python build.py install framework

@@ -7,6 +7,7 @@ register, FPU, FCR31, PC, RAM, and slow-memory bailout semantics.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -17,16 +18,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _find_test_exe() -> Path | None:
-    for rel in (
-        "build/win-x64-headless/hell2k_tests.exe",
-        "build/win-x64-headless/hell2k_tests",
-        "build/native/hell2k_tests.exe",
-        "build/native/hell2k_tests",
-    ):
-        p = ROOT / rel
-        if p.is_file():
-            return p
-    return None
+    """Set by 'build.py check cpp', which has just built it: an older program would pass for new code."""
+    program = os.environ.get("HELL2K_TESTS")
+    return Path(program) if program else None
 
 
 NODE_VERIFY_JS = r"""
@@ -118,7 +112,7 @@ class TestJitWasmExecution(unittest.TestCase):
     def test_emitted_wasm_blocks_execute_bit_exact_in_v8(self) -> None:
         exe = _find_test_exe()
         if exe is None:
-            self.skipTest("hell2k_tests binary not built yet")
+            self.skipTest("runs as part of 'build.py check cpp'")
         node = shutil.which("node")
         if node is None:
             self.skipTest("node not installed")
