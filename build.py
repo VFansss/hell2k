@@ -1066,9 +1066,8 @@ class Command:
     internal: bool = False  # used by workflows, scripts or debugging: last in the menu, without a number
     systems: tuple[str, ...] = ()  # systems where it works, when not all: ("macos",)
 
-    @property
-    def title(self) -> str:
-        return f"{PRIVATE_MARK} {self.label}" if self.private else self.label
+    def title(self, category: str) -> str:
+        return f"{category.upper()} - {f'{PRIVATE_MARK} ' if self.private else ''}{self.label}"
 
 
 def per_system(name: str, label: str, func: Callable | None = None, options: Callable | None = None,
@@ -1085,48 +1084,48 @@ def per_system(name: str, label: str, func: Callable | None = None, options: Cal
 # In "build", labels are the job names of the pipeline: "Windows x64" is the job "Build - Windows x64".
 COMMANDS: dict[str, list[Command]] = {
     "build": [
-        Command("web", "Build - Web", cmd_build_web, jobs_option),
-        *per_system("{}", "Build - {}", cmd_build_desktop, jobs_option),
-        Command("android", "Build - Android ARM64 + debug", cmd_build_android, abis_option),
-        Command("android-package", "Build - Android ARM64 + package", cmd_package_android),
-        Command("web-private", "Build - Web + game", functools.partial(cmd_private_web, preset="web-aot"),
+        Command("web", "Web", cmd_build_web, jobs_option),
+        *per_system("{}", "{}", cmd_build_desktop, jobs_option),
+        Command("android", "Android ARM64 + debug", cmd_build_android, abis_option),
+        Command("android-package", "Android ARM64 + package", cmd_package_android),
+        Command("web-private", "Web + game", functools.partial(cmd_private_web, preset="web-aot"),
                 jobs_option, private=True),
-        Command("web-private-interp", "Build - Web + game, interpreter, for debugging",
+        Command("web-private-interp", "Web + game, interpreter, for debugging",
                 functools.partial(cmd_private_web, preset="web-preload"), jobs_option, private=True, internal=True),
-        Command("windows-private", "Build - Windows x64 + game", cmd_private_windows, jobs_option, private=True,
+        Command("windows-private", "Windows x64 + game", cmd_private_windows, jobs_option, private=True,
                 systems=("windows",)),
-        Command("android-private", "Build - Android ARM64 + game", cmd_private_android, private_apk_options,
+        Command("android-private", "Android ARM64 + game", cmd_private_android, private_apk_options,
                 private=True),
-        Command("headless", "Build - Runner without a window, for tools/headless_test.py", cmd_build_headless,
+        Command("headless", "Runner without a window, for tools/headless_test.py", cmd_build_headless,
                 jobs_option, internal=True),
     ],
     "run": [
-        *per_system("{}", "Run - {}", cmd_run_desktop, program_args),
-        Command("windows-private", "Run - Windows x64 + game", cmd_run_private_windows, program_args,
+        *per_system("{}", "{}", cmd_run_desktop, program_args),
+        Command("windows-private", "Windows x64 + game", cmd_run_private_windows, program_args,
                 private=True, systems=("windows",)),
-        Command("web", "Run - Web, as published", cmd_run_web, web_options),
-        Command("dev", "Run - Web dev", cmd_run_dev, dev_options),
-        Command("dev-lan", "Run - Web dev + network", cmd_run_dev, functools.partial(dev_options, lan=True)),
-        Command("dev-lan-private", "Run - Web dev + network + game", cmd_run_dev,
+        Command("web", "Web, as published", cmd_run_web, web_options),
+        Command("dev", "Web dev", cmd_run_dev, dev_options),
+        Command("dev-lan", "Web dev + network", cmd_run_dev, functools.partial(dev_options, lan=True)),
+        Command("dev-lan-private", "Web dev + network + game", cmd_run_dev,
                 functools.partial(dev_options, lan=True, build="web-private"), private=True),
     ],
     "install": [
-        Command("tools", "Install - Find missing tools", cmd_install_tools),
+        Command("tools", "Find missing tools", cmd_install_tools),
     ],
     "check": [
-        Command("legal", "Check - Legal", cmd_check_legal, paths_argument),
-        Command("cpp", "Check - C++ tests", cmd_check_cpp, jobs_option),
-        Command("python", "Check - Python tests", cmd_check_python),
-        Command("server", "Check - Relay server tests", cmd_check_server),
-        Command("recompiler", "Check - Recompiler still compiles", cmd_check_recompiler),
+        Command("legal", "Legal", cmd_check_legal, paths_argument),
+        Command("cpp", "C++ tests", cmd_check_cpp, jobs_option),
+        Command("python", "Python tests", cmd_check_python),
+        Command("server", "Relay server tests", cmd_check_server),
+        Command("recompiler", "Recompiler still compiles", cmd_check_recompiler),
     ],
     "project": [
-        Command("info", "Project - Info", cmd_info),
-        Command("bump-patch", "Project - Version + fix", lambda _args: cmd_bump("patch")),
-        Command("bump-minor", "Project - Version + feature", lambda _args: cmd_bump("minor")),
-        Command("check-version", "Project - Tag matches VERSION, for the release workflow", cmd_check_version,
+        Command("info", "Info", cmd_info),
+        Command("bump-patch", "Version + fix", lambda _args: cmd_bump("patch")),
+        Command("bump-minor", "Version + feature", lambda _args: cmd_bump("minor")),
+        Command("check-version", "Tag matches VERSION, for the release workflow", cmd_check_version,
                 tag_argument, internal=True),
-        Command("release-notes", "Project - Changes without a pull request, for the release workflow",
+        Command("release-notes", "Changes without a pull request, for the release workflow",
                 cmd_release_notes, tag_argument, internal=True),
     ],
     "chain": [
@@ -1276,8 +1275,10 @@ def print_menu() -> None:
         if not rows:
             continue
         print(f"\n  {title.upper()}")
-        wide = max(len(c.title) for _, _, c in rows)
-        texts = [f"{c.title:<{wide}}   {describe(possible_steps(c.chain))}" if c.chain else c.title for _, _, c in rows]
+        titles = [c.title(category) for _, category, c in rows]
+        wide = max(map(len, titles))
+        texts = [f"{name:<{wide}}   {describe(possible_steps(c.chain))}" if c.chain else name
+                 for name, (_, _, c) in zip(titles, rows)]
         column = max(40, *map(len, texts))  # the same column everywhere, unless a chain is longer
         for (number, category, command), text in zip(rows, texts):
             print(f"  {number}  {text:<{column}}   build.py {category} {command.name}")
@@ -1308,7 +1309,7 @@ def build_parser() -> argparse.ArgumentParser:
         group = categories.add_parser(category, help=", ".join(c.name for c in commands))
         names = group.add_subparsers(dest="command", metavar="command", required=True)
         for command in commands:
-            text = f"{command.title}: {describe(command.chain)}" if command.chain else command.title
+            text = command.title(category) + (f": {describe(command.chain)}" if command.chain else "")
             p = names.add_parser(command.name, help=text, description=text)
             if command.options:
                 command.options(p)
@@ -1329,7 +1330,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ToolError(f"'{argv[0]}' is now 'build.py {OLD_NAMES[argv[0]]}'")
         if len(argv) == 1 and argv[0] in COMMANDS:
             for command in all_commands()[argv[0]]:
-                print(f"  build.py {argv[0]} {command.name:<20} {command.title}")
+                print(f"  build.py {argv[0]} {command.name:<20} {command.title(argv[0])}")
             return 2  # nothing was done: a workflow that forgot the name must not pass
         args = build_parser().parse_args(argv)
         if not works_here(args.entry):
