@@ -1067,7 +1067,10 @@ class Command:
     systems: tuple[str, ...] = ()  # systems where it works, when not all: ("macos",)
 
     def title(self, category: str) -> str:
-        return f"{category.upper()} - {f'{PRIVATE_MARK} ' if self.private else ''}{self.label}"
+        mark = f"{PRIVATE_MARK} " if self.private else ""
+        if self.internal:  # their section mixes categories, so the category stands out
+            return f"{category.upper()} - {mark}{self.label}"
+        return mark + (self.label if category == "chain" else f"{category.capitalize()} - {self.label}")
 
 
 def per_system(name: str, label: str, func: Callable | None = None, options: Callable | None = None,

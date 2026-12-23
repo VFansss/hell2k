@@ -219,7 +219,8 @@ class BuildCliTests(unittest.TestCase):
     def test_private_commands_say_do_not_redistribute(self) -> None:
         for category in ("build", "run"):
             for command in build.COMMANDS[category]:
-                self.assertEqual(command.title(category).startswith(f"{category.upper()} - {build.PRIVATE_MARK} "),
+                before = f"{category.upper()} - " if command.internal else ""
+                self.assertEqual(command.title(category).startswith(f"{before}{build.PRIVATE_MARK} "),
                                  "private" in command.name, command.name)
         self.assertIn(build.PRIVATE_MARK, build.find_command("chain for-private").title("chain"))
 
