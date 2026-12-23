@@ -705,15 +705,15 @@ def apk_machine(abis: str) -> str:
     return "-".join({"arm64-v8a": "arm64", "x86_64": "x64"}.get(abi, abi) for abi in abis.split(","))
 
 
-def cmd_build_android(args: argparse.Namespace) -> int:
+def cmd_android_debug(args: argparse.Namespace) -> int:
     apk = build_apk("debug", abis=args.abis)
-    target = new_output("android") / f"{package_name('android', apk_machine(args.abis), 'debug')}.apk"
+    target = new_output("android-debug") / f"{package_name('android', apk_machine(args.abis), 'debug')}.apk"
     shutil.copy2(apk, target)
     return done("Built (debug key, for testing only)", target)
 
 
-def cmd_package_android(_args: argparse.Namespace) -> int:
-    output = new_output("android-package")
+def cmd_android_release(_args: argparse.Namespace) -> int:
+    output = new_output("android-release")
     apk = build_apk("release", abis="arm64-v8a")
     signed = "unsigned" not in apk.name
     if signed:
@@ -1103,8 +1103,8 @@ COMMANDS: dict[str, list[Command]] = {
     "build": [
         Command("web", "Web", cmd_build_web, jobs_option),
         *per_system("{}", "{}", cmd_build_desktop, jobs_option),
-        Command("android", "Android ARM64 + debug", cmd_build_android, abis_option),
-        Command("android-package", "Android ARM64 + package", cmd_package_android),
+        Command("android-debug", "Android ARM64 + debug", cmd_android_debug, abis_option),
+        Command("android-release", "Android ARM64 + release", cmd_android_release),
         Command("web-private", "Web + game", cmd_private_web, jobs_option, private=True),
         Command("windows-private", "Windows x64 + game", cmd_private_windows, jobs_option, private=True,
                 systems=("windows",)),
@@ -1229,7 +1229,7 @@ def possible_steps(steps: Sequence[str]) -> list[str]:
 
 
 def describe(steps: Sequence[str]) -> str:
-    """'BUILD > RUN', or with names when they differ: 'CHECK all > BUILD windows + android-package'."""
+    """'BUILD > RUN', or with names when they differ: 'CHECK all > BUILD windows + android-release'."""
     parts: list[tuple[str, list[str]]] = []
     for step in steps:
         category, name = step.split()

@@ -29,8 +29,8 @@ Each command leaves its finished result in a folder with its own name, emptied e
 | --- | --- |
 | `build.py build web` | Public site, checked, in `dist/web/` |
 | `build.py build windows` | Program in `dist/windows/hell2k/`, and beside it `hell2k-<version>-windows-x64.zip` for players, checked for game data and missing DLLs. On Linux and macOS, `build linux` and `build macos` make only the program |
-| `build.py build android` | APK signed with a debug key, for testing, in `dist/android/` (`--abis`) |
-| `build.py build android-package` | Release APK in `dist/android-package/`, checked. See [signing](#android-release-signing) |
+| `build.py build android-debug` | APK to try on your phone, in `dist/android-debug/`. Signed with a debug key, it installs next to the public app (`--abis`) |
+| `build.py build android-release` | APK for players, in `dist/android-release/`, checked. See [signing](#android-release-signing) |
 | `build.py build web-private` | **(! Do not redistribute)** The public site with your game inside |
 | `build.py build windows-private` | **(! Do not redistribute)** The public program with your game beside it |
 | `build.py build android-private` | **(! Do not redistribute)** The public APK with your game inside (`--abis`) |
@@ -152,6 +152,6 @@ Gradle reads four values from environment variables, or from the matching proper
 | `HELL2K_ANDROID_KEY_ALIAS` | `hell2k.android.key.alias` |
 | `HELL2K_ANDROID_KEY_PASSWORD` | `hell2k.android.key.password` |
 
-Then `py build.py build android-package` writes `dist/android-package/hell2k-<version>-android-arm64.apk`. Without the values the name ends in `-unsigned.apk`, which cannot be installed.
+Then `py build.py build android-release` writes `dist/android-release/hell2k-<version>-android-arm64.apk`. Without the values the name ends in `-unsigned.apk`, which cannot be installed.
 
 The release workflow uses four repository secrets: `HELL2K_ANDROID_KEYSTORE_BASE64` (the keystore encoded as base64) and the last three variables above. A tag fails without them; a manual run builds an unsigned APK for inspection. The build log prints the certificate: its SHA-256 must be the same in every release.

@@ -91,14 +91,14 @@ jobs:
           HELL2K_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.HELL2K_ANDROID_KEYSTORE_PASSWORD }}
           HELL2K_ANDROID_KEY_ALIAS: ${{ secrets.HELL2K_ANDROID_KEY_ALIAS }}
           HELL2K_ANDROID_KEY_PASSWORD: ${{ secrets.HELL2K_ANDROID_KEY_PASSWORD }}
-        run: python build.py build android-package
+        run: python build.py build android-release
       - name: Remove the decoded key
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
       - uses: actions/upload-artifact@v7
         with:
           name: package-android
-          path: dist/android-package/*.apk
+          path: dist/android-release/*.apk
           if-no-files-found: error
 
   publish-release:

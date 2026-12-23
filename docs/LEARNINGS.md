@@ -138,7 +138,7 @@ Measured natively on Windows with **Emscripten 7.0.1 + Ninja** and **Microsoft E
 - **Windows Native Desktop (`py build.py build native-sdl3 -j4`):**
   - Builds `build/native-sdl3/hell2k_sdl3.exe` + `SDL3.dll` (SDL3 `3.2.8` via CMake `FetchContent`, MinGW GCC `16.2.0` + Ninja).
   - Verified headless smoke test (`SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy hell2k_sdl3.exe --max-frames 10`): boots `BOOT.BIN`, loads all 7 PRX modules (`sc_sascore`, `audiocodec`, `libatrac3plus`, `videocodec`, `mpegbase`, `mpeg`, `psmf`), renders 10 frames, exits 0.
-- **Android APK (`py build.py build android --abis arm64-v8a`):**
+- **Android APK (`py build.py build android-debug`):**
   - Follows `smashset-forever`'s Gradle 9.8.2 + AGP 9.5.3 + NDK `29.0.14206865` + CMake `4.1.2` + `c++_static` + SDL3 3.2.8 official Java glue (`org.libsdl.app.*`).
   - `CMakeLists.txt` sets `OUTPUT_NAME "main"` on `ANDROID` so `org.libsdl.app.SDLActivity` loads `libSDL3.so` + `libmain.so` automatically.
   - `android/app/build.gradle.kts` reuses `build/native-sdl3/_deps/sdl3-src` when present (`-DFETCHCONTENT_SOURCE_DIR_SDL3=...`) to avoid re-cloning SDL3 locally.

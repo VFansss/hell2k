@@ -59,7 +59,7 @@ jobs:
           distribution: temurin
           java-version: "21"
       - name: Unsigned package (legal check on its contents)
-        run: python build.py build android-package
+        run: python build.py build android-release
 
   build-web:
     name: Build - Web
