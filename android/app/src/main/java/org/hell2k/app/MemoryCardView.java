@@ -30,6 +30,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import static org.hell2k.app.PortalPalette.*;
+
 import java.io.File;
 import java.util.List;
 import java.util.Locale;
@@ -94,7 +96,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         DisplayMetrics dm = getResources().getDisplayMetrics();
         this.isLandscape = dm.widthPixels >= dm.heightPixels;
 
-        setBackgroundColor(Color.rgb(10, 14, 22));
+        setBackgroundColor(GRAPHITE);
         setClickable(true);
         setFocusable(true);
         setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
@@ -166,12 +168,12 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         GradientDrawable focused = new GradientDrawable();
         focused.setColor(lighten(fillColor, 18));
         focused.setCornerRadius(dp(radiusDp));
-        focused.setStroke(dp(3), Color.rgb(34, 184, 199));
+        focused.setStroke(dp(3), OLIVE);
 
         GradientDrawable disabled = new GradientDrawable();
-        disabled.setColor(Color.rgb(30, 36, 52));
+        disabled.setColor(METAL);
         disabled.setCornerRadius(dp(radiusDp));
-        disabled.setStroke(dp(1), Color.rgb(48, 56, 78));
+        disabled.setStroke(dp(1), LINE);
 
         StateListDrawable sld = new StateListDrawable();
         sld.addState(new int[]{-android.R.attr.state_enabled}, disabled);
@@ -191,7 +193,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
     private GradientDrawable cardBg(int fill, int stroke, int strokeDp) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(fill);
-        g.setCornerRadius(dp(12));
+        g.setCornerRadius(dp(6));
         g.setStroke(dp(strokeDp), stroke);
         return g;
     }
@@ -199,7 +201,8 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
     private Button makeBtn(String text, int bgColor, int fgColor) {
         Button b = new Button(getContext());
         b.setText(text);
-        b.setTextColor(fgColor);
+        b.setTextColor(new android.content.res.ColorStateList(
+                new int[][] {{-android.R.attr.state_enabled}, {}}, new int[] {MUTED, fgColor}));
         b.setAllCaps(false);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         b.setTypeface(Typeface.DEFAULT_BOLD);
@@ -220,7 +223,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         LinearLayout header = new LinearLayout(getContext());
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setBackgroundColor(Color.rgb(16, 22, 36));
+        header.setBackgroundColor(GRAPHITE);
         header.setPadding(dp(14), dp(10), dp(14), dp(10));
 
         TextView title = new TextView(getContext());
@@ -232,17 +235,17 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
 
         healthPill = new TextView(getContext());
         healthPill.setText("Checking...");
-        healthPill.setTextColor(Color.rgb(240, 180, 76));
+        healthPill.setTextColor(AMBER);
         healthPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         healthPill.setTypeface(Typeface.DEFAULT_BOLD);
         healthPill.setPadding(dp(10), dp(4), dp(10), dp(4));
-        healthPill.setBackground(cardBg(Color.rgb(22, 30, 48), Color.rgb(240, 180, 76), 1));
+        healthPill.setBackground(cardBg(DISPLAY, AMBER, 1));
         LinearLayout.LayoutParams hpLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hpLp.rightMargin = dp(8);
         header.addView(healthPill, hpLp);
 
-        retryHealthBtn = makeBtn("Retry", Color.rgb(42, 54, 82), Color.WHITE);
+        retryHealthBtn = makeBtn("Retry", METAL, Color.WHITE);
         retryHealthBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         retryHealthBtn.setMinimumHeight(dp(32));
         retryHealthBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
@@ -253,7 +256,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         rhLp.rightMargin = dp(8);
         header.addView(retryHealthBtn, rhLp);
 
-        Button closeBtn = makeBtn("Close", Color.rgb(52, 62, 86), Color.WHITE);
+        Button closeBtn = makeBtn("Close", METAL, Color.WHITE);
         closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         closeBtn.setMinimumHeight(dp(34));
         closeBtn.setPadding(dp(12), dp(4), dp(12), dp(4));
@@ -266,7 +269,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
 
         // Thin cyan accent divider
         View divider = new View(getContext());
-        divider.setBackgroundColor(Color.rgb(34, 184, 199));
+        divider.setBackgroundColor(OLIVE);
         outer.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
 
         // ---- Scrollable body ----
@@ -301,10 +304,10 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
 
         // Status strip
         statusBar = new TextView(getContext());
-        statusBar.setTextColor(Color.rgb(190, 204, 232));
+        statusBar.setTextColor(MUTED);
         statusBar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         statusBar.setPadding(dp(10), dp(6), dp(10), dp(6));
-        statusBar.setBackground(cardBg(Color.rgb(18, 24, 38), Color.rgb(46, 58, 86), 1));
+        statusBar.setBackground(cardBg(DISPLAY, LINE, 1));
         LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sbLp.bottomMargin = dp(12);
@@ -338,14 +341,14 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
 
     private void updateStatusUi() {
         statusBar.setText(statusText);
-        statusBar.setTextColor(statusOk ? Color.rgb(110, 224, 156) : Color.rgb(195, 208, 234));
+        statusBar.setTextColor(statusOk ? PHOSPHOR : MUTED);
     }
 
     private void runHealthCheck() {
         checkingHealth = true;
         healthPill.setText("Checking...");
-        healthPill.setTextColor(Color.rgb(240, 180, 76));
-        healthPill.setBackground(cardBg(Color.rgb(22, 30, 48), Color.rgb(240, 180, 76), 1));
+        healthPill.setTextColor(AMBER);
+        healthPill.setBackground(cardBg(DISPLAY, AMBER, 1));
         retryHealthBtn.setVisibility(GONE);
 
         engine.checkHealth(res -> main.post(() -> {
@@ -354,8 +357,8 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
             healthLatencyMs = res.latencyMs;
             if (res.online) {
                 healthPill.setText("Online \u00B7 " + res.latencyMs + "ms");
-                healthPill.setTextColor(Color.rgb(76, 194, 127));
-                healthPill.setBackground(cardBg(Color.rgb(18, 42, 32), Color.rgb(76, 194, 127), 1));
+                healthPill.setTextColor(PHOSPHOR);
+                healthPill.setBackground(cardBg(Color.rgb(18, 42, 32), PHOSPHOR, 1));
                 retryHealthBtn.setVisibility(GONE);
                 if (stage == Stage.HOME) {
                     statusText = "Sync service online (end-to-end encrypted, zero server storage).";
@@ -382,11 +385,11 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         LinearLayout card = new LinearLayout(getContext());
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(12), dp(14), dp(12));
-        card.setBackground(cardBg(Color.rgb(18, 24, 38), Color.rgb(52, 68, 98), 1));
+        card.setBackground(cardBg(PANEL, LINE, 1));
 
         TextView head = new TextView(getContext());
         head.setText(title);
-        head.setTextColor(Color.rgb(34, 184, 199));
+        head.setTextColor(OLIVE);
         head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         head.setTypeface(Typeface.DEFAULT_BOLD);
         card.addView(head);
@@ -394,7 +397,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         if (s == null) {
             TextView empty = new TextView(getContext());
             empty.setText(emptyNote);
-            empty.setTextColor(Color.rgb(148, 160, 186));
+            empty.setTextColor(MUTED);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             empty.setPadding(0, dp(10), 0, dp(6));
             card.addView(empty);
@@ -405,7 +408,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         TextView sub = new TextView(getContext());
         String pName = (s.playerName == null || s.playerName.isEmpty()) ? "Wtf Jr." : s.playerName;
         sub.setText("Saved: " + s.displayTimestamp() + "  \u2022  " + pName);
-        sub.setTextColor(Color.rgb(156, 170, 198));
+        sub.setTextColor(MUTED);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         sub.setPadding(0, dp(3), 0, dp(8));
         card.addView(sub);
@@ -416,7 +419,9 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         moneyRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView moneyVal = new TextView(getContext());
         moneyVal.setText(SaveSummary.formatMoney(s.money));
-        moneyVal.setTextColor(Color.rgb(76, 194, 127));
+        moneyVal.setTextColor(PHOSPHOR);
+        moneyVal.setBackground(cardBg(DISPLAY, LINE, 1));
+        moneyVal.setPadding(dp(8), dp(2), dp(8), dp(2));
         moneyVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         moneyVal.setTypeface(Typeface.DEFAULT_BOLD);
         moneyRow.addView(moneyVal);
@@ -430,11 +435,11 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
 
         // 3 colored 0-100% progress rows: Jobs, Trinkets, Tools
         card.addView(makeProgressRow("Jobs", s.jobsUnlocked, s.jobsTotal > 0 ? s.jobsTotal : 40,
-                Color.rgb(34, 184, 199), delta != null ? delta.jobs : 0, delta != null));
+                OLIVE, delta != null ? delta.jobs : 0, delta != null));
         card.addView(makeProgressRow("Trinkets", s.trinketsOwned, s.trinketsTotal > 0 ? s.trinketsTotal : 255,
-                Color.rgb(240, 180, 76), delta != null ? delta.trinkets : 0, delta != null));
+                AMBER, delta != null ? delta.trinkets : 0, delta != null));
         card.addView(makeProgressRow("Tools", s.toolsUnlocked, s.toolsTotal > 0 ? s.toolsTotal : 10,
-                Color.rgb(76, 194, 127), delta != null ? delta.tools : 0, delta != null));
+                PHOSPHOR, delta != null ? delta.tools : 0, delta != null));
 
         return card;
     }
@@ -442,13 +447,13 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
     private TextView makeDeltaBadge(String text, boolean positive) {
         TextView tv = new TextView(getContext());
         tv.setText(text);
-        tv.setTextColor(positive ? Color.rgb(110, 232, 158) : Color.rgb(255, 130, 130));
+        tv.setTextColor(positive ? PHOSPHOR : Color.rgb(255, 130, 130));
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setPadding(dp(6), dp(2), dp(6), dp(2));
         tv.setBackground(cardBg(
                 positive ? Color.rgb(20, 56, 36) : Color.rgb(66, 22, 28),
-                positive ? Color.rgb(76, 194, 127) : Color.rgb(255, 92, 92), 1));
+                positive ? PHOSPHOR : Color.rgb(255, 92, 92), 1));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = dp(8);
@@ -472,7 +477,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
 
         TextView lbl = new TextView(getContext());
         lbl.setText(String.format(Locale.US, "%s  %d/%d", label, count, total));
-        lbl.setTextColor(Color.rgb(230, 236, 248));
+        lbl.setTextColor(INK);
         lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         row.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -494,7 +499,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         // Colored horizontal bar track + fill
         LinearLayout track = new LinearLayout(getContext());
         track.setOrientation(LinearLayout.HORIZONTAL);
-        track.setBackground(cardBg(Color.rgb(32, 42, 62), Color.rgb(32, 42, 62), 0));
+        track.setBackground(cardBg(METAL, METAL, 0));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6));
         tlp.topMargin = dp(3);
         if (pct > 0) {
@@ -588,7 +593,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
 
         Button syncBtn = makeBtn(
                 serverOnline ? "Sync with another device" : "Sync with another device (Offline)",
-                Color.rgb(12, 134, 150), Color.WHITE);
+                OLIVE, DARK_INK);
         syncBtn.setEnabled(serverOnline);
         syncBtn.setOnClickListener(v -> {
             clearError();
@@ -602,7 +607,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         syncBtn.requestFocus();
 
         if (engine.readBackupSummary() != null) {
-            Button restoreBtn = makeBtn("Restore previous safety backup", Color.rgb(42, 54, 82), Color.WHITE);
+            Button restoreBtn = makeBtn("Restore previous safety backup", METAL, Color.WHITE);
             restoreBtn.setOnClickListener(v -> new AlertDialog.Builder(getContext())
                     .setTitle("Restore previous backup?")
                     .setMessage("This will restore your local save from the automatic backup made before the last transfer.")
@@ -630,11 +635,11 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         LinearLayout card = new LinearLayout(getContext());
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(12), dp(14), dp(12));
-        card.setBackground(cardBg(Color.rgb(18, 24, 38), Color.rgb(52, 68, 98), 1));
+        card.setBackground(cardBg(PANEL, LINE, 1));
 
         TextView head = new TextView(getContext());
         head.setText("Paired devices");
-        head.setTextColor(Color.rgb(34, 184, 199));
+        head.setTextColor(OLIVE);
         head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         head.setTypeface(Typeface.DEFAULT_BOLD);
         card.addView(head);
@@ -643,14 +648,14 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         if (peers.isEmpty()) {
             TextView note = new TextView(getContext());
             note.setText("This device doesn't know any other devices yet. Press '+ Add new device' to pair once.");
-            note.setTextColor(Color.rgb(176, 190, 218));
+            note.setTextColor(MUTED);
             note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             note.setPadding(0, dp(8), 0, dp(10));
             card.addView(note);
         } else {
             TextView hint = new TextView(getContext());
             hint.setText("Select a device to start syncing (open Sync on the other device too):");
-            hint.setTextColor(Color.rgb(156, 170, 198));
+            hint.setTextColor(MUTED);
             hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             hint.setPadding(0, dp(4), 0, dp(8));
             card.addView(hint);
@@ -663,7 +668,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 rlp.bottomMargin = dp(8);
 
-                Button connBtn = makeBtn("Sync with " + peer.name, Color.rgb(24, 96, 126), Color.WHITE);
+                Button connBtn = makeBtn("Sync with " + peer.name, MOSS, Color.WHITE);
                 connBtn.setEnabled(serverOnline);
                 connBtn.setOnClickListener(v -> {
                     clearError();
@@ -697,7 +702,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
 
         LinearLayout actions = new LinearLayout(getContext());
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        Button addBtn = makeBtn("+ Add new device", Color.rgb(42, 148, 86), Color.WHITE);
+        Button addBtn = makeBtn("+ Add new device", OLIVE, DARK_INK);
         addBtn.setEnabled(serverOnline);
         addBtn.setOnClickListener(v -> {
             clearError();
@@ -712,7 +717,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         actions.addView(addBtn, alp);
         if (firstFocus == null) firstFocus = addBtn;
 
-        Button backBtn = makeBtn("Back", Color.rgb(42, 54, 82), Color.WHITE);
+        Button backBtn = makeBtn("Back", METAL, Color.WHITE);
         backBtn.setOnClickListener(v -> {
             stage = Stage.HOME;
             renderStage();
@@ -733,35 +738,35 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         LinearLayout left = new LinearLayout(getContext());
         left.setOrientation(LinearLayout.VERTICAL);
         left.setPadding(dp(14), dp(12), dp(14), dp(12));
-        left.setBackground(cardBg(Color.rgb(18, 24, 38), Color.rgb(52, 68, 98), 1));
+        left.setBackground(cardBg(PANEL, LINE, 1));
 
         TextView lTitle = new TextView(getContext());
         lTitle.setText("Your pairing code");
-        lTitle.setTextColor(Color.rgb(34, 184, 199));
+        lTitle.setTextColor(OLIVE);
         lTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         lTitle.setTypeface(Typeface.DEFAULT_BOLD);
         left.addView(lTitle);
 
         TextView lHint = new TextView(getContext());
         lHint.setText("Enter this code on your other device:");
-        lHint.setTextColor(Color.rgb(156, 170, 198));
+        lHint.setTextColor(MUTED);
         lHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         lHint.setPadding(0, dp(4), 0, dp(8));
         left.addView(lHint);
 
         generatedCodeText = new TextView(getContext());
         generatedCodeText.setText(generatedCode.isEmpty() ? "..." : generatedCode);
-        generatedCodeText.setTextColor(Color.rgb(110, 232, 158));
+        generatedCodeText.setTextColor(PHOSPHOR);
         generatedCodeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
         generatedCodeText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         generatedCodeText.setGravity(Gravity.CENTER);
         generatedCodeText.setPadding(dp(8), dp(12), dp(8), dp(12));
-        generatedCodeText.setBackground(cardBg(Color.rgb(12, 18, 30), Color.rgb(46, 62, 92), 1));
+        generatedCodeText.setBackground(cardBg(DISPLAY, LINE, 1));
         left.addView(generatedCodeText);
 
         TextView lFoot = new TextView(getContext());
         lFoot.setText("Expires in 5 minutes. Both devices stay paired permanently once confirmed.");
-        lFoot.setTextColor(Color.rgb(138, 152, 180));
+        lFoot.setTextColor(MUTED);
         lFoot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         lFoot.setPadding(0, dp(8), 0, 0);
         left.addView(lFoot);
@@ -770,18 +775,18 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         LinearLayout right = new LinearLayout(getContext());
         right.setOrientation(LinearLayout.VERTICAL);
         right.setPadding(dp(14), dp(12), dp(14), dp(12));
-        right.setBackground(cardBg(Color.rgb(18, 24, 38), Color.rgb(34, 184, 199), 1));
+        right.setBackground(cardBg(PANEL, OLIVE, 1));
 
         TextView rTitle = new TextView(getContext());
         rTitle.setText("Or enter other device's code");
-        rTitle.setTextColor(Color.rgb(34, 184, 199));
+        rTitle.setTextColor(OLIVE);
         rTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         rTitle.setTypeface(Typeface.DEFAULT_BOLD);
         right.addView(rTitle);
 
         TextView rHint = new TextView(getContext());
         rHint.setText("Gamepad: D-Pad Left/Right selects slot, Up/Down picks char, A advances.");
-        rHint.setTextColor(Color.rgb(156, 170, 198));
+        rHint.setTextColor(MUTED);
         rHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         rHint.setPadding(0, dp(3), 0, dp(8));
         right.addView(rHint);
@@ -795,7 +800,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
             if (i == 3) {
                 TextView dash = new TextView(getContext());
                 dash.setText("-");
-                dash.setTextColor(Color.rgb(148, 160, 186));
+                dash.setTextColor(MUTED);
                 dash.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
                 dash.setPadding(dp(4), 0, dp(4), 0);
                 slotsRow.addView(dash);
@@ -807,7 +812,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
             slotBtn.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
             slotBtn.setPadding(0, 0, 0, 0);
             slotBtn.setFocusable(true);
-            slotBtn.setBackground(focusableBg(Color.rgb(14, 20, 34), Color.rgb(60, 78, 112), 8));
+            slotBtn.setBackground(focusableBg(DISPLAY, LINE, 8));
             slotBtn.setOnClickListener(v -> {
                 cycleCodeSlot(idx, 1);
             });
@@ -869,14 +874,14 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
 
         codeEditText = new EditText(getContext());
         codeEditText.setHint("Or type 6-char code...");
-        codeEditText.setHintTextColor(Color.rgb(120, 134, 160));
+        codeEditText.setHintTextColor(MUTED);
         codeEditText.setTextColor(Color.WHITE);
         codeEditText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         codeEditText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         codeEditText.setSingleLine(true);
         codeEditText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         codeEditText.setFilters(new InputFilter[]{new InputFilter.LengthFilter(7)});
-        codeEditText.setBackground(cardBg(Color.rgb(12, 18, 30), Color.rgb(54, 70, 102), 1));
+        codeEditText.setBackground(cardBg(DISPLAY, LINE, 1));
         codeEditText.setPadding(dp(10), dp(8), dp(10), dp(8));
         codeEditText.setText(getEnteredCode());
         codeEditText.addTextChangedListener(new TextWatcher() {
@@ -896,7 +901,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         elp.rightMargin = dp(8);
         inputRow.addView(codeEditText, elp);
 
-        applyCodeBtn = makeBtn("Apply", Color.rgb(42, 148, 86), Color.WHITE);
+        applyCodeBtn = makeBtn("Apply", OLIVE, DARK_INK);
         applyCodeBtn.setOnClickListener(v -> {
             String code = getEnteredCode();
             if (code.length() == 6) {
@@ -913,7 +918,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
 
         stageContainer.addView(buildResponsivePair(left, right));
 
-        Button cancelBtn = makeBtn("Cancel", Color.rgb(52, 62, 86), Color.WHITE);
+        Button cancelBtn = makeBtn("Cancel", METAL, Color.WHITE);
         cancelBtn.setOnClickListener(v -> {
             engine.disconnect();
             stage = Stage.DEVICES;
@@ -963,7 +968,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
             if (codeSlots[i] == ' ') allFilled = false;
             if (slotButtons[i] != null) {
                 slotButtons[i].setText(codeSlots[i] == ' ' ? "_" : String.valueOf(codeSlots[i]));
-                slotButtons[i].setTextColor(codeSlots[i] == ' ' ? Color.rgb(130, 146, 176) : Color.WHITE);
+                slotButtons[i].setTextColor(codeSlots[i] == ' ' ? MUTED : Color.WHITE);
             }
         }
         if (applyCodeBtn != null) {
@@ -976,18 +981,18 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setPadding(dp(18), dp(16), dp(18), dp(16));
-        card.setBackground(cardBg(Color.rgb(18, 24, 38), Color.rgb(34, 184, 199), 2));
+        card.setBackground(cardBg(PANEL, OLIVE, 2));
 
         TextView head = new TextView(getContext());
         head.setText("Pairing with " + peerDevice);
-        head.setTextColor(Color.rgb(34, 184, 199));
+        head.setTextColor(OLIVE);
         head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         head.setTypeface(Typeface.DEFAULT_BOLD);
         card.addView(head);
 
         TextView hint = new TextView(getContext());
         hint.setText("Confirm this 4-digit security code matches on both devices.\nBoth devices will stay paired permanently.");
-        hint.setTextColor(Color.rgb(190, 204, 232));
+        hint.setTextColor(MUTED);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(0, dp(8), 0, dp(10));
@@ -995,7 +1000,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
 
         TextView sas = new TextView(getContext());
         sas.setText(sasCode);
-        sas.setTextColor(Color.rgb(110, 232, 158));
+        sas.setTextColor(PHOSPHOR);
         sas.setTextSize(TypedValue.COMPLEX_UNIT_SP, 38);
         sas.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         sas.setPadding(dp(18), dp(8), dp(18), dp(14));
@@ -1003,7 +1008,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
 
         LinearLayout row = new LinearLayout(getContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
-        Button okBtn = makeBtn("Confirm & Pair", Color.rgb(42, 148, 86), Color.WHITE);
+        Button okBtn = makeBtn("Confirm & Pair", OLIVE, DARK_INK);
         okBtn.setOnClickListener(v -> {
             okBtn.setEnabled(false);
             engine.approvePairing(true); // Always pair permanently by default
@@ -1029,23 +1034,23 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         LinearLayout card = new LinearLayout(getContext());
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
-        card.setBackground(cardBg(Color.rgb(18, 24, 38), Color.rgb(52, 68, 98), 1));
+        card.setBackground(cardBg(PANEL, LINE, 1));
 
         TextView head = new TextView(getContext());
         head.setText("Connecting to " + peerDevice + "...");
-        head.setTextColor(Color.rgb(34, 184, 199));
+        head.setTextColor(OLIVE);
         head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         head.setTypeface(Typeface.DEFAULT_BOLD);
         card.addView(head);
 
         TextView note = new TextView(getContext());
         note.setText("Open Memory Card Sync on " + peerDevice + " and select this device to begin.");
-        note.setTextColor(Color.rgb(176, 190, 218));
+        note.setTextColor(MUTED);
         note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         note.setPadding(0, dp(8), 0, dp(14));
         card.addView(note);
 
-        Button cancelBtn = makeBtn("Cancel", Color.rgb(52, 62, 86), Color.WHITE);
+        Button cancelBtn = makeBtn("Cancel", METAL, Color.WHITE);
         cancelBtn.setOnClickListener(v -> {
             engine.disconnect();
             stage = Stage.DEVICES;
@@ -1098,9 +1103,8 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
             recvLabel = "Receive save from " + (peerDevice.isEmpty() ? "remote" : peerDevice);
         }
 
-        Button recvBtn = makeBtn(recvLabel,
-                (delta != null && delta.isPureUpgrade) ? Color.rgb(42, 148, 86) : Color.rgb(12, 134, 150),
-                Color.WHITE);
+        boolean upgrade = delta != null && delta.isPureUpgrade;
+        Button recvBtn = makeBtn(recvLabel, upgrade ? OLIVE : MOSS, upgrade ? DARK_INK : INK);
         recvBtn.setEnabled(canReceive);
         recvBtn.setOnClickListener(v -> {
             if (!canReceive) return;
@@ -1138,7 +1142,7 @@ public final class MemoryCardView extends FrameLayout implements MemoryCardEngin
         rlp.rightMargin = dp(8);
         actions.addView(recvBtn, rlp);
 
-        Button discBtn = makeBtn("Disconnect", Color.rgb(52, 62, 86), Color.WHITE);
+        Button discBtn = makeBtn("Disconnect", METAL, Color.WHITE);
         discBtn.setOnClickListener(v -> {
             engine.disconnect();
             stage = Stage.DEVICES;

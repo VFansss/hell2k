@@ -70,3 +70,34 @@ test("cached and missing ISOs both wait for user input", async () => {
     expect(starts()).toBe(0);
   }
 });
+
+test("web save sync is blocked in debug mode and stays blocked until a fresh session", () => {
+  const script = readFileSync(new URL("../../web/scripts/portal.js", import.meta.url), "utf-8");
+  const gate = script.slice(script.indexOf("window.hell2kSaveSyncAllowed ="), script.indexOf("function applyExtraOptions()"));
+  const button = { disabled: false };
+  const prefs = { debugMode: true };
+  const window = {
+    hell2kMemoryCardOpen: true,
+    hell2kCloseMemoryCard() { this.hell2kMemoryCardOpen = false; },
+  };
+  const context = {
+    window, prefs, gameHasStarted: false, debugSaveSyncLocked: false,
+    document: { getElementById: (id: string) => id === "memory-card-btn" ? button : null },
+  };
+  vm.runInNewContext(gate, context);
+  const update = () => vm.runInNewContext("updateSaveSyncAvailability()", context);
+  update();
+  expect(button.disabled).toBe(true);
+  expect(window.hell2kMemoryCardOpen).toBe(false);
+
+  prefs.debugMode = false;
+  update();
+  expect(button.disabled).toBe(false);
+
+  context.gameHasStarted = true;
+  prefs.debugMode = true;
+  update();
+  prefs.debugMode = false;
+  update();
+  expect(button.disabled).toBe(true);
+});

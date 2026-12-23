@@ -296,6 +296,7 @@ void test_wtf_hooks() {
     CHECK(m.load32(save_buf + 0x10u) == 999999u, "debug mode writes max money to SaveData buffer");
     CHECK(m.load32(save_buf + 0x20u) == 0xFFFFFFFFu && m.load32(save_buf + 0x30u) == 0xFFFFFFFFu,
           "debug mode unlocks all jobs and tools bitmasks");
+    hooks.set_debug_mode(false);
 
     // Custom System submenu: Row 0 (anim 6) cycles RES 1X..4X, Row 1 (anim 7) toggles SKIP INTRO: OFF/ON,
     // Row 2 (anim 8) opens SAVE SYNC, Row 3 (anim 9) opens Change Profile (CEditProfile).
@@ -326,6 +327,19 @@ void test_wtf_hooks() {
           "consumes Cross on SAVE SYNC Row 2 while keeping Down navigation to Row 3");
     CHECK(hooks.consume_save_sync_requested(), "Cross on Row 2 triggers save sync request");
     CHECK(!hooks.consume_save_sync_requested(), "save sync request is consumed once");
+    btns = 0u;
+    (void)hooks.filter_system_menu_input(m, btns);
+    btns = 0x4000u;
+    (void)hooks.filter_system_menu_input(m, btns);
+    hooks.set_debug_mode(true);
+    CHECK(!hooks.consume_save_sync_requested(), "debug mode blocks pending save sync");
+    btns = 0u;
+    (void)hooks.filter_system_menu_input(m, btns);
+    btns = 0x4040u;
+    CHECK(hooks.filter_system_menu_input(m, btns) && btns == 0x0040u,
+          "debug mode consumes Cross on the disabled save sync row");
+    CHECK(!hooks.consume_save_sync_requested(), "debug mode cannot request save sync");
+    hooks.set_debug_mode(false);
     btns = 0u;
     (void)hooks.filter_system_menu_input(m, btns); // release Cross
     m.store32(fake_model + 112u, 9u); // Row 3: CHANGE PROFILE

@@ -521,7 +521,6 @@ int main(int argc, char **argv) {
         const std::uint32_t load_base = psprecomp::kDefaultPspUserLoadBase;
 #ifndef __ANDROID__
         hell2k::MemoryCardController mc_ctrl;
-        mc_ctrl.configure(memstick_root, settings_path.parent_path(), relay_url);
         hell2k::MemoryCardOverlay mc_ui;
         int last_applied_saves = 0;
 #endif
@@ -618,7 +617,10 @@ int main(int argc, char **argv) {
                 }
                 (void)wtf_hooks.apply_debug_patches(rt.memory());
                 play_debug_chime();
-#ifndef __ANDROID__
+#ifdef __ANDROID__
+                g_save_sync_requested.store(false, std::memory_order_relaxed);
+#else
+                if (mc_ui.is_open()) mc_ui.close(mc_ctrl);
                 update_window_title(window, wtf_cfg, g_last_fps.load(std::memory_order_relaxed));
 #endif
                 std::cerr << "[hell2k-sdl3] DEBUG MODE activated via " << trigger
@@ -645,9 +647,8 @@ int main(int argc, char **argv) {
                     if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && ev.key.scancode == SDL_SCANCODE_F2) {
                         if (mc_ui.is_open()) {
                             mc_ui.close(mc_ctrl);
-                        } else {
-                            mc_ctrl.configure(wtf_cfg.debug_mode && !ms_explicit ? debug_memstick_root : memstick_root,
-                                              settings_path.parent_path(), relay_url);
+                        } else if (!wtf_hooks.config().debug_mode) {
+                            mc_ctrl.configure(memstick_root, settings_path.parent_path(), relay_url);
                             mc_ui.open(mc_ctrl);
                         }
                         continue;
@@ -771,8 +772,7 @@ int main(int argc, char **argv) {
 #ifdef __ANDROID__
                     g_save_sync_requested.store(true, std::memory_order_relaxed);
 #else
-                    mc_ctrl.configure(wtf_cfg.debug_mode && !ms_explicit ? debug_memstick_root : memstick_root,
-                                      settings_path.parent_path(), relay_url);
+                    mc_ctrl.configure(memstick_root, settings_path.parent_path(), relay_url);
                     mc_ui.open(mc_ctrl);
                     continue;
 #endif
