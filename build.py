@@ -1111,12 +1111,17 @@ COMMANDS: dict[str, list[Command]] = {
                 functools.partial(dev_options, lan=True, build="web-private"), private=True),
     ],
     "install": [
-        Command("tools", "Install - Find missing tools", cmd_install_tools),
-        Command("framework", "Install - PSPRecomp + patches", cmd_install_framework),
-        Command("recompiler", "Install - Recompiler", cmd_install_recompiler),
-        Command("web-tools", "Install - Vite", cmd_install_web_tools),
-        Command("game", "Install - Game files from your ISO", cmd_install_game, iso_option),
-        Command("game-code", "Install - Recompiled game code", cmd_install_game_code, game_code_options),
+        Command("public", "Install - All for the public builds",
+                chain=("install tools", "install framework", "install web-tools")),
+        Command("private", "Install - All for the private builds, from your ISO",
+                chain=("install public", "install recompiler", "install game", "install game-code")),
+        # Single steps, for the pipeline and for repeating only one.
+        Command("tools", "Install - Find missing tools", cmd_install_tools, menu=False),
+        Command("framework", "Install - PSPRecomp + patches", cmd_install_framework, menu=False),
+        Command("recompiler", "Install - Recompiler", cmd_install_recompiler, menu=False),
+        Command("web-tools", "Install - Vite", cmd_install_web_tools, menu=False),
+        Command("game", "Install - Game files from your ISO", cmd_install_game, iso_option, menu=False),
+        Command("game-code", "Install - Recompiled game code", cmd_install_game_code, game_code_options, menu=False),
     ],
     "check": [
         Command("legal", "Check - Legal", cmd_check_legal, paths_argument),
@@ -1137,16 +1142,12 @@ COMMANDS: dict[str, list[Command]] = {
         *per_system("build-run-{}", "Run fresh {} build", chain=("build {}", "run {}")),
         Command("build-run-dev", "Run fresh web build", chain=("build web", "run dev")),
         Command("check-all", "All checks", chain=("check legal", "check cpp", "check python", "check server")),
-        Command("install-public", "Prepare for the public builds",
-                chain=("install tools", "install framework", "install web-tools")),
-        Command("install-private", "Prepare for the private builds",
-                chain=("install framework", "install recompiler", "install game", "install game-code")),
     ],
 }
 
 # Names used before 2026-12-23. They only point to the new ones.
 OLD_NAMES = {
-    "dev": "run dev", "serve": "run web", "test": "chain check-all", "setup": "chain install-public",
+    "dev": "run dev", "serve": "run web", "test": "chain check-all", "setup": "install public",
     "extract": "install game", "recomp": "install game-code", "publish-check": "check legal", "info": "project info",
     "release-notes": "project release-notes",
 }

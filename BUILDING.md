@@ -13,7 +13,7 @@ No WSL2 or Bash scripts required. All orchestration runs via Python 3 stdlib ([b
 
 Run `py build.py` for a menu, or `py build.py <category> <command>`. On macOS and Linux use `python3`. `--help` after a command shows its options.
 
-The first time: `py build.py chain install-public`, then `py build.py chain build-run-dev` for the browser or `py build.py chain build-run-windows` for the desktop.
+The first time: `py build.py install public`, then `py build.py chain build-run-dev` for the browser or `py build.py chain build-run-windows` for the desktop.
 
 ### Build
 
@@ -44,12 +44,16 @@ The first time: `py build.py chain install-public`, then `py build.py chain buil
 
 | Command | What it does |
 | --- | --- |
+| `build.py install public` | Everything the public builds need |
+| `build.py install private` | Everything the private builds need too, starting from your ISO |
 | `build.py install tools` | Say which tools are missing and how to install them |
 | `build.py install framework` | Fetch the `src/third_party/PSPRecomp` submodule and apply `patches/` inside it |
 | `build.py install recompiler` | Build `psp_recomp`, needed only for private builds |
 | `build.py install web-tools` | Install Vite |
 | `build.py install game` | Extract your ISO into `work/disc/` (`--iso <path>`) |
 | `build.py install game-code` | Recompile the extracted game into `work/generated/` (`--clean`) |
+
+The first two are in the menu and run the others in order. The single steps are for the pipeline, or for repeating only one.
 
 ### Check
 
@@ -77,8 +81,6 @@ The first time: `py build.py chain install-public`, then `py build.py chain buil
 | `build.py chain build-run-windows` | `build windows`, `run windows` |
 | `build.py chain build-run-dev` | `build web`, `run dev` |
 | `build.py chain check-all` | Every `check` command. Run it before committing |
-| `build.py chain install-public` | Everything the public builds need |
-| `build.py chain install-private` | Everything the private builds need, starting from your ISO |
 | `build.py chain for-testing` | The builds listed under `testing` |
 | `build.py chain for-release` | `check-all`, then the builds listed under `release` |
 | `build.py chain for-private` | **(! Do not redistribute)** The builds listed under `private` |

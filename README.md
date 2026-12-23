@@ -151,7 +151,7 @@ All build orchestration runs natively on **Windows, macOS, and Linux** using std
 py build.py
 
 # 1. Fetch patched PSPRecomp and the web tools
-py build.py chain install-public
+py build.py install public
 
 # 2. Build the WebAssembly player (0 bytes of game data) and open it
 py build.py chain build-run-dev
