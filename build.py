@@ -41,6 +41,9 @@ TOOLS_BUILD_DIR = WORK_DIR / "build-tools"
 DISC_DIR = WORK_DIR / "disc"
 BOOT_BIN = DISC_DIR / "PSP_GAME" / "SYSDIR" / "BOOT.BIN"
 GENERATED_DIR = WORK_DIR / "generated" / "hell2k"
+# Written last: without them the work was interrupted, and it starts again.
+DISC_MANIFEST = WORK_DIR / "disc_manifest.json"
+GENERATED_DONE = WORK_DIR / "generated" / "complete"
 BUILD_DIR = ROOT / "build"
 PRIVATE_DIR = BUILD_DIR / "private"
 PRIVATE_MARK = "(! Do not redistribute)"
@@ -546,17 +549,23 @@ def cmd_release_notes(args: argparse.Namespace) -> int:
 
 # ---- build ---------------------------------------------------------------------------------
 
+def install(name: str) -> None:
+    """Commands prepare what they need by themselves. Only programs to install on the computer are left to you."""
+    print(f"[build.py] === needed first: install {name} ===", flush=True)
+    if main(["install", name]) != 0:
+        raise ToolError(f"stopped at 'install {name}'")
+
+
 def need_framework() -> None:
-    state = framework_state()
-    if state != "ready":
-        raise ToolError(f"PSPRecomp is {state}: run 'build.py install framework'")
+    if framework_state() != "ready":
+        install("framework")
 
 
 def need_game(code: bool = False) -> None:
-    if not BOOT_BIN.is_file():
-        raise ToolError("the extracted game is missing: run 'build.py install game'")
-    if code and not (GENERATED_DIR / "generated_registry.cpp").is_file():
-        raise ToolError("the recompiled game code is missing: run 'build.py install game-code'")
+    if not (BOOT_BIN.is_file() and DISC_MANIFEST.is_file()):
+        install("game")
+    if code and not GENERATED_DONE.is_file():
+        install("game-code")
 
 
 def preset_dir(preset: str) -> Path:
@@ -824,7 +833,7 @@ def cmd_run_dev(args: argparse.Namespace) -> int:
     """Vite: the page and its scripts reload while you edit them. HTTPS for other devices, which threads need."""
     folder = web_folder(preset_dir(WEB_PRESETS[args.build]), args.build)
     if not (ROOT / "node_modules").is_dir():
-        raise ToolError("Vite is missing: run 'build.py install web-tools'")
+        install("web-tools")
     need_ports(args.port)
     https = args.https or args.lan
 
@@ -930,8 +939,8 @@ def cmd_install_game(args: argparse.Namespace) -> int:
     iso = next((path for path in candidates if path.is_file()), None)
     if iso is None:
         raise ToolError(f"ISO not found: {args.iso}" if args.iso else
-                        "no WTF ISO found: pass --iso <path> to your legal copy of WTF: Work Time Fun (USA)")
-    entries = iso_extract.extract_iso(iso, DISC_DIR, write_manifest=WORK_DIR / "disc_manifest.json")
+                        "no WTF ISO found: run 'build.py install game --iso <path>' with your legal copy of WTF: Work Time Fun (USA)")
+    entries = iso_extract.extract_iso(iso, DISC_DIR, write_manifest=DISC_MANIFEST)
     return done(f"Extracted {len(entries)} files", DISC_DIR)
 
 
@@ -939,8 +948,9 @@ def cmd_install_game_code(args: argparse.Namespace) -> int:
     """Translate the game's own code into C++, for the private builds."""
     codegen = TOOLS_BUILD_DIR / f"psp_recomp{EXE}"
     if not codegen.is_file():
-        raise ToolError("the recompiler is missing: run 'build.py install recompiler'")
+        install("recompiler")
     need_game()
+    GENERATED_DONE.unlink(missing_ok=True)
     if args.clean and GENERATED_DIR.exists():
         shutil.rmtree(GENERATED_DIR)
     GENERATED_DIR.mkdir(parents=True, exist_ok=True)
@@ -948,6 +958,7 @@ def cmd_install_game_code(args: argparse.Namespace) -> int:
     overlays = GENERATED_DIR.parent / "overlays"
     run([sys.executable, str(ROOT / "tools" / "recomp_overlays.py"), "--disc", str(DISC_DIR), "--recomp", str(codegen),
          "--out", str(overlays), *(["--clean"] if args.clean else [])])
+    GENERATED_DONE.touch()
     return done("PRIVATE game code is ready", GENERATED_DIR.parent)
 
 
@@ -1003,7 +1014,7 @@ def cmd_info(_args: argparse.Namespace) -> int:
     print("[build.py] Local state (gitignored):")
     print(f"    framework  {framework_state()}")
     print(f"    game       {'ready' if BOOT_BIN.is_file() else 'missing'}")
-    print(f"    game code  {'ready' if (GENERATED_DIR / 'generated_registry.cpp').is_file() else 'missing'}")
+    print(f"    game code  {'ready' if GENERATED_DONE.is_file() else 'missing'}")
     print(f"    Vite       {'ready' if (ROOT / 'node_modules').is_dir() else 'missing'}")
     return 0
 
@@ -1111,12 +1122,8 @@ COMMANDS: dict[str, list[Command]] = {
                 functools.partial(dev_options, lan=True, build="web-private"), private=True),
     ],
     "install": [
-        Command("public", "Install - All for the public builds",
-                chain=("install tools", "install framework", "install web-tools")),
-        Command("private", "Install - All for the private builds, from your ISO",
-                chain=("install public", "install recompiler", "install game", "install game-code")),
-        # Single steps, for the pipeline and for repeating only one.
-        Command("tools", "Install - Find missing tools", cmd_install_tools, menu=False),
+        Command("tools", "Install - Find missing tools", cmd_install_tools),
+        # Builds run these by themselves when needed. Here to repeat one, or to give it options.
         Command("framework", "Install - PSPRecomp + patches", cmd_install_framework, menu=False),
         Command("recompiler", "Install - Recompiler", cmd_install_recompiler, menu=False),
         Command("web-tools", "Install - Vite", cmd_install_web_tools, menu=False),
@@ -1147,7 +1154,7 @@ COMMANDS: dict[str, list[Command]] = {
 
 # Names used before 2026-12-23. They only point to the new ones.
 OLD_NAMES = {
-    "dev": "run dev", "serve": "run web", "test": "chain check-all", "setup": "install public",
+    "dev": "run dev", "serve": "run web", "test": "chain check-all", "setup": "install tools",
     "extract": "install game", "recomp": "install game-code", "publish-check": "check legal", "info": "project info",
     "release-notes": "project release-notes",
 }

@@ -13,7 +13,7 @@ No WSL2 or Bash scripts required. All orchestration runs via Python 3 stdlib ([b
 
 Run `py build.py` for a menu, or `py build.py <category> <command>`. On macOS and Linux use `python3`. `--help` after a command shows its options.
 
-The first time: `py build.py install public`, then `py build.py chain build-run-dev` for the browser or `py build.py chain build-run-windows` for the desktop.
+Start with `py build.py chain build-run-dev` for the browser or `py build.py chain build-run-windows` for the desktop. Each command prepares what it needs by itself, private builds included if your ISO is in `work/`, named `WTF - Work Time Fun (USA).iso`. If a program is missing on your computer, `py build.py install tools` says how to install it.
 
 ### Build
 
@@ -44,8 +44,6 @@ The first time: `py build.py install public`, then `py build.py chain build-run-
 
 | Command | What it does |
 | --- | --- |
-| `build.py install public` | Everything the public builds need |
-| `build.py install private` | Everything the private builds need too, starting from your ISO |
 | `build.py install tools` | Say which tools are missing and how to install them |
 | `build.py install framework` | Fetch the `src/third_party/PSPRecomp` submodule and apply `patches/` inside it |
 | `build.py install recompiler` | Build `psp_recomp`, needed only for private builds |
@@ -53,7 +51,7 @@ The first time: `py build.py install public`, then `py build.py chain build-run-
 | `build.py install game` | Extract your ISO into `work/disc/` (`--iso <path>`) |
 | `build.py install game-code` | Recompile the extracted game into `work/generated/` (`--clean`) |
 
-The first two are in the menu and run the others in order. The single steps are for the pipeline, or for repeating only one.
+Only `tools` is in the menu: builds run the others when needed. Use them to repeat a step or to give it options, such as the path of your ISO.
 
 ### Check
 

@@ -28,7 +28,7 @@ class BuildCliTests(unittest.TestCase):
                 for step in command.chain:
                     parser.parse_args(step.split())
 
-    def test_builds_stop_when_the_patches_change(self) -> None:
+    def test_builds_patch_again_when_the_patches_change(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             framework, patch = Path(folder) / "PSPRecomp", Path(folder) / "0001.patch"
             patch.write_bytes(b"one\n")
@@ -44,7 +44,10 @@ class BuildCliTests(unittest.TestCase):
                 patch.write_bytes(b"one\r\n")
                 self.assertEqual(build.framework_state(), "ready", "line endings do not matter")
                 patch.write_bytes(b"two\n")
-                with self.assertRaises(build.ToolError):
+                with mock.patch.object(build, "main", return_value=0) as run:
+                    build.need_framework()
+                run.assert_called_once_with(["install", "framework"])
+                with mock.patch.object(build, "main", return_value=1), self.assertRaises(build.ToolError):
                     build.need_framework()
 
     def test_menu_shows_only_this_system(self) -> None:
