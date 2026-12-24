@@ -28,7 +28,7 @@ Load the classic portal script before Emscripten's generated script so the runti
 
 ## Adapting the portal to another game
 
-1. **Set project identity.** Update the game and project names, the expected game data label, and the repository URL in `web-portal.json`. Review the About and download sections for platform, licensing, and compatibility details.
+1. **Set project identity.** Update the game and project names, the expected game data label, and the repository URL in `web-portal.json`. Replace `donationUrl` with your own link, or leave it empty to hide the line: **as copied, it sends donations to hell2k's author.** Review the About and download sections for platform, licensing, and compatibility details.
 2. **Choose the available features.** Toggle native downloads, Memory Card Sync, and the Firefox and mobile notices for the target build. The mobile notice requires native downloads. Turning off Memory Card Sync keeps local save status and ZIP backups available.
 3. **Create a theme.** Set `theme` to an empty string to preview the base portal. Add a stylesheet in `web/themes/`, select it by filename stem, and set `themeColor` for browser chrome. Build on the palette variables in `portal.css`. Keep project-specific typography, materials, colors, and ornament in the theme, and shared layout and interaction states in the base stylesheet. Update the manifest for project artwork and icons.
 4. **Adapt the runtime boundary.** Check the start export, canvas dimensions, game data format and validation, boot paths, OPFS key, save path and parser, sync integration, and control mappings. Adapt or replace the data bridge for the target runtime.

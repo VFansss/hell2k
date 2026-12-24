@@ -206,7 +206,7 @@ public final class GameFiles {
         ms0Dir(ctx);
     }
 
-    private static void deleteRecursive(File f) {
+    static void deleteRecursive(File f) {
         if (f == null || !f.exists()) return;
         if (f.isDirectory()) {
             File[] children = f.listFiles();

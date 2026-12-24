@@ -60,6 +60,7 @@ class WebPortalTests(unittest.TestCase):
         html = self.configure()
         self.assertIn('href="./styles/theme.css"', html)
         self.assertIn("{{{ SCRIPT }}}", html)
+        self.assertIn(f'<a href="{self.config["donationUrl"]}"', html)
         self.assertEqual(
             self.install(),
             {*self.assets, "index.html", "index.js", "index.wasm", "styles/theme.css"},
@@ -68,11 +69,12 @@ class WebPortalTests(unittest.TestCase):
     def test_feature_switches_and_theme_free_build(self):
         self.config.update(
             theme="", projectName='Test & "Play"', nativeDownloads=False,
-            memoryCardSync=False, firefoxNotice=False, mobileNotice=False,
+            memoryCardSync=False, firefoxNotice=False, mobileNotice=False, donationUrl="",
         )
         html = self.configure()
         self.assertIn("Test &amp; &quot;Play&quot;", html)
         for attribute in ("native-downloads", "memory-card-sync", "firefox-notice", "mobile-notice"):
             self.assertIn(f'data-{attribute}="false"', html)
+        self.assertIn('data-donation-url=""', html)  # the style hides the donation line
         self.assertNotIn("styles/theme.css", html)
         self.assertNotIn("styles/theme.css", self.install())

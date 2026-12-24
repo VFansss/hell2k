@@ -6,6 +6,7 @@
   "discVersion": "v1.01",
   "isoLabel": "WTF (USA).iso",
   "repository": "https://github.com/VFansss/hell2k",
+  "donationUrl": "https://paypal.me/VFansss",
   "theme": "wtf",
   "themeColor": "#202223",
   "nativeDownloads": true,

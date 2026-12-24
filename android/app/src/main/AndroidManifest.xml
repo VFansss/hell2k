@@ -38,5 +38,17 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" />
+
+        <!-- Only Android's file picker holds MANAGE_DOCUMENTS; other apps reach what the player picks there. -->
+        <provider
+            android:name=".SaveDocumentsProvider"
+            android:authorities="${applicationId}.saves"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
     </application>
 </manifest>

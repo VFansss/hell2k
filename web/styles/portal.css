@@ -79,6 +79,7 @@ kbd {
   border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 6px;
   background: var(--kbd); color: var(--text); text-align: center; font-size: 0.85em;
 }
+html[data-donation-url=""] [data-feature="donation"],
 html[data-native-downloads="false"] [data-feature="native-downloads"],
 html[data-memory-card-sync="false"] [data-feature="memory-card-sync"],
 [hidden], .hidden { display: none !important; }

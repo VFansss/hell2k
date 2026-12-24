@@ -8,7 +8,7 @@ function(hell2k_prepare_web_portal)
     file(READ "${config_path}" config)
     file(READ "${assets_path}" assets)
 
-    foreach(key IN ITEMS projectName gameTitle alternateTitle discId discVersion isoLabel repository themeColor)
+    foreach(key IN ITEMS projectName gameTitle alternateTitle discId discVersion isoLabel repository donationUrl themeColor)
         string(JSON value GET "${config}" "${key}")
         string(REPLACE "&" "&amp;" value "${value}")
         string(REPLACE "<" "&lt;" value "${value}")
