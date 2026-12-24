@@ -33,7 +33,7 @@ Each command leaves its finished result in a folder with its own name, emptied e
 | `build.py build android-release` | APK for players, in `dist/android-release/`, checked. See [signing](#android-release-signing) |
 | `build.py build web-private` | **(! Do not redistribute)** The public site with your game inside |
 | `build.py build windows-private` | **(! Do not redistribute)** The public program with your game beside it |
-| `build.py build android-private` | **(! Do not redistribute)** The public APK with your game inside (`--abis`) |
+| `build.py build android-private` | **(! Do not redistribute)** The public APK with your game inside (`--abis`), signed with your release key if you have one, otherwise with the debug key |
 
 ### Run
 
@@ -152,7 +152,7 @@ hell2k.android.key.alias=hell2k
 hell2k.android.key.password=...
 ```
 
-`build.py` reads it only for `build android-release`. Write the passwords as they are, without quotes. They are plain text, so keep the folder private. Do not use `~/.gradle/gradle.properties`: every Gradle project you build could read them there. **Never** put them in `android/gradle.properties`, which is in git.
+`build.py` reads it only for `build android-release` and `build android-private`. Write the passwords as they are, without quotes. They are plain text, so keep the folder private. Do not use `~/.gradle/gradle.properties`: every Gradle project you build could read them there. **Never** put them in `android/gradle.properties`, which is in git.
 
 Environment variables work too, and win over the file. The release workflow uses them:
 

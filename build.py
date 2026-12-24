@@ -754,11 +754,12 @@ def cmd_android_release(_args: argparse.Namespace) -> int:
 
 
 def cmd_private_android(args: argparse.Namespace) -> int:
-    """The public APK with the game inside."""
+    """The public APK with the game inside, signed with the owner's key when there is one."""
     need_game()
     assets = WORK_DIR / "android_bundled_assets"
     copy_game(assets / "bundled_disc")
-    apk = build_apk("debug", abis=args.abis, options=[f"-Phell2k.bundleAssetsDir={assets.as_posix()}"])
+    has_key = "HELL2K_ANDROID_KEYSTORE_PATH" in os.environ or SIGNING_FILE.is_file()
+    apk = build_apk("release" if has_key else "debug", abis=args.abis, options=[f"-Phell2k.bundleAssetsDir={assets.as_posix()}"])
     target = (new_output("android-private")
               / f"DO-NOT-REDISTRIBUTE-{package_name('android', apk_machine(args.abis))}.apk")
     shutil.copy2(apk, target)
