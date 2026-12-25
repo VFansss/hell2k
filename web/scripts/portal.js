@@ -132,7 +132,8 @@ function refreshSaveSummary() {
 window.hell2kRefreshSaveStatus = refreshSaveSummary;
 
 var frames = 0, cpuTotal = 0, stepTotal = 0, lastFps = performance.now(), image = null;
-var SAVE_ROOT = '/game/ms0/PSP/SAVEDATA';
+// Also the name of the browser's database: all GitHub Pages sites of one owner share one storage.
+var SAVE_ROOT = '/hell2k/ms0/PSP/SAVEDATA';
 function mountSaves() {
   try {
     FS.mkdirTree(SAVE_ROOT);
@@ -247,8 +248,8 @@ var requestFullscreen = root.requestFullscreen || root.webkitRequestFullscreen;
 var exitFullscreen = document.exitFullscreen || document.webkitExitFullscreen;
 var prefs = {}, fullscreen = false;
 var gameHasStarted = false, debugSaveSyncLocked = false;
-try { prefs = JSON.parse(localStorage.getItem('pspweb-ui') || '{}') || {}; } catch (e) {}
-function savePrefs() { try { localStorage.setItem('pspweb-ui', JSON.stringify(prefs)); } catch (e) {} }
+try { prefs = JSON.parse(localStorage.getItem('hell2k-settings') || '{}') || {}; } catch (e) {}
+function savePrefs() { try { localStorage.setItem('hell2k-settings', JSON.stringify(prefs)); } catch (e) {} }
 if (matchMedia('(pointer: coarse)').matches || /[?&]touch\b/.test(location.search)) body.classList.add('touch');
 
 if (startFullscreenBox) {
@@ -805,7 +806,7 @@ document.getElementById('export-saves').addEventListener('click', function () {
   if (!files.length) { note('No saves yet'); return; }
   var link = document.createElement('a');
   link.href = URL.createObjectURL(makeZip(files));
-  link.download = 'psp-saves-' + new Date().toISOString().slice(0, 10) + '.zip';
+  link.download = 'hell2k-saves-' + new Date().toISOString().slice(0, 10) + '.zip';
   link.click();
   setTimeout(function () { URL.revokeObjectURL(link.href); }, 10000);
 });
@@ -828,6 +829,7 @@ importInput.addEventListener('change', async function () {
       written++;
     });
     storeSaves();
+    if (written) window.hell2kStorage.protect();
     var count = Object.keys(saves).length;
     note(count ? 'Imported ' + count + (count === 1 ? ' save' : ' saves') + ' (' + written + ' files)' : 'No saves found in that file');
   } catch (e) {
@@ -843,6 +845,7 @@ if (copyDiagBtn) {
       'Version: ' + (versionBadge ? versionBadge.textContent : ''),
       'URL: ' + location.href,
       'UA: ' + navigator.userAgent,
+      'Storage: ' + window.hell2kStorage.state(),
       'COI: ' + window.crossOriginIsolated,
       'Status: ' + (statusEl.textContent || ''),
       'FPS: ' + (fpsEl.textContent || ''),
@@ -860,4 +863,5 @@ if (copyDiagBtn) {
     }
   });
 }
+window.hell2kStorage.refresh();
 if (window.hell2kAttachIsoBridge) window.hell2kAttachIsoBridge(Module);

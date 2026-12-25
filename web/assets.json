@@ -1,5 +1,6 @@
 {
   "coi-serviceworker.js": "web/scripts/coi-serviceworker.js",
+  "scripts/storage.js": "web/scripts/storage.js",
   "scripts/iso_bridge.js": "web/scripts/iso_bridge.js",
   "scripts/portal.js": "web/scripts/portal.js",
   "scripts/webcodecs_video.js": "web/scripts/webcodecs_video.js",

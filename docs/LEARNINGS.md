@@ -304,3 +304,9 @@ Because public GitHub Releases and GitHub Pages builds must stay `HELL2K_PURE_IN
 - `SaveDocumentsProvider` shows only `ms0` to the system file picker, with no extra permission. The game files stay private. Its authority uses the application ID, because the debug app is installed next to the public one.
 - **Paths come from other apps.** `SavePaths` follows `..` and links, then refuses everything outside `ms0`. It uses no Android classes, so `tests/test_android_saves.py` runs it on a plain JDK.
 - **Copying over an existing save does not replace it.** Android creates a second file, `BH2000 (1).BIN`, which the game ignores: delete or rename the old one first. The game also keeps its save in RAM, so a file changed while it runs can be overwritten (accepted by the owner).
+
+## 19. Browser Storage Shared with Other Sites (2026-12-25)
+
+- **The origin is `vfansss.github.io`, not `/hell2k`.** Every Pages site of the owner shares IndexedDB, OPFS, `localStorage` and the quota. Clearing the site's data deletes everything for all of them.
+- **Names:** saves moved from `/game/ms0/PSP/SAVEDATA` to `/hell2k/ms0/PSP/SAVEDATA` (IDBFS names its database after the mount path) and settings from `pspweb-ui` to `hell2k-settings`. There is no migration, by the owner's decision: a ZIP exported before 1.4.0 can be imported. `tests/test_web_storage.py` enforces the prefix.
+- **`navigator.storage.persist()` is all or nothing for the origin.** The cached ISO cannot be left out. The player can untick "Remember this ISO" or remove the copy. It is asked on Play, not on the first save, because Firefox shows a prompt that would cover the game.
