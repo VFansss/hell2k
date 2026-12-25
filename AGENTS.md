@@ -2,7 +2,7 @@
 
 ## 1. Non-Negotiable Legal & Hygiene Rules
 - **Zero copyrighted material in git, releases, or GitHub Pages:** NEVER commit or publish ISOs, `BOOT.BIN`, `EBOOT.BIN`, `.prx`, extracted assets (`data_en.pkb`, `.pmf`, `.sgb`), generated C++ (`work/generated/`), or binaries linked with generated game code.
-- **Always run `py build.py chain check-all`** (legal check, C++, Python and server tests) before committing.
+- **Always run `py build.py chain check-all`** (legal check, C++, Python and web client tests) before committing.
 - **PRIVATE builds** (`private/`) contain game data or code made from it: never publish, upload or share them. Run `build.py check legal <path>` on anything before it is uploaded.
 - **Preserve upstream copyright and license headers** in every adapted file. Keep [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) up to date.
 - **Clean-room MIT boundary for upstream sharing:** Original *Work Time Fun* tools and documentation (`tools/iso_extract.py`, `tools/rpk_extract.py`, `src/host/hell2k_hle.cpp`, `docs/LEARNINGS.md`) are kept clean-room MIT so they can be shared upstream with `sp00nznet/wtf-psp-recomp`.

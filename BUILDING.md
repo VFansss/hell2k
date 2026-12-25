@@ -6,7 +6,8 @@ No WSL2 or Bash scripts required. All orchestration runs via Python 3 stdlib ([b
 - **Python 3.11+** (`py` on Windows, `python3` on macOS/Linux)
 - **Git**, **CMake 3.24+**, **Ninja**, and a **C++20 compiler** (GCC / `w64devkit`, Clang, or MSVC)
 - **WebAssembly builds:** Native [Emscripten SDK (`emsdk`)](https://emscripten.org) 7.0.1, the version CI uses (auto-detected from `PATH`, `EMSDK`, `~/tools/emsdk`, `~/emsdk`)
-- **Vite dev server / Cloudflare backend:** Node.js 20+ (and Bun 1.4+ for local `server/`)
+- **Vite dev server:** Node.js 20+
+- **Web client tests:** Bun 1.4+
 - **Android builds:** Android SDK + NDK (`ANDROID_HOME`) + JDK 17 to 21 (found by `build.py` even when `JAVA_HOME` points to a newer one)
 
 ## Commands
@@ -61,7 +62,7 @@ Builds prepare everything else by themselves.
 | `build.py check legal` | Look for game data in the repository, or in the folders and packages you name |
 | `build.py check cpp` | Build and run the C++ tests, then run the generated WebAssembly in Node.js |
 | `build.py check python` | Python tests |
-| `build.py check server` | Relay server tests (Bun) |
+| `build.py check web` | Tests of the web client: save parser, Memory Card encryption, game launch (Bun) |
 
 ### Project
 

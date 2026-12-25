@@ -1024,8 +1024,8 @@ def cmd_check_python(_args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_check_server(_args: argparse.Namespace) -> int:
-    run([tool("bun"), "test"], cwd=ROOT / "server")
+def cmd_check_web(_args: argparse.Namespace) -> int:
+    run([tool("bun"), "test"], cwd=ROOT / "tests" / "web")
     return 0
 
 
@@ -1154,7 +1154,7 @@ COMMANDS: dict[str, list[Command]] = {
         Command("legal", "Legal", cmd_check_legal, paths_argument),
         Command("cpp", "C++ tests", cmd_check_cpp, jobs_option),
         Command("python", "Python tests", cmd_check_python),
-        Command("server", "Relay server tests", cmd_check_server),
+        Command("web", "Web client tests", cmd_check_web),
         Command("recompiler", "Recompiler still compiles, for the CI workflow", cmd_check_recompiler, internal=True),
     ],
     "project": [
@@ -1171,7 +1171,7 @@ COMMANDS: dict[str, list[Command]] = {
         *per_system("build-run-{}", "Run fresh {} build", chain=("build {}", "run {}")),
         Command("build-run-dev", "Run fresh web build", chain=("build web", "run dev")),
         Command("check-all", "All checks",
-                chain=("check legal", "check cpp", "check python", "check server")),
+                chain=("check legal", "check cpp", "check python", "check web")),
     ],
 }
 

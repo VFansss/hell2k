@@ -30,8 +30,8 @@ jobs:
         run: python build.py check legal
       - name: Python tests
         run: python build.py check python
-      - name: Relay server tests
-        run: python build.py check server
+      - name: Web client tests
+        run: python build.py check web
 
   build-windows:
     name: Build - Windows x64

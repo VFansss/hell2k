@@ -195,6 +195,13 @@ Because public GitHub Releases and GitHub Pages builds must stay `HELL2K_PURE_IN
 
 ## 11. Unified Ephemeral Relay Server & Cross-Platform Memory Card Sync (`feature/save-cloud`, 2026-12-20)
 
+- **The relay moved out of this repository (2026-12-25):** `server/` is gone. All clients use the shared [`relay-save-now`](https://github.com/VFansss/relay-save-now) at `https://relay-save-now.sss-net.workers.dev/v1/games/hell2k`. Its `openapi.yaml` and `docs/websocket-v1.md` are the network contract. The rest of this section describes the old server where it says `server/` or `hell2k-server`.
+  - The base URL already holds `/v1/games/hell2k`; clients only append `/health`, `/rooms` and `/rooms/<code>`. It is written in three places: `web/scripts/memory_card.js`, `src/platform/memory_card_sync.hpp`, `MemoryCardEngine.java`. `tests/test_relay_url.py` keeps them equal.
+  - **Limits for hell2k** (`config/relay.json` there): 64 KiB per message (was 160), 1 MiB per session (was 2 MiB), 5 MiB per sender IP per day. A chunk of 44000 characters makes a frame of about 59 KB, so do not raise the chunk size. A raw save (Windows never uses gzip) costs about 450 KiB, so one session holds two raw transfers; a third closes it with `limit`. Gzip transfers between web and Android are smaller.
+  - **Versions do not mix:** up to 1.3.1 the apps use `hell2k-server.sss-net.workers.dev`, so they cannot meet a newer client. Keep that Worker deployed while old versions are in use. Existing pairings stay valid: the keys live on the devices.
+  - The old server also held unused `adhoc` rooms, public lobbies and a mock `/api/*`. They are not in the shared relay; the last copy is `server/` at commit `dca051c`.
+  - **Verified on the live relay (2026-12-25)** with synthetic saves, SHA-256 compared: pairing, a transfer each way and reconnection after a restart, for web/Windows, web/Android and Android/Windows. The real client code ran under test drivers (web in Bun, Android on a desktop JVM), so the browser and phone UI were not covered.
+
 - **Architecture Decision — Zero-Storage Ephemeral Relay (`server/`):**
   - Instead of storing `BH2000.BIN` blobs on a central server (avoiding both file-hosting abuse and storing game string pools from `TBB 151`), `hell2k-server` is a stateless WebSocket room broker modeled after `open-oca/server` + `Liquid-co/OpenSave`:
     - Pure TypeScript core (`server/src/core/`), Bun adapter (`server/src/bun/` with `bun:sqlite`), and Cloudflare Workers adapter (`server/src/cloudflare/worker.ts` with SQLite-backed `HubObject` + `RoomObject` WebSocket Hibernation + native edge `LIMITER` 60 req/60s).
