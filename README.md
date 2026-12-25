@@ -134,7 +134,7 @@ See [`COMPATIBILITY.md`](COMPATIBILITY.md) for the live per-job and per-tool pla
 
 | Platform | Save location |
 | :--- | :--- |
-| **Web** | Browser storage (IndexedDB / persistent virtual `ms0/`) |
+| **Web** | Browser storage (IndexedDB). The page asks the browser to protect it, but clearing the site's data deletes it: export a ZIP backup |
 | **Desktop** | Local `ms0/PSP/SAVEDATA/ULUS10172DATA00/` next to the runtime (with isolated `ms0_debug/` when Debug Mode is active) |
 | **Android** | Private app storage. Open Android's **Files** app and choose **hell2k** in its side menu to copy, restore or delete saves. Close the game first: it keeps the save in memory and can write over yours |
 

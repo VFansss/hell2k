@@ -4,7 +4,7 @@
 (function (root) {
   "use strict";
 
-  var SAVE_ROOT = "/game/ms0/PSP/SAVEDATA";
+  var SAVE_ROOT = "/hell2k/ms0/PSP/SAVEDATA";
   var SLOT_DIR = SAVE_ROOT + "/ULUS10172DATA00";
   var SAVE_PATH = SLOT_DIR + "/BH2000.BIN";
   var BACKUP_PATH = SLOT_DIR + "/BH2000.BIN.bak";
@@ -325,6 +325,7 @@
     } catch (e) {}
     root.FS.writeFile(SAVE_PATH, bytes);
     await flushFsToIdb();
+    if (root.hell2kStorage) root.hell2kStorage.protect();
     return summary;
   }
 

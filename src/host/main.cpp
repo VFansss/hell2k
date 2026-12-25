@@ -465,20 +465,20 @@ extern "C" EMSCRIPTEN_KEEPALIVE int hell2k_start_web() {
         if (/[?&]jit=0(&|$)/.test(location.search)) return 0;
         if (/[?&]jit=1(&|$)/.test(location.search)) return 1;
         try {
-            var p = JSON.parse(localStorage.getItem('pspweb-ui') || '{}') || {};
+            var p = JSON.parse(localStorage.getItem('hell2k-settings') || '{}') || {};
             if (typeof p.enableJit === 'boolean') return p.enableJit ? 1 : 0;
         } catch (e) {}
         return 1;
     }) != 0;
     const bool skip_intro = EM_ASM_INT({
         try {
-            var p = JSON.parse(localStorage.getItem('pspweb-ui') || '{}') || {};
+            var p = JSON.parse(localStorage.getItem('hell2k-settings') || '{}') || {};
             return p.skipIntro ? 1 : 0;
         } catch (e) { return 0; }
     }) != 0;
     const bool debug_mode = EM_ASM_INT({
         try {
-            var p = JSON.parse(localStorage.getItem('pspweb-ui') || '{}') || {};
+            var p = JSON.parse(localStorage.getItem('hell2k-settings') || '{}') || {};
             return p.debugMode ? 1 : 0;
         } catch (e) { return 0; }
     }) != 0;
@@ -490,7 +490,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE int hell2k_start_web() {
     std::cout << "[pspvjit] version=" << pspvjit::version() << " backend=" << pspvjit::jit_stats().backend_name
               << " enabled=" << (pspvjit::jit_enabled() ? "on" : "off") << "\n";
     const bool streamed = std::ifstream("/game/disc.manifest").good();
-    const std::string ms0_root = debug_mode ? "/game/ms0_debug" : "/game/ms0";
+    // The page keeps ms0 in a browser database named after this path, on an origin shared with other sites.
+    const std::string ms0_root = debug_mode ? "/hell2k/ms0_debug" : "/hell2k/ms0";
     if (!start_session("/game/EBOOT.BIN", "/game/disc", ms0_root, PSPWEB_GUEST_PATH,
                        streamed ? "/game/disc.manifest" : "", "disc"))
         return 0;
