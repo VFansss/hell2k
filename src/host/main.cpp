@@ -305,6 +305,32 @@ void report_web_profile() {
     p.ge_wait_from = s.kernel->ge_wait_ms();
 }
 
+void set_drawing(bool enabled) {
+    static bool current = true;
+    if (current == enabled) return;
+    current = enabled;
+    g_session.kernel->ge_worker().post([enabled] { g_session.kernel->ge().set_drawing(enabled); });
+}
+
+// Runs as many guest frames as fit in one browser frame, like the SDL app does while skipping the intro.
+// Drawing is most of a frame's cost, so only 2 frames in 16 are drawn (2, because the game may use two buffers).
+// The skip counts frames of the intro, so frames that only wait for the disc do not count.
+int skip_intro_frames(double start) {
+    constexpr double kBatchMs = 40.0, kStepMs = 16.0;
+    static unsigned total = 0u;
+    auto &s = g_session;
+    int frames = 0;
+    do {
+        set_drawing(total++ % 16u < 2u);
+        std::uint32_t buttons = 0u;
+        if (!s.kernel->disc_loading()) (void)s.wtf_hooks.step_intro_skip(0u, buttons);
+        s.kernel->set_pad(buttons, 128u, 128u);
+        ++frames;
+        if (!step(kStepMs)) break;
+    } while (s.wtf_hooks.is_skipping_intro() && !s.kernel->disc_loading() && emscripten_get_now() - start < kBatchMs);
+    return frames;
+}
+
 void web_frame() {
     auto &s = g_session;
     auto &worker = s.kernel->ge_worker();
@@ -313,6 +339,11 @@ void web_frame() {
     static double ge_busy_last = 0.0, ge_wait_last = 0.0;
     if (g_last_frame_ms == 0.0) g_last_frame_ms = now - 16.683;
     int frames = 0;
+    if (s.wtf_hooks.is_skipping_intro()) {
+        frames = skip_intro_frames(now);
+        g_last_frame_ms = emscripten_get_now();
+    }
+    if (!s.wtf_hooks.is_skipping_intro()) set_drawing(true);
     while (now - g_last_frame_ms >= 16.683 && frames < 2) {
         g_last_frame_ms += 16.683;
         step(12.0);
@@ -361,16 +392,17 @@ extern "C" EMSCRIPTEN_KEEPALIVE int pspweb_set_render_scale(int scale) {
 
 // Mixed audio goes to the page, which plays it through Web Audio.
 void web_audio_sink(const std::int16_t *samples, std::uint32_t frames) {
+    if (g_session.wtf_hooks.is_skipping_intro()) return; // faster than real time
     EM_ASM({ if (Module.pspAudio) Module.pspAudio(HEAP16.subarray($0 >> 1, ($0 >> 1) + $1 * 2)); }, samples, frames);
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void pspweb_set_extra_options(int skip_intro, int debug_mode, int jit_enabled) {
     pspvjit::set_jit_enabled(jit_enabled != 0);
-    auto cfg = g_session.wtf_hooks.config();
-    cfg.skip_intro = (skip_intro != 0);
-    cfg.debug_mode = (debug_mode != 0) || (g_session.runtime && cfg.debug_mode);
-    g_session.wtf_hooks.set_config(cfg);
-    if (cfg.debug_mode && g_session.runtime) {
+    auto &hooks = g_session.wtf_hooks;
+    // Not set_config(): it would start the intro skip again, which presses Cross during the game.
+    hooks.set_skip_intro(skip_intro != 0);
+    hooks.set_debug_mode((debug_mode != 0) || (g_session.runtime && hooks.config().debug_mode));
+    if (hooks.config().debug_mode && g_session.runtime) {
         (void)g_session.wtf_hooks.apply_debug_patches(g_session.runtime->memory());
     }
 }
@@ -378,9 +410,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE void pspweb_set_extra_options(int skip_intro, in
 extern "C" EMSCRIPTEN_KEEPALIVE void pspweb_set_pad(std::uint32_t buttons, std::uint32_t lx, std::uint32_t ly) {
     if (!g_session.kernel) return;
     if (g_session.runtime) {
-        std::uint32_t injected = buttons;
-        if (g_session.wtf_hooks.step_intro_skip(buttons, injected)) {
-            buttons = injected;
+        if (g_session.wtf_hooks.is_skipping_intro()) {
+            if (buttons == 0u) return; // web_frame() drives the pad
+            std::uint32_t none = 0u;
+            (void)g_session.wtf_hooks.step_intro_skip(buttons, none); // any button ends the skip
         }
         (void)g_session.wtf_hooks.filter_system_menu_input(g_session.runtime->memory(), buttons);
         if (g_session.wtf_hooks.consume_config_changed()) {

@@ -51,6 +51,11 @@ public:
         intro_frames_remaining_ = cfg.skip_intro ? kIntroSkipFrames : 0;
         intro_frame_counter_ = 0;
     }
+    // For a game already running: turning it off stops a skip in progress, turning it on waits for the next start.
+    void set_skip_intro(bool enabled) noexcept {
+        config_.skip_intro = enabled;
+        if (!enabled) intro_frames_remaining_ = 0;
+    }
     void set_debug_mode(bool enabled) noexcept { config_.debug_mode = enabled; }
     [[nodiscard]] const WtfConfig &config() const noexcept { return config_; }
 

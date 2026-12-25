@@ -351,6 +351,11 @@ void test_wtf_hooks() {
     CHECK(saw_pulse, "intro skip pulses Cross to dismiss autosave cat screen");
     CHECK(!hooks.step_intro_skip(0x4000u, injected), "user button press cancels intro skip immediately");
     CHECK(!hooks.is_skipping_intro(), "intro skip stays cancelled after user press");
+    hooks.set_skip_intro(true);
+    CHECK(hooks.config().skip_intro && !hooks.is_skipping_intro(), "changing the option during the game does not start a skip");
+    hooks.set_config(cfg);
+    hooks.set_skip_intro(false);
+    CHECK(!hooks.is_skipping_intro(), "turning the option off stops a skip in progress");
 
     // SaveData observer + Debug Mode money & unlock patches.
     hell2k::WtfSaveOffsets off;
@@ -507,6 +512,14 @@ void test_ge_texflush_invalidates_ram_texture() {
     fill_tex(0xFF00FF00u);
     run_draw(true);
     CHECK(m.load32(fb_addr) == 0xFF00FF00u, "second draw after kTexFlush renders updated green texture");
+
+    fill_tex(0xFF0000FFu);
+    ge.set_drawing(false);
+    run_draw(true);
+    CHECK(m.load32(fb_addr) == 0xFF00FF00u, "nothing is drawn while drawing is off");
+    ge.set_drawing(true);
+    run_draw(false);
+    CHECK(m.load32(fb_addr) == 0xFF0000FFu, "drawing resumes, and the texture flush in between was not lost");
 }
 
 void test_ge_vram_tail_texture_not_dropped() {

@@ -12,7 +12,7 @@
   var CHUNK_CHARS = 44000;
   var PEERS_KEY = "hell2k-mc-peers-v1";
   var DEVICE_NAME_KEY = "hell2k-mc-device-name";
-  var DEFAULT_RELAY_URL = root.HELL2K_RELAY_URL || "https://hell2k-server.sss-net.workers.dev";
+  var DEFAULT_RELAY_URL = root.HELL2K_RELAY_URL || "https://relay-save-now.sss-net.workers.dev/v1/games/hell2k";
 
   var encoder = new TextEncoder();
   var decoder = new TextDecoder();

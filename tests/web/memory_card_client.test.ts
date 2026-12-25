@@ -1,8 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { startServer } from '../src/bun/server';
-import { mapServerConfig, type RawServerConfig } from '../src/core/config';
 
 // Load clean-room browser modules directly in Bun (WebCrypto + TextDecoder are standard globals).
 await import('../../web/scripts/savedata_parser.js');
@@ -302,28 +298,22 @@ describe('web/scripts/memory_card.js E2EE crypto', () => {
   });
 
   test('checkRelayHealth detects online and offline relay states', async () => {
-    const raw = JSON.parse(readFileSync(resolve(import.meta.dir, '../config.json'), 'utf8')) as RawServerConfig;
-    const srv = startServer({ config: mapServerConfig(raw), port: 0, tickMs: 100 });
-    const url = srv.url;
+    const srv = Bun.serve({
+      port: 0,
+      fetch: req =>
+        new URL(req.url).pathname === '/v1/games/hell2k/health'
+          ? Response.json({ ok: true, service: 'test', relayVersion: 1 })
+          : new Response(null, { status: 404 }),
+    });
+    const url = `http://127.0.0.1:${srv.port}/v1/games/hell2k`;
     try {
       const up = await g.Hell2kMemoryCard.checkRelayHealth(url);
       expect(up.online).toBe(true);
       expect(up.latencyMs).toBeGreaterThanOrEqual(1);
     } finally {
-      await srv.close();
+      await srv.stop(true);
     }
     const down = await g.Hell2kMemoryCard.checkRelayHealth(url);
     expect(down.online).toBe(false);
-  });
-});
-
-// Sanity check: server/config.json matches expected schema
-describe('server config sanity', () => {
-  test('config.json is valid JSON with memory_card and adhoc limits', () => {
-    const cfg = JSON.parse(readFileSync(resolve(import.meta.dir, '../config.json'), 'utf8')) as {
-      limits: { memory_card: { guests_per_room: number }; adhoc: { guests_per_room: number } };
-    };
-    expect(cfg.limits.memory_card.guests_per_room).toBe(1);
-    expect(cfg.limits.adhoc.guests_per_room).toBe(3);
   });
 });

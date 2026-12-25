@@ -55,7 +55,7 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 public final class MemoryCardEngine {
-    public static final String DEFAULT_RELAY_URL = "https://hell2k-server.sss-net.workers.dev";
+    public static final String DEFAULT_RELAY_URL = "https://relay-save-now.sss-net.workers.dev/v1/games/hell2k";
     private static final String PREF_RELAY_URL = "mc_relay_url";
     private static final String PREF_DEVICE_NAME = "mc_device_name";
     private static final String PREF_PEERS_JSON = "mc_paired_peers_v1";

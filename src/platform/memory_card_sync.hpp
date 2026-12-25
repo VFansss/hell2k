@@ -17,7 +17,7 @@
 
 namespace hell2k {
 
-inline constexpr const char *kDefaultRelayUrl = "https://hell2k-server.sss-net.workers.dev";
+inline constexpr const char *kDefaultRelayUrl = "https://relay-save-now.sss-net.workers.dev/v1/games/hell2k";
 
 struct SaveRecap {
     bool valid = false;
