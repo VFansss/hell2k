@@ -15,6 +15,7 @@
 @themeLink@
 <title>@projectName@ | @gameTitle@</title>
 <script src="./coi-serviceworker.js"></script>
+<script src="./scripts/storage.js"></script>
 <script src="./scripts/iso_bridge.js"></script>
 <script src="./scripts/webcodecs_video.js"></script>
 <script src="./scripts/savedata_parser.js"></script>
@@ -138,8 +139,8 @@
                 <span id="iso-status" class="dropzone-sub" role="status" aria-live="polite">Nothing selected yet.</span>
               </div>
               <label class="check">
-                <input id="iso-opfs" type="checkbox" checked>
-                <span>Remember this ISO for next time</span>
+                <input id="iso-opfs" type="checkbox">
+                <span>Remember this ISO for next time (uses <span id="iso-size">about 420 MB</span>)</span>
               </label>
             </li>
             <li class="step" id="step-play">
@@ -237,6 +238,7 @@
           <div class="mc-card-head"><b>Browser Memory Card</b></div>
           <div class="mc-none">Loading savedata from browser storage…</div>
         </div>
+        <p id="storage-status" class="storage-status" role="status"></p>
       </div>
 
       <div id="panel-sync" data-feature="memory-card-sync" class="tab-panel" role="tabpanel" aria-labelledby="tab-sync" hidden>

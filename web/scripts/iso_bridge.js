@@ -108,7 +108,7 @@
       throw new Error("BOOT.BIN is zeroed or encrypted (decrypted ELF required for Zero-Build Web Mode)");
     }
 
-    FS.mkdirTree("/game/ms0");
+    FS.mkdirTree("/game");
     FS.writeFile("/game/EBOOT.BIN", bootBytes);
     const lines = entries.map((e) => (e.isDir ? "D " + e.path : "F " + e.size + " " + e.path));
     FS.writeFile("/game/disc.manifest", lines.join("\n") + "\n");
@@ -169,6 +169,8 @@
         ? selectedFile.name + " (" + formatMb(selectedFile.size) + ")"
         : "Nothing selected yet.";
     }
+    const isoSize = document.getElementById("iso-size");
+    if (isoSize && selectedFile) isoSize.textContent = formatMb(selectedFile.size);
     if (readyArchive) {
       readyArchive.textContent = preloaded ? "Game data is ready."
         : selectedFromOpfs && selectedFile
@@ -217,6 +219,8 @@
       btnStart.addEventListener("click", async () => {
         if (btnStart.disabled || starting || (!preloaded && !selectedFile)) return;
         starting = true;
+        // Not awaited: the game starts whatever the browser answers.
+        if (window.hell2kStorage) window.hell2kStorage.protect();
         btnStart.disabled = true;
         if (btnClear) btnClear.disabled = true;
         if (reason) reason.textContent = "Starting…";
