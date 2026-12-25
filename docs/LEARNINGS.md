@@ -270,6 +270,11 @@ Because public GitHub Releases and GitHub Pages builds must stay `HELL2K_PURE_IN
 - The compact portal places Memory Card first because phones can serve as the user's save-sync hub. The portal moves the DOM to keep reading and keyboard order aligned, then presents browser play, native downloads when enabled, and any applicable compatibility notice before the player.
 - The WTF skin uses neutral graphite for the terminal, a paper ticket for ISO selection, green phosphor for ready and running states, and amber while the player is waiting or reading the ISO. The display follows the existing runtime controls and does not imply the disc was validated before Play.
 - Preloaded browser builds used to start the guest directly from Emscripten's main function. Both preloaded and player-supplied game data now wait for the same Play control. The ready screen only offers to clear an ISO when its data came from the browser cache.
+- **Skip intro on the web did nothing visible until 1.4.0:** the page only counted browser frames and pressed Cross near the end; the fast-forward existed only in the SDL app. `skip_intro_frames()` in `src/host/main.cpp` now runs guest frames without waiting.
+  - **Drawing is about 90% of an intro frame** (software renderer: 27 of 30 ms), so running faster is not enough: `Ge::set_drawing(false)` skips 14 frames of 16. The lists still run, so vertex addresses and texture flushes stay right.
+  - Frames that wait for the disc (`Kernel::disc_loading()`) do not count, or Cross would be pressed too early. Never leave out slow frames as well: on a slow device the skip would not end.
+  - Do not call `WtfHooks::set_config()` while the game runs: it starts the skip again and presses Cross in the game. Use `set_skip_intro()`.
+  - Headless Chromium without a GPU: 261 guest frames in 42 s before, the title screen (frame 1020) after about 20 s now.
 
 ## 14. Android Portal
 

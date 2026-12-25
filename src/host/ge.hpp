@@ -67,10 +67,13 @@ public:
         ++texture_epoch_;
         state_dirty_ = true;
     }
+    // Off: lists still run and keep all state, but draw nothing. For guest frames that nobody will see.
+    void set_drawing(bool enabled) noexcept { drawing_ = enabled; }
     // Marks guest VRAM bytes as rewritten so cached textures there revalidate.
     void touch_vram(std::uint32_t address, std::uint32_t bytes);
 
 private:
+    bool drawing_{true};
     // Drawing-space vertex: pixels, depth 0..65535, texels, colour 0..255.
     struct Vertex {
         float x{}, y{}, z{};

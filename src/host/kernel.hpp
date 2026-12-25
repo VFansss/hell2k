@@ -256,6 +256,8 @@ public:
     void play_host_sound(std::span<const std::int16_t> stereo);
     using SavedataObserver = std::function<void(std::uint32_t addr, std::uint32_t size, bool is_load)>;
     void set_savedata_observer(SavedataObserver obs) { savedata_observer_ = std::move(obs); }
+    // Disc data is still on its way: guest time spent now is waiting, not progress.
+    [[nodiscard]] bool disc_loading() const noexcept { return webfs_ && webfs_->in_flight() != 0u; }
     // Holds the initial boot AutoLoad status=2 (Visible) for N frames (~150 = 2.5s) so the
     // "Work Time Fun!" title voice clip finishes cleanly on the junk-machine screen.
     void set_savedata_boot_hold_frames(int frames) noexcept { savedata_boot_hold_frames_ = frames; }

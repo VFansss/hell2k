@@ -717,6 +717,11 @@ Ge::Vertex Ge::to_screen(const ClipVertex &cv) const {
 void Ge::draw_primitive(std::uint32_t type, std::uint32_t count) {
     ++stats_.prims;
     compute_layout();
+    if (!drawing_) { // the next primitive may continue from these addresses
+        if (layout_.idx == 1u || layout_.idx == 2u) index_address_ += count * layout_.idx;
+        else vertex_address_ += count * layout_.size * layout_.morphs;
+        return;
+    }
     viewport_[0] = cmd_float(regs_[kViewportXScale]);
     viewport_[1] = cmd_float(regs_[kViewportYScale]);
     viewport_[2] = cmd_float(regs_[kViewportZScale]);
