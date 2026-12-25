@@ -32,6 +32,11 @@ test("a refusal is not asked again in the same visit", async () => {
   expect(api.state()).toBe("not protected");
 });
 
+test("the ISO is not stored unless the player asks", () => {
+  const page = readFileSync(new URL("../../web/index.html", import.meta.url), "utf-8");
+  expect(page).toContain('<input id="iso-opfs" type="checkbox">');
+});
+
 test("missing or failing storage never throws", async () => {
   const failing = { persisted: async () => false, persist: async () => { throw new Error("no"); } };
   for (const storage of [undefined, {}, failing, { ...failing, persisted: failing.persist }]) {

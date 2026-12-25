@@ -169,6 +169,8 @@
         ? selectedFile.name + " (" + formatMb(selectedFile.size) + ")"
         : "Nothing selected yet.";
     }
+    const isoSize = document.getElementById("iso-size");
+    if (isoSize && selectedFile) isoSize.textContent = formatMb(selectedFile.size);
     if (readyArchive) {
       readyArchive.textContent = preloaded ? "Game data is ready."
         : selectedFromOpfs && selectedFile
